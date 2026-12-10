@@ -23,9 +23,9 @@ internal sealed partial class MainWindow
             if (security) newsBadge.Background = new SolidColorBrush(Color.FromRgb(196, 132, 27));
             else newsBadge.SetResourceReference(Border.BackgroundProperty, "Accent");
         }
-        if (newsHomeButton != null && currentPage == "Home")
+        if (newsHomeButton != null)
         {
-            newsHomeButton.Visibility = security || controller.HasUnreadNews ? Visibility.Visible : Visibility.Collapsed;
+            newsHomeButton.Visibility = currentPage == "Home" && (security || controller.HasUnreadNews) ? Visibility.Visible : Visibility.Collapsed;
             if (newsHomeButton.Visibility == Visibility.Visible)
             {
                 string title = security ? L.T("Security notice") + " · " + controller.ActiveSecurityAlert!.LocalTitle :
@@ -36,6 +36,7 @@ internal sealed partial class MainWindow
                 else newsHomeButton.SetResourceReference(Control.BorderBrushProperty, "Stroke");
                 newsHomeButton.BorderThickness = new Thickness(1);
             }
+            else newsHomeButton.Content = L.T("News");
         }
         if (currentPage == "News") RenderNewsContent();
     }

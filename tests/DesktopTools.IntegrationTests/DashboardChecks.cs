@@ -122,7 +122,9 @@ internal static class DashboardChecks
                 L.Use(language); controller.UpdateSettings(s=>{s.Theme=theme;s.Animations=false;});
                 main.Width=1120;main.Height=800;main.Navigate("Home"); await Task.Delay(70);main.UpdateLayout();
                 Check(!Walk(main).OfType<CheckBox>().Any(),"Home remains a settings wall");
-                Check(Walk(main).OfType<Button>().Count(b=>(b.Tag as string)?.StartsWith("launch-")==true)==4,"Default favorites missing");
+                var quick = Walk(main).OfType<Button>().Where(b => b.IsVisible && (b.Tag as string)?.StartsWith("launch-") == true).ToArray();
+                Check(quick.Select(b => b.Tag).SequenceEqual(new object[] { "launch-capture", "launch-record", "launch-ocr", "launch-draw", "launch-notes" }),
+                    "Capture Desk quick tools missing or out of order");
                 var bmp=new RenderTargetBitmap((int)main.ActualWidth,(int)main.ActualHeight,96,96,PixelFormats.Pbgra32);bmp.Render(main);
                 var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));using(var f=File.Create("home-a-"+language+"-"+theme+".png"))png.Save(f);
                 var search=Field<TextBox>(main,"dashboardSearch");search.Text=L.T("Screen recorder");main.UpdateLayout();
@@ -134,13 +136,16 @@ internal static class DashboardChecks
                 main.Navigate("Text tools");main.UpdateLayout();Check(Walk(main).OfType<Button>().Any(b=>(b.Tag as string)=="launch-ocr"),"OCR missing in text category");
             }
             L.Use("en"); main.Navigate("Home"); main.UpdateLayout();
-            var mediaFilter = Walk(main).OfType<Button>().SingleOrDefault(b => (b.Tag as string) == "filter-Media tools");
-            Check(mediaFilter != null, "Home category filters missing");
-            mediaFilter!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); main.UpdateLayout();
-            var filtered = Walk(main).OfType<Button>().Where(b => b.IsVisible && (b.Tag as string)?.StartsWith("launch-") == true).ToArray();
-            Check(filtered.Length == 3 && filtered.Any(b => (b.Tag as string) == "launch-images") && filtered.Any(b => (b.Tag as string) == "launch-video"), "Category filter must show images, video and eyedropper: " + string.Join(", ", filtered.Select(b => b.Tag)));
+            var mediaTab = Walk(main).OfType<Button>().SingleOrDefault(b => Equals(b.Tag, "nav-Media tools"));
+            Check(mediaTab != null, "The Media category is missing from the title bar");
+            mediaTab!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); main.UpdateLayout();
+            var media = Walk(main).OfType<Button>().Where(b => b.IsVisible && (b.Tag as string)?.StartsWith("launch-") == true).ToArray();
+            Check(media.Length == 3 && media.Any(b => Equals(b.Tag, "launch-images")) && media.Any(b => Equals(b.Tag, "launch-video")), "Media tab is missing its existing tools");
             Field<TextBox>(main, "dashboardSearch").Text = "recorder"; main.UpdateLayout();
-            Check(!Walk(main).OfType<Button>().Any(b => b.IsVisible && (b.Tag as string) == "launch-record"), "Search escaped selected category");
+            Check(Walk(main).OfType<Button>().Any(b => b.IsVisible && Equals(b.Tag, "launch-record")), "Global search must find tools from other tabs");
+            mediaTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Field<TextBox>(main, "dashboardSearch").Text.Length == 0 && Field<string>(main, "currentPage") == "Media tools",
+                "Clicking the active tab while searching did not return to the tab");
             main.Navigate("Capture tools");main.UpdateLayout();
             main.Navigate("Utilities"); main.UpdateLayout();
             Check(!Walk(main).OfType<CheckBox>().Any(b => (b.Tag as string)?.StartsWith("available-") == true), "Feature settings still have availability switches");

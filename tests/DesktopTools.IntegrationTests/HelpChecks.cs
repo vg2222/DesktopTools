@@ -33,13 +33,15 @@ internal static class HelpChecks
         var supportUri = new Uri("https://www.desktoptools.cc/support/");
         var openedLinks = new List<Uri>();
         controller.UpdateLinkLauncher = openedLinks.Add;
-        foreach (var tag in new[] { "sidebar-support", "about-support" })
-        {
-            var button = FindButton(main, tag);
-            if (!button.IsVisible || !button.Focusable || button.ActualHeight < 30)
-                throw new Exception("Support action is unavailable at minimum window size: " + tag);
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        }
+        var support = FindButton(main, "about-support");
+        if (!support.IsVisible || !support.Focusable || support.ActualHeight < 30)
+            throw new Exception("Support action is unavailable at minimum window size");
+        support.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var menu = FindButton(main, "desk-menu");
+        menu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var supportItem = menu.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "desk-menu-support"));
+        supportItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.ContextMenu.IsOpen = false;
         if (!openedLinks.SequenceEqual(new[] { supportUri, supportUri }))
             throw new Exception("Both support actions must open the official support page");
         foreach (var language in L.Languages)

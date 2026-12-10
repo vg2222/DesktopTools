@@ -28,18 +28,6 @@ internal sealed partial class MainWindow : Window
     private readonly StackPanel page = new();
 
     private readonly Dictionary<string, Button> navigation = [];
-    private sealed class NavMark(Border fill, Border bar) { public readonly Border Fill = fill, Bar = bar; public bool On; }
-    private readonly Dictionary<string, NavMark> navMarks = [];
-    private void MarkNavigation(string selected)
-    {
-        foreach (var (name, mark) in navMarks)
-        {
-            bool on = name == selected;
-            if (mark.On == on) continue;
-            mark.On = on; Motion.Select(mark.Fill, mark.Bar, on, IsLoaded);
-        }
-    }
-
     private readonly ScrollViewer scroller;
 
     internal static string VersionLabel => "DesktopTools " + (typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "1.0.0");
@@ -57,68 +45,31 @@ internal sealed partial class MainWindow : Window
 
     {
 
-        this.controller = controller; Title = "DesktopTools"; Width = 1120; Height = 800; MinWidth = 860; MinHeight = 560; WindowStartupLocation = WindowStartupLocation.CenterScreen;
-
-        WindowStyle = WindowStyle.None; WindowChrome.SetWindowChrome(this, new WindowChrome { CaptionHeight = 52, ResizeBorderThickness = new Thickness(6, 0, 6, 6), CornerRadius = new CornerRadius(8), GlassFrameThickness = new Thickness(-1), UseAeroCaptionButtons = false });
-
-        SetResourceReference(BackgroundProperty, "Surface");
-
-        var root = new Grid(); root.SetResourceReference(Panel.BackgroundProperty, "Shell"); root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(52) }); root.RowDefinitions.Add(new RowDefinition());
-
-        var title = new Grid { Margin = new Thickness(20, 5, 8, 0) }; title.ColumnDefinitions.Add(new ColumnDefinition()); title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var brand = new StackPanel { Orientation = Orientation.Horizontal }; brand.Children.Add(Ui.AppIcon(26)); var name = Ui.Text(L.T("DesktopTools"), 15, true); name.Margin = new Thickness(10, 0, 0, 0); brand.Children.Add(name); title.Children.Add(brand);
-
-        var caption = new StackPanel { Orientation = Orientation.Horizontal }; var min = Ui.IconButton("Minimize",L.T("Minimize"), () => WindowState = WindowState.Minimized); var max = Ui.IconButton("Maximize",L.T("Maximize or restore"), () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized); var close = Ui.IconButton("Close",L.T("Close to system tray"), CloseToTray);
-
-        foreach (var b in new[] { min, max, close }) { b.Width = DesignTokens.CaptionButtonWidth; b.Height = DesignTokens.CaptionButtonHeight; b.MinHeight = DesignTokens.CaptionButtonHeight; b.Padding = new Thickness(9); b.Margin = new Thickness(2, 0, 0, 0); b.VerticalAlignment = VerticalAlignment.Center; b.Content = b == min ? Ui.Icon("Minimize", 14) : b == max ? Ui.Icon("Maximize", 14) : Ui.Icon("Close", 14); WindowChrome.SetIsHitTestVisibleInChrome(b, true); caption.Children.Add(b); } Grid.SetColumn(caption, 1); title.Children.Add(caption); root.Children.Add(title);
-
-        var body = new Grid { Margin = new Thickness(12, 8, 14, 14) }; body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(206) }); body.ColumnDefinitions.Add(new ColumnDefinition()); Grid.SetRow(body, 1); root.Children.Add(body);
-
-        var sidebar = new DockPanel { Margin = new Thickness(0, 0, 14, 0), LastChildFill = true };
-
-        var footer = new StackPanel { Margin = new Thickness(0, 16, 0, 0) }; DockPanel.SetDock(footer, Dock.Bottom); sidebar.Children.Add(footer);
-
-        var navItems = new StackPanel(); var navScroll = new ScrollViewer { Content = navItems, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; SmoothScroll.Enable(navScroll); sidebar.Children.Add(navScroll);
-
-        foreach (var item in new[] { "Home", "News", "Capture tools", "Presentation tools", "Media tools", "Text tools", "Desktop utilities", "Profiles", "Shortcuts", "Settings", "About" })
-
+        this.controller = controller;
+        Title = "DesktopTools";
+        Icon = Ui.AppWindowIcon();
+        Width = 1120; Height = 680; MinWidth = 850; MinHeight = 540;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowStyle = WindowStyle.None;
+        WindowChrome.SetWindowChrome(this, new WindowChrome
         {
+            CaptionHeight = DeskHeaderHeight, ResizeBorderThickness = new Thickness(6, 4, 6, 6),
+            CornerRadius = new CornerRadius(8), GlassFrameThickness = new Thickness(-1), UseAeroCaptionButtons = false
+        });
+        UseLayoutRounding = true;
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/DesktopTools;component/UI/CaptureDesk.xaml", UriKind.Relative) });
+        ApplyCaptureDeskPalette();
+        SetResourceReference(BackgroundProperty, "DeskShell");
 
-            var content = new Grid(); content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); content.ColumnDefinitions.Add(new ColumnDefinition()); content.Children.Add(Ui.Icon(NavigationIcon(item), 18)); var label = Ui.Text(L.T(item), 13, true); label.FontWeight = FontWeights.Medium; label.Margin = new Thickness(12, 0, 0, 0); Grid.SetColumn(label, 1); content.Children.Add(label);
-            if (item == "News") { content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); var badge = new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed }; badge.SetResourceReference(Border.BackgroundProperty, "Accent"); Grid.SetColumn(badge, 2); content.Children.Add(badge); newsBadge = badge; }
-
-            // Selection is drawn by the item itself so it can animate: a fill behind the row and an accent bar on its left edge.
-            var fill = new Border { CornerRadius = new CornerRadius(10), Margin = new Thickness(-14, -7, -14, -7), IsHitTestVisible = false, Opacity = 0 }; fill.SetResourceReference(Border.BackgroundProperty, "Selected"); Grid.SetColumnSpan(fill, 3); content.Children.Insert(0, fill);
-            var bar = new Border { Width = 3, Height = 18, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(-12, 0, 0, 0), IsHitTestVisible = false, RenderTransform = new ScaleTransform(1, 0) }; bar.SetResourceReference(Border.BackgroundProperty, "Accent"); Grid.SetColumnSpan(bar, 3); content.Children.Add(bar);
-            navMarks[item] = new NavMark(fill, bar);
-            var b = Ui.Button(L.T(item), () => Navigate(item)); b.Content = content; b.Background = Brushes.Transparent; b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.MinHeight = 41; b.Padding = new Thickness(14, 7, 14, 7); b.Margin = new Thickness(0, 0, 0, 4); b.BorderThickness = new Thickness(0);
-
-            navigation[item] = b; (item is "Shortcuts" or "Settings" or "About" ? footer : navItems).Children.Add(b);
-
-        }
-
-        var support = CreateSupportButton("Support", ButtonKind.Ghost);
-        support.Tag = "sidebar-support";
-        support.HorizontalContentAlignment = HorizontalAlignment.Left;
-        support.MinHeight = 38;
-        support.Padding = new Thickness(14, 7, 14, 7);
-        support.Margin = new Thickness(0, 0, 0, 4);
-        Ui.Tip(support, L.T("Support DesktopTools"));
-        footer.Children.Add(support);
-        AddUpdateIndicator(footer);
-        controller.NewsChanged += OnNewsChanged;
-        RefreshNewsUi();
-        var version = Ui.Text(VersionLabel, 11, muted: true); version.Name = "AppVersion"; version.Margin = new Thickness(14, 17, 0, 7); footer.Children.Add(version); body.Children.Add(sidebar);
-
-        scroller = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(26, 25, 24, 22) };
-
+        scroller = new ScrollViewer
+        {
+            Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(26, 22, 24, 22)
+        };
         scroller.SetResourceReference(StyleProperty, "PageScroller");
         SmoothScroll.Enable(scroller);
+        Content = BuildCaptureDeskShell();
 
-        var frame = new Border { Child = scroller, CornerRadius = new CornerRadius(22), BorderThickness = new Thickness(1) }; frame.SetResourceReference(Border.BorderBrushProperty, "GlassRim"); frame.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); Grid.SetColumn(frame, 1); body.Children.Add(frame);
-
-        Content = root;
         Loaded += (_, _) => UtilityWindowChrome.ClipContent(this);
         SizeChanged += (_, _) => UtilityWindowChrome.ClipContent(this);
         StateChanged += (_, _) => UtilityWindowChrome.ClipContent(this);
@@ -130,10 +81,28 @@ internal sealed partial class MainWindow : Window
         SourceInitialized += (_, _) => NativeWindowService.ApplyBackdrop(this, controller.Dark, controller.Settings.Transparency);
         Loaded += (_, _) => DesktopTools.Presentation.WindowDismissal.Attach(this, () => Motion.Enabled);
 
-        Closed += (_, _) => { controller.Hud.Changed -= OnAidChanged; controller.NewsChanged -= OnNewsChanged; };
-
-        IsVisibleChanged += (_, _) => { if (IsVisible) Navigate(currentPage); };
-        PreviewKeyDown += (_, e) => { if (modalLayers.Count == 0 && e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control) { Navigate("Home"); dashboardSearch?.Focus(); e.Handled = true; } };
+        controller.NewsChanged += OnNewsChanged;
+        controller.CaptureHistory.Changed += OnCaptureDeskHistoryChanged;
+        Closed += (_, _) =>
+        {
+            controller.Hud.Changed -= OnAidChanged;
+            controller.NewsChanged -= OnNewsChanged;
+            controller.CaptureHistory.Changed -= OnCaptureDeskHistoryChanged;
+            ClearDeskPreview();
+        };
+        IsVisibleChanged += (_, _) => { if (IsVisible) Navigate(currentPage); else ClearDeskPreview(); };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (modalLayers.Count != 0) return;
+            if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                dashboardSearch?.Focus(); dashboardSearch?.SelectAll(); e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && dashboardSearch?.Text.Length > 0)
+            {
+                dashboardSearch.Clear(); e.Handled = true;
+            }
+        };
         Navigate("Home");
 
     }
@@ -167,12 +136,22 @@ internal sealed partial class MainWindow : Window
 
         {
 
-            presentationSection = null; visibleFeatureSections = null; dashboardSearch = null;
-
-            currentPage = destination; stateRefreshers.Clear(); page.Children.Clear(); if (pageChanged) SmoothScroll.ScrollToOffset(scroller, 0);
-
-            foreach (var (name, button) in navigation) { if (button.Content is Grid navGrid && navGrid.Children.OfType<TextBlock>().FirstOrDefault() is { } navLabel) navLabel.Text = L.T(name); }
-            MarkNavigation(AidNames.Contains(destination) || destination is "Laser pointer" or "Cursor spotlight" or "Freeze frame" ? "Presentation tools" : destination);
+            presentationSection = null; visibleFeatureSections = null;
+            currentPage = destination;
+            ClearDeskPreview();
+            refreshDeskHistory = refreshDeskLibrary = null;
+            deskHome.Children.Clear();
+            stateRefreshers.Clear(); page.Children.Clear();
+            if (pageChanged)
+            {
+                dashboardSearch?.Clear();
+                SmoothScroll.ScrollToOffset(scroller, 0);
+            }
+            UpdateDeskContent();
+            if (!pageChanged) UpdateDeskSearch();
+            stateRefreshers.Add(RefreshDeskSearchState);
+            UpdateDeskNavigation();
+            if (destination != "News") RefreshNewsUi();
 
             if (AidNames.Contains(destination))
 
@@ -199,12 +178,19 @@ internal sealed partial class MainWindow : Window
             }
 
             if (destination == "Home") { Home(); return; }
+            if (destination == "Edit favorites") { DashboardCategory(null); return; }
+            if (destination == "Screenshot library")
+            {
+                PageBanner("Screenshot library", "Your recent screenshots appear here until you quit.", "Image");
+                RecentScreenshotList();
+                return;
+            }
             if (DashboardGroups.Contains(destination)) { DashboardCategory(destination); return; }
             if (destination.StartsWith("Feature:", StringComparison.Ordinal)) { FeatureSettings(destination[8..]); return; }
 
             PageBanner(destination, destination switch { "News" => "Announcements and important update notices.", "Draw" => "Set up your drawing tools and floating palette.", "Capture" => "Choose what to capture and what happens next.", "Utilities" => "Files, notes, and application audio in one place.", "Profiles" => "Save tool preferences for the way you work.", "Shortcuts" => "Set global shortcuts and learn the drawing controls.", "Settings" => "Appearance, startup, and display preferences.", "Diagnostics" => "Check dependencies and shortcuts on this PC.", "Help" => "Help and learning", _ => "An open-source toolkit for Windows." }, destination == "News" ? "Notifications" : destination);
 
-            switch (destination) { case "Utilities": Utilities(); break; case "Home": Home(); break; case "News": News(); break; case "Draw": Draw(); break; case "Capture": Capture(); break; case "Profiles": Profiles(); break; case "Shortcuts": ShortcutsCatalog(); break; case "Settings": General(); break; case "Diagnostics": Diagnostics(); break; case "Help": Help(); break; case "About": About(); break; }
+            switch (destination) { case "Utilities": Utilities(); break; case "News": News(); break; case "Draw": Draw(); break; case "Capture": Capture(); break; case "Profiles": Profiles(); break; case "Shortcuts": ShortcutsCatalog(); break; case "Settings": General(); break; case "Diagnostics": Diagnostics(); break; case "Help": Help(); break; case "About": About(); break; }
 
         }
 
@@ -213,7 +199,7 @@ internal sealed partial class MainWindow : Window
         {
 
             if (refreshing) { scroller.UpdateLayout(); SmoothScroll.ScrollToOffset(scroller, previousOffset); }
-            else if (pageChanged) Motion.PageTransition(page);
+            else if (pageChanged) Motion.PageTransition(destination == "Home" ? deskHome : page);
 
         }
 
@@ -477,28 +463,33 @@ internal sealed partial class MainWindow : Window
 
         Group(L.T("Capture again"), Ui.Row(L.T("Last selected region"),L.T("Use the same area while the display layout stays unchanged."), repeat));
 
+        RecentScreenshotList();
+    }
+
+    private void RecentScreenshotList()
+    {
         var recent = new StackPanel();
-
-        foreach (var entry in controller.CaptureHistory.Entries)
-
+        void Refresh()
         {
-
-            var button = Ui.Button(L.T("Open screenshot"), () => controller.OpenRecentCapture(entry.Image));
-
-            var preview = new Image { Source = entry.Thumbnail, Width = 72, Height = 44, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 12, 0) };
-
-            var row = Ui.Row(L.T(entry.CreatedAt.ToLocalTime().ToString("HH:mm:ss")),L.F($"{entry.PixelWidth} × {entry.PixelHeight}"), button);
-
-            var layout = new DockPanel(); DockPanel.SetDock(preview, Dock.Left); layout.Children.Add(preview); layout.Children.Add(row); recent.Children.Add(layout);
-
+            recent.Children.Clear();
+            foreach (var entry in controller.CaptureHistory.Entries)
+            {
+                var button = Ui.Button(L.T("Open screenshot"), () => controller.OpenRecentCapture(entry.Image));
+                var preview = new Image { Source = entry.Thumbnail, Width = 72, Height = 44, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 12, 0) };
+                var row = Ui.Row(entry.CreatedAt.ToLocalTime().ToString("g"), $"{entry.PixelWidth} × {entry.PixelHeight}", button);
+                var layout = new DockPanel();
+                DockPanel.SetDock(preview, Dock.Left);
+                layout.Children.Add(preview);
+                layout.Children.Add(row);
+                recent.Children.Add(layout);
+            }
+            if (controller.CaptureHistory.Entries.Count == 0)
+                recent.Children.Add(Ui.Text(L.T("Your recent screenshots appear here until you quit."), 13, muted: true));
+            else recent.Children.Add(Ui.Button(L.T("Clear recent screenshots"), controller.CaptureHistory.Clear));
         }
-
-        if (controller.CaptureHistory.Entries.Count == 0) recent.Children.Add(Ui.Text(L.T("Your recent screenshots appear here until you quit."), 13, muted: true));
-
-        else recent.Children.Add(Ui.Button(L.T("Clear recent screenshots"), () => { controller.CaptureHistory.Clear(); Navigate("Capture"); }));
-
+        refreshDeskLibrary = Refresh;
+        Refresh();
         Group(L.T("Recent screenshots"), recent);
-
     }
 
     private void Present()
@@ -683,6 +674,8 @@ internal sealed partial class MainWindow : Window
             }, translate: false)));
         if (settingsTab == "Appearance")
         {
+            Group(L.T("Capture Desk"), Ui.Row(L.T("Capture Desk palette"), null,
+                Ui.Choice(AppSettings.CaptureDeskPalettes, s.CaptureDeskPalette, v => Change(x => x.CaptureDeskPalette = v))));
             ThemePreviews();
             Group(L.T("Theme"),
                 Ui.Row(L.T("Palette"),L.T("Presets set the primary color. Custom keeps your chosen colors."), Ui.Choice(new[] { "Classic", "Ocean", "Forest", "Violet", "Custom" }, s.ThemePreset, v => { Change(x => x.ThemePreset = v); Navigate("Settings"); })),

@@ -22,6 +22,7 @@
   <ItemGroup><Compile Include="../../shared/WindowDismissal.cs" Link="UI/WindowDismissal.cs" /></ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets/Icons/geometry.json" LogicalName="DesktopTools.Icons" />
+    <EmbeddedResource Include="Assets/Icons/AppIcon.svg" LogicalName="DesktopTools.AppIcon" />
     <Resource Include="Assets/DesktopTools.ico" />
     <Resource Include="Assets/Icons/AppIcon.png" />
     <Content Include="Assets/Icons/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

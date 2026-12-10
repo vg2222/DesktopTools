@@ -88,6 +88,7 @@ internal sealed partial class InstallerWindow : Window
         selectedInstallDir = Program.InstallDir;
         L.Use(L.SystemLanguage());
         Title = L.T(uninstall ? "Remove DesktopTools" : "DesktopTools Setup");
+        Icon = BitmapFrame.Create(new Uri("pack://application:,,,/DesktopTools.Installer;component/Assets/DesktopTools.ico"));
         BuildLayout();
         PreviewMouseLeftButtonDown += (_, e) =>
         {

@@ -126,6 +126,7 @@ internal static class Program
                 else if (args.Contains("--feature-settings-only")) await Test("Every dashboard tool opens only its own settings", DashboardChecks.FeatureSettingsAsync);
                 else if (args.Contains("--diagnostics-search-only")) await Test("Dependency diagnostics and searchable feature settings", DiagnosticSearchChecks.RunAsync);
                 else if (args.Contains("--page-transition-only")) await Test("Category page transitions and reduced motion", PageTransitionChecks.RunAsync);
+                else if (args.Contains("--capture-desk-only")) await Test("Capture Desk history, palettes and responsive shell", CaptureDeskChecks.RunAsync);
                 else if (args.Contains("--dashboard-only")) await Test("Dashboard navigation, search, favorites and themes", DashboardChecks.RunAsync);
                 else if (args.Contains("--recorder-only")) await Test("Screen recording lifecycle and MP4 output", RecordingChecks.RunAsync);
                 else if (args.Contains("--text-tools-only")) await Test("Text tools animation, translation, OCR and cancellation", TextToolsChecks.RunAsync);

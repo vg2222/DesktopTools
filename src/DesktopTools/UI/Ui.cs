@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Automation;
 using System.Windows.Interop;
@@ -9,6 +10,7 @@ using DesktopTools.Native;
 using DesktopTools.Localization;
 using System.Windows.Data;
 using System.Globalization;
+using System.Xml.Linq;
 
 namespace DesktopTools.UI;
 
@@ -48,9 +50,44 @@ internal static class Ui
     }
     public static Image AppIcon(double size = 40)
     {
-        var image = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/DesktopTools;component/Assets/Icons/AppIcon.png")), Width = size, Height = size, Stretch = Stretch.Uniform };
+        var image = new Image { Source = new BitmapImage(new Uri("pack://application:,,,/DesktopTools;component/Assets/Icons/AppIcon.png")), Width = size, Height = size, Stretch = Stretch.Uniform };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
         return image;
+    }
+
+    public static ImageSource AppWindowIcon() =>
+        BitmapFrame.Create(new Uri("pack://application:,,,/DesktopTools;component/Assets/DesktopTools.ico"));
+
+    private static readonly Lazy<(Geometry Shape, bool Muted)[]> AppMarkFacets = new(LoadAppMarkFacets);
+
+    private static (Geometry Shape, bool Muted)[] LoadAppMarkFacets()
+    {
+        using var stream = typeof(Ui).Assembly.GetManifestResourceStream("DesktopTools.AppIcon")!;
+        var svg = XElement.Load(stream);
+        return svg.Elements(svg.Name.Namespace + "path")
+            .Where(path => ((string?)path.Attribute("id"))?.StartsWith("mark-", StringComparison.Ordinal) == true)
+            .Select(path =>
+            {
+                var geometry = Geometry.Parse((string)path.Attribute("d")!);
+                geometry.Freeze();
+                return (geometry, (string?)path.Attribute("id") == "mark-right");
+            })
+            .ToArray();
+    }
+
+    public static FrameworkElement AppMark(double width, string foreground, string shade)
+    {
+        // Frame the facets in the existing chrome slot, using their coordinates from the 32-unit icon.
+        var mark = new Canvas { Width = 25, Height = 21 };
+        foreach (var (shape, muted) in AppMarkFacets.Value)
+        {
+            var facet = new System.Windows.Shapes.Path { Data = shape };
+            facet.SetResourceReference(Shape.FillProperty, muted ? shade : foreground);
+            Canvas.SetLeft(facet, -3.5);
+            Canvas.SetTop(facet, -5.5);
+            mark.Children.Add(facet);
+        }
+        return new Viewbox { Width = width, Height = width * 21 / 25, Child = mark, IsHitTestVisible = false };
     }
     public static Button Button(string label, Action action, bool primary = false)
     {

@@ -349,6 +349,7 @@ internal sealed partial class AppController : IDisposable
             bool textFeatureDisabled = (Settings.TranslationEnabled && !candidate.TranslationEnabled) || (Settings.ScreenTextEnabled && !candidate.ScreenTextEnabled);
             bool monitorChanged = candidate.MonitorMode != Settings.MonitorMode;
             bool themeChanged = candidate.Theme != Settings.Theme || candidate.Transparency != Settings.Transparency || candidate.ThemePreset != Settings.ThemePreset || candidate.PrimaryColor != Settings.PrimaryColor || candidate.BackgroundColor != Settings.BackgroundColor || candidate.UseCustomBackground != Settings.UseCustomBackground || candidate.Animations != Settings.Animations;
+            bool deskPaletteChanged = candidate.CaptureDeskPalette != Settings.CaptureDeskPalette;
             bool exclusionChanged = candidate.HideControlsFromCapture != Settings.HideControlsFromCapture || candidate.HideMainWindowFromCapture != Settings.HideMainWindowFromCapture || !candidate.VisibleCaptureFeatures.SequenceEqual(Settings.VisibleCaptureFeatures) || !candidate.HiddenCaptureTools.SequenceEqual(Settings.HiddenCaptureTools) || !candidate.CaptureVisibilityOverrides.OrderBy(p => p.Key).SequenceEqual(Settings.CaptureVisibilityOverrides.OrderBy(p => p.Key));
             bool presentationChanged = candidate.LaserColor != Settings.LaserColor || candidate.LaserSize != Settings.LaserSize || candidate.LaserFadeSeconds != Settings.LaserFadeSeconds || candidate.SpotlightRadius != Settings.SpotlightRadius || candidate.SpotlightDim != Settings.SpotlightDim || candidate.LaserMonitorMode != Settings.LaserMonitorMode || candidate.SpotlightMonitorMode != Settings.SpotlightMonitorMode;
             Settings = candidate;
@@ -364,7 +365,7 @@ internal sealed partial class AppController : IDisposable
             if (!Settings.FloatingNotesEnabled) { floatingNotes?.Dispose(); floatingNotes = null; }
             else if (floatingNotes != null) floatingNotes.DefaultTopmost = Settings.NotesTopmost;
             if (!Settings.AudioControlsEnabled) audioControls?.Close();
-            ApplyHudSettings(); if (themeChanged) ApplyTheme();
+            ApplyHudSettings(); if (themeChanged) ApplyTheme(); else if (deskPaletteChanged) main?.ApplyCaptureDeskPalette();
             if (exclusionChanged) { Palette?.ApplyExclusion(); foreach (Window window in Application.Current.Windows) AppCapturePrivacy.Apply(window, Settings); }
             if (!Settings.DrawingEnabled || monitorChanged) RemoveOverlay();
             if (monitorChanged) StopPresentation();
@@ -898,6 +899,7 @@ internal sealed partial class AppController : IDisposable
             Application.Current.Resources["Divider"] = new SolidColorBrush(SystemColors.WindowTextColor);
         }
         DesignTokens.ApplySurfaces(Application.Current.Resources, Settings.Transparency);
+        main?.ApplyCaptureDeskPalette();
         // Embedded dialogs have no HWND. Their brushes update through resources on the main window.
         foreach (Window w in Application.Current.Windows) { if (!w.AllowsTransparency && new System.Windows.Interop.WindowInteropHelper(w).Handle != IntPtr.Zero) NativeWindowService.ApplyBackdrop(w, dark, Settings.Transparency && !SystemParameters.HighContrast); }
     }

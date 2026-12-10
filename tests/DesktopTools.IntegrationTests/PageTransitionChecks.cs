@@ -50,6 +50,27 @@ internal static class PageTransitionChecks
         foreach (var category in new[] { "Capture tools", "Presentation tools", "Media tools", "Text tools", "Desktop utilities" })
             main.Navigate(category);
         Check(page.Children.Count > 0, "Rapid category switching left the destination blank.");
+        main.Navigate("Home");
+        var home = (Grid)typeof(MainWindow).GetField("deskHome", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(main)!;
+        if (Motion.Enabled)
+            Check(home.HasAnimatedProperties && home.RenderTransform is TranslateTransform homeSlide && homeSlide.HasAnimatedProperties,
+                "Returning Home did not animate the visible panels.");
+        controller.UpdateSettings(s => s.Animations = false);
+        main.Navigate("Capture tools");
+        main.Navigate("Home");
+        Check(home.Opacity == 1 && !home.HasAnimatedProperties && home.RenderTransform is TranslateTransform quiet && quiet.X == 0 && quiet.Y == 0,
+            "Returning Home under reduced motion left a previous clock running.");
+        controller.UpdateSettings(s => s.Animations = true);
+        if (Motion.Enabled)
+        {
+            var secondary = new Border();
+            Motion.Transition(secondary);
+            await Task.Delay(Motion.ContentDuration + TimeSpan.FromMilliseconds(85));
+            Motion.Transition(secondary);
+            await Task.Delay(28);
+            Check(secondary.Opacity < .995 && ((TranslateTransform)secondary.RenderTransform).Y > .05,
+                "A completed clock prevented the second search or settings entrance.");
+        }
         main.Close();
     }
 }

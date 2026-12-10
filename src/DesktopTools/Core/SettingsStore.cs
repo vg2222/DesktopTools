@@ -131,6 +131,7 @@ public sealed class SettingsStore
         s.TeleprompterSpeed = Number(s.TeleprompterSpeed, 10, 180, 40); s.TeleprompterFontSize = Number(s.TeleprompterFontSize, 18, 64, 32);
         s.TeleprompterText ??= ""; if (s.TeleprompterText.Length > 50000) s.TeleprompterText = s.TeleprompterText[..50000];
         s.TeleprompterShortcut = Shortcut(s.TeleprompterShortcut, "Ctrl+Alt+M");
+        s.CaptureDeskPalette = Known(s.CaptureDeskPalette, AppSettings.CaptureDeskPalettes);
         s.ThemePreset = Known(s.ThemePreset, "Classic", "Ocean", "Forest", "Violet", "Custom");
         s.PrimaryColor = ValidColor(s.PrimaryColor, "#C2378F"); s.BackgroundColor = ValidColor(s.BackgroundColor, "#F3F5FA");
         s.Theme = Known(s.Theme, "System", "Light", "Dark");

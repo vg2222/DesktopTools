@@ -55,7 +55,7 @@ internal static class ToggleAnimationChecks
             }
         }
         main.Navigate("Countdown"); await Task.Delay(50);
-        var active = Descendants(main).OfType<CheckBox>().Single(toggle => System.Windows.Automation.AutomationProperties.GetName(toggle) == "Active");
+        var active = Descendants(main).OfType<CheckBox>().Single(toggle => System.Windows.Automation.AutomationProperties.GetName(toggle) == DesktopTools.Localization.L.T("Active"));
         controller.Hud.ToggleCountdown(); await Task.Delay(40);
         Check(Descendants(main).Contains(active) && active.IsChecked == true, "External activation replaced toggle or failed synchronization");
         controller.Hud.StopAll(); await Task.Delay(40); Check(active.IsChecked == false, "External close not synchronized");

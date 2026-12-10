@@ -71,7 +71,7 @@ internal static class LocalizationChecks
                             if (!text.Contains(L.T(supportMessage)) || (language != "en" && L.T(supportMessage) == supportMessage))
                                 throw new Exception("Untranslated support message: " + language);
                             var buttons = Descendants(main).OfType<Button>().ToArray();
-                            foreach (var (tag, label) in new[] { ("sidebar-support", "Support"), ("about-support", "Support DesktopTools") })
+                            foreach (var (tag, label) in new[] { ("about-support", "Support DesktopTools") })
                             {
                                 var button = buttons.Single(b => b.Tag as string == tag);
                                 if (button.Content is not StackPanel content ||

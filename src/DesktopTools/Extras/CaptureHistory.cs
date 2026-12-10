@@ -74,6 +74,7 @@ public sealed class CaptureHistory
     private readonly IReadOnlyList<CaptureHistoryEntry> _view;
     private long _bytes;
     public IReadOnlyList<CaptureHistoryEntry> Entries => _view;
+    internal event Action? Changed;
     /// <summary>When false (tests), compression runs inline instead of on the thread pool.</summary>
     internal bool CompressInBackground { get; init; } = true;
     public CaptureHistory(int maxEntries = 8, long maxBytes = 64L * 1024 * 1024)
@@ -98,7 +99,13 @@ public sealed class CaptureHistory
         _entries.Insert(0, entry); _bytes += size;
         if (CompressInBackground) _ = Task.Run(entry.Compress);
         else entry.Compress();
+        Changed?.Invoke();
     }
-    public void Clear() { _entries.Clear(); _bytes = 0; }
+    public void Clear()
+    {
+        if (_entries.Count == 0) return;
+        _entries.Clear(); _bytes = 0;
+        Changed?.Invoke();
+    }
     private static long Size(BitmapSource image) => checked((((long)image.PixelWidth * Math.Max(32, image.Format.BitsPerPixel) + 7) / 8) * image.PixelHeight);
 }

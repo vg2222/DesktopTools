@@ -82,6 +82,8 @@ public sealed class AppSettings
     public int Version { get; set; } = 1;
     public bool DrawingEnabled { get; set; } = true;
     public bool CaptureEnabled { get; set; } = true;
+    internal static readonly string[] CaptureDeskPalettes = ["Original", "Cool Steel", "Warm Graphite", "Obsidian"];
+    public string CaptureDeskPalette { get; set; } = "Original";
     public string ThemePreset { get; set; } = "Classic";
     public string PrimaryColor { get; set; } = "#C2378F";
     public string BackgroundColor { get; set; } = "#F3F5FA";

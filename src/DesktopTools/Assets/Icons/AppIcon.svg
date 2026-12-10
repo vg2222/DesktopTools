@@ -1,1 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="none" viewBox="0 0 32 32"><path fill="url(#tl)" d="M5.700 2.600L11.300 2.600A3.200 3.200 0 0 1 14.500 5.800L14.500 11.400A3.200 3.200 0 0 1 11.300 14.600L5.700 14.600A3.200 3.200 0 0 1 2.500 11.400L2.500 5.800A3.200 3.200 0 0 1 5.700 2.600Z"/><path fill="url(#bl)" d="M5.700 16.600L11.900 16.600A3.200 3.200 0 0 1 15.100 19.800L15.100 26.000A3.200 3.200 0 0 1 11.900 29.200L5.700 29.200A3.200 3.200 0 0 1 2.500 26.000L2.500 19.800A3.200 3.200 0 0 1 5.700 16.600Z"/><path fill="url(#br)" d="M16.800 22.900A6.300 6.300 0 1 1 29.400 22.900A6.300 6.300 0 1 1 16.800 22.900Z"/><path fill="#4a2fb0" fill-opacity="0.4" d="M19.077 3.713L24.123 2.455A3.600 3.600 0 0 1 28.487 5.077L29.745 10.123A3.600 3.600 0 0 1 27.123 14.487L22.077 15.745A3.600 3.600 0 0 1 17.713 13.123L16.455 8.077A3.600 3.600 0 0 1 19.077 3.713Z"/><path fill="url(#lift)" d="M18.583 2.662L24.017 1.307A3.400 3.400 0 0 1 28.138 3.783L29.493 9.217A3.400 3.400 0 0 1 27.017 13.338L21.583 14.693A3.400 3.400 0 0 1 17.462 12.217L16.107 6.783A3.400 3.400 0 0 1 18.583 2.662Z"/><path fill="url(#sheen)" d="M19.092 3.462L23.944 2.253A2.600 2.600 0 0 1 27.095 4.146L27.097 4.154A2.600 2.600 0 0 1 25.203 7.306L20.352 8.516A2.600 2.600 0 0 1 17.200 6.622L17.198 6.614A2.600 2.600 0 0 1 19.092 3.462Z"/><defs><linearGradient id="tl" x1="2.5" y1="2.6" x2="14.5" y2="14.6" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#d9d0ff"/><stop offset="1" stop-color="#a593f2"/></linearGradient><linearGradient id="bl" x1="2.5" y1="16.6" x2="15.1" y2="29.2" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5b3fc4"/><stop offset="1" stop-color="#3a2496"/></linearGradient><linearGradient id="br" x1="16.8" y1="16.6" x2="29.4" y2="29.2" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#8f72f2"/><stop offset="1" stop-color="#5c3fd0"/></linearGradient><linearGradient id="lift" x1="17" y1="1.5" x2="29" y2="15" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#d16bff"/><stop offset="0.55" stop-color="#9b5cff"/><stop offset="1" stop-color="#6a3df0"/></linearGradient><linearGradient id="sheen" x1="18" y1="2" x2="26" y2="8" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.00"/></linearGradient></defs></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="rim" x1="2" y1="0" x2="30" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#82848C"/>
+      <stop offset="1" stop-color="#4B4D54"/>
+    </linearGradient>
+    <linearGradient id="graphite" x1="6" y1="2" x2="24" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2D2E32"/>
+      <stop offset="1" stop-color="#141518"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#rim)" d="M7 0.75 H25 A6.25 6.25 0 0 1 31.25 7 V25 A6.25 6.25 0 0 1 25 31.25 H7 A6.25 6.25 0 0 1 0.75 25 V7 A6.25 6.25 0 0 1 7 0.75 Z"/>
+  <path fill="url(#graphite)" d="M7 2 H25 A5 5 0 0 1 30 7 V25 A5 5 0 0 1 25 30 H7 A5 5 0 0 1 2 25 V7 A5 5 0 0 1 7 2 Z"/>
+  <path id="mark-top" fill="#F3F3F4" d="M12.35 6.6 H24.85 L20.68 14.95 H8.17 Z"/>
+  <path id="mark-left" fill="#F3F3F4" d="M8.17 16 H16.52 L12.55 25.4 H4 Z"/>
+  <path id="mark-right" fill="#9B9DA3" d="M17.52 16 H28 L24 25.4 H13.55 Z"/>
+</svg>

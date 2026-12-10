@@ -56,14 +56,14 @@ internal static class VisualChecks
                     {
                         main.Navigate(page); await Task.Delay(250); main.UpdateLayout();
                         Render(main, $"ui-{page}-{theme}-{(compact ? "compact" : "normal")}");
-                        var version = Descendants(main).OfType<TextBlock>().Single(t => t.Name == "AppVersion");
-                        var bottom = version.TransformToAncestor(main).Transform(new Point(0, version.ActualHeight)).Y;
-                        Check(bottom > main.ActualHeight - 50 && bottom < main.ActualHeight - 10, "Version is not anchored to the window bottom.");
+                        var navigation = Descendants(main).OfType<Button>().Where(b => (b.Tag as string)?.StartsWith("nav-") == true).ToArray();
+                        Check(navigation.Length == 6 && navigation.All(b => b.ActualHeight >= 32 &&
+                            b.TransformToAncestor(main).Transform(new Point(0, 0)).Y < 10), "Navigation is outside the title bar.");
                         Check(!Descendants(main).OfType<TextBlock>().Any(t => t.Text.Contains("Ready when you are")), "Removed copy is still visible.");
                         Check(Descendants(main).OfType<Button>().All(b => b.RenderTransform is not ScaleTransform), "Button scaling returned.");
                         if (page == "Shortcuts")
                         {
-                            Check(Descendants(main).OfType<TextBox>().All(t => Equals(t.Tag, "shortcut-search")), "Shortcuts page exposes a binding text editor.");
+                            Check(Descendants(main).OfType<TextBox>().All(t => Equals(t.Tag, "shortcut-search") || Equals(t.Tag, "desk-search")), "Shortcuts page exposes a binding text editor.");
                             Check(Descendants(main).OfType<Button>().Count(b => b.Content is Border || (b.Content is DependencyObject content && Descendants(content).OfType<Border>().Any())) >= 6, "Shortcut recorder launch buttons are missing.");
                         }
                         if (page == "Draw")
