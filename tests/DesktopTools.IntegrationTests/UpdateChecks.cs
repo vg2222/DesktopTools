@@ -40,12 +40,12 @@ internal static class UpdateChecks
             Check(controller.Settings.AutomaticUpdateChecks && controller.Settings.UpdateCheckHours == 1, "Default hourly checks missing");
             controller.OpenMain(); var main = Application.Current.Windows.OfType<MainWindow>().Single();
             string repo = GitHubReleaseClient.RepositoryUrl;
-            string json = JsonSerializer.Serialize(new { draft = false, prerelease = false, tag_name = "v2.0.0", assets = new[] {
-                new { name = "DesktopTools-2.0.0-win-x64-setup.exe", size = 100, browser_download_url = repo + "/releases/download/v2.0.0/DesktopTools-2.0.0-win-x64-setup.exe" },
-                new { name = "SHA256SUMS.txt", size = 100, browser_download_url = repo + "/releases/download/v2.0.0/SHA256SUMS.txt" } } });
+            string json = JsonSerializer.Serialize(new { draft = false, prerelease = false, tag_name = "v2.1.0", assets = new[] {
+                new { name = "DesktopTools-2.1.0-win-x64-setup.exe", size = 100, browser_download_url = repo + "/releases/download/v2.1.0/DesktopTools-2.1.0-win-x64-setup.exe" },
+                new { name = "SHA256SUMS.txt", size = 100, browser_download_url = repo + "/releases/download/v2.1.0/SHA256SUMS.txt" } } });
             using var http = new HttpClient(new FixtureHandler(json)); controller.UpdateClient.Dispose(); controller.UpdateClient = new GitHubReleaseClient(http);
             await controller.CheckForUpdatesAsync(); await Task.Delay(60); main.UpdateLayout();
-            Check(controller.AvailableUpdate?.Version == "2.0.0" && !controller.CheckingUpdate, "Manual update check did not finish");
+            Check(controller.AvailableUpdate?.Version == "2.1.0" && !controller.CheckingUpdate, "Manual update check did not finish");
             var indicator = Walk(main).OfType<Button>().Single(b => Equals(b.Tag, "update-indicator")); Check(indicator.IsVisible, "Update missing from main navigation");
             var notice = Application.Current.Windows.OfType<NotificationWindow>().Single(); notice.UpdateLayout();
             Check(Walk(notice).OfType<Button>().Any(button => AutomationProperties.GetName(button) == "Update"),
@@ -56,6 +56,8 @@ internal static class UpdateChecks
                 "Update click opened a separate app dialog instead of confirming in the notification");
             Check(Walk(notice).OfType<Button>().Any(button => AutomationProperties.GetName(button) == "Download and update"),
                 "Update notification did not show its confirmation action");
+            Check(notice.Width >= 500 && Walk(notice).OfType<TextBlock>().Any(t => t.Text.Contains("restart as a portable app")),
+                "Portable confirmation should describe the in-place restart and fit a wide card");
             Render(notice, Path.Combine(original, "update-confirmation.png"));
             Walk(notice).OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Cancel")
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -66,7 +68,7 @@ internal static class UpdateChecks
             Render(notice, Path.Combine(original, "update-available.png"));
             Uri? opened = null; controller.UpdateLinkLauncher = uri => opened = uri;
             controller.OpenUpdateNotes(); notice.UpdateLayout();
-            Check(opened?.AbsoluteUri == repo + "/releases/tag/v2.0.0" && notice.IsVisible, "Release notes closed notice or used wrong release");
+            Check(opened?.AbsoluteUri == repo + "/releases/tag/v2.1.0" && notice.IsVisible, "Release notes closed notice or used wrong release");
             Check(Walk(notice).OfType<TextBlock>().Any(t => t.Text == "Release notes opened in browser."), "Release notes feedback missing");
             notice.Close(); Check(controller.AvailableUpdate != null && indicator.IsVisible, "Dismissing notification lost update access");
             indicator.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); main.UpdateLayout();
@@ -88,7 +90,11 @@ internal static class UpdateChecks
                     Check(Walk(progress).OfType<ProgressBar>().Single().Value == .55, "Progress bar missing"); Render(progress, Path.Combine(original, "update-download-" + theme + ".png"));
                     progress.HoldOpen = false; progress.UpdateMessage("Update failed: connection interrupted. Try again.", kind: NotificationKind.Error, seconds: 30);
                     Check(progress.Kind == NotificationKind.Error && progress.IsVisible, "Failure state dismissed or not marked error");
-                    if (theme == "Light") Check(((SolidColorBrush)((Border)progress.Content).Background).Color.G > 150, "Light-theme error tint makes dark text unreadable");
+                    progress.UpdateLayout();
+                    var message = Walk(progress).OfType<TextBlock>().Single(t => t.Name == "NotificationMessage");
+                    Check(((Border)progress.Content).Background is SolidColorBrush { Color.A: 255 } paper &&
+                        message.Foreground is SolidColorBrush ink && Contrast(paper.Color, ink.Color) >= 4.5,
+                        theme + " theme error message lacks sufficient contrast on its opaque surface");
                     await Task.Delay(900); Render(progress, Path.Combine(original, "update-error-" + theme + ".png"));
                 }
                 finally { progress.Close(); }
@@ -108,6 +114,16 @@ internal static class UpdateChecks
         }
         finally { Environment.CurrentDirectory = original; }
     }
+    private static double Contrast(Color a, Color b)
+    {
+        static double Linear(byte value) => value <= 10
+            ? value / 3294.6
+            : Math.Pow((value / 255d + .055) / 1.055, 2.4);
+        static double Luminance(Color color) => .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
+        double l1 = Luminance(a), l2 = Luminance(b);
+        return (Math.Max(l1, l2) + .05) / (Math.Min(l1, l2) + .05);
+    }
+
     private sealed class FixtureHandler(string? json) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>

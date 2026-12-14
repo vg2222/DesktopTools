@@ -1,0 +1,18 @@
+{
+  "Default app for .md files": "Типова програма для файлів .md",
+  "Open Windows Settings to choose DesktopTools for .md files?": "Відкрити параметри Windows, щоб вибрати DesktopTools для файлів .md?",
+  "Could not open Windows Settings.": "Не вдалося відкрити параметри Windows.",
+  "Could not open the file in DesktopTools.": "Не вдалося відкрити файл у DesktopTools.",
+  "Markdown · TXT · LOG": "Markdown · TXT · LOG",
+  "Remove from recent": "Прибрати з нещодавніх",
+  "Windows Settings": "Параметри Windows",
+  "Optional. Choose DesktopTools in Windows Settings or keep your current app.": "За бажанням виберіть DesktopTools у параметрах Windows або залиште поточну програму.",
+  "Try the Markdown editor": "Спробуйте редактор Markdown",
+  "Edit the example to see your changes in the preview. You can also open .txt and .log files.": "Змініть приклад і перегляньте результат. Редактор також відкриває файли .txt і .log.",
+  "Weekend plans": "Плани на вихідні",
+  "Pack the camera": "Взяти фотоапарат",
+  "Choose a hiking trail": "Вибрати маршрут для прогулянки",
+  "Edit example": "Редагувати приклад",
+  "Reset example": "Відновити приклад",
+  "Choose which app opens Markdown files when you double-click them.": "Виберіть програму, яка відкриватиме файли Markdown подвійним клацанням."
+}

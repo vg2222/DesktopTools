@@ -6,8 +6,6 @@
   "Keep current settings": "Conservar ajustes",
   "Show my windows": "Mostrar mis ventanas",
   "Reset all app data": "Restablecer todos los datos",
-  "Deletes local settings, profiles and notes after DesktopTools closes. Exported files stay where you saved them.": "Elimina los ajustes, perfiles y notas locales al cerrar DesktopTools. Los archivos exportados permanecen donde los guardaste.",
   "Delete app data": "Eliminar datos de la aplicación",
-  "Delete all local DesktopTools settings, profiles and notes? This cannot be undone. Files you exported elsewhere will remain.": "¿Eliminar todos los ajustes, perfiles y notas locales de DesktopTools? Esta acción no se puede deshacer. Los archivos exportados a otras ubicaciones se conservarán.",
   "Could not remove all app data: ": "No se pudieron eliminar todos los datos: "
 }

@@ -113,11 +113,21 @@ public static class NativeWindowService
         IntPtr hwnd = new WindowInteropHelper(window).EnsureHandle();
         int darkValue = dark ? 1 : 0;
         _ = NativeMethods.DwmSetWindowAttribute(hwnd, 20, ref darkValue, sizeof(int));
-        int corners = 2; // DWMWCP_ROUND; DWM still controls maximized window corners.
+        // Custom regions own the whole silhouette. DWM's fixed eight-DIP
+        // acrylic mask would otherwise remain visible beyond the larger corners.
+        bool customFrame = RoundedWindowRegion.RadiusFor(window) > RoundedWindowRegion.Radius;
+        int corners = customFrame ? 1 : 2; // DWMWCP_DONOTROUND / DWMWCP_ROUND
         _ = NativeMethods.DwmSetWindowAttribute(hwnd, 33, ref corners, sizeof(int));
-        RoundedWindowRegion.Attach(window);
+        if (window.WindowStyle == WindowStyle.None)
+        {
+            int noFrameBorder = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE; the app draws the border.
+            _ = NativeMethods.DwmSetWindowAttribute(hwnd, 34, ref noFrameBorder, sizeof(int));
+        }
         HwndTarget? target = HwndSource.FromHwnd(hwnd)?.CompositionTarget;
-        bool supported = transparency && !SystemParameters.HighContrast && SystemTransparencyEnabled() &&
+        // The system backdrop has its own fixed corner mask. It otherwise
+        // draws gray wedges outside the larger region of a custom dialog.
+        bool supported = transparency && !customFrame &&
+            !SystemParameters.HighContrast && SystemTransparencyEnabled() &&
             OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621) && target != null &&
             NativeMethods.DwmIsCompositionEnabled(out bool composing) >= 0 && composing;
         if (supported)
@@ -129,6 +139,7 @@ public static class NativeWindowService
             {
                 target!.BackgroundColor = Colors.Transparent;
                 window.Background = Brushes.Transparent;
+                RoundedWindowRegion.Attach(window, acrylic: true);
                 return;
             }
             Debug.WriteLine("DesktopTools: optional system backdrop unavailable; using solid surface.");
@@ -138,10 +149,15 @@ public static class NativeWindowService
         var frame = new NativeMethods.Margins();
         _ = NativeMethods.DwmExtendFrameIntoClientArea(hwnd, ref frame);
         Color fallback = SystemParameters.HighContrast ? SystemColors.WindowColor :
-            (window.TryFindResource("Surface") as SolidColorBrush)?.Color ?? (dark ? Color.FromRgb(18, 19, 21) : Color.FromRgb(242, 244, 248));
+            window.TryFindResource("Surface") is SolidColorBrush surface
+                ? (Color)surface.GetAnimationBaseValue(SolidColorBrush.ColorProperty)
+                : dark ? Color.FromRgb(18, 19, 21) : Color.FromRgb(242, 244, 248);
         fallback.A = 255;
         if (target != null) target.BackgroundColor = fallback;
-        window.Background = new SolidColorBrush(fallback);
+        if (!SystemParameters.HighContrast && window.TryFindResource("Surface") is SolidColorBrush)
+            window.SetResourceReference(Window.BackgroundProperty, "Surface");
+        else window.Background = new SolidColorBrush(fallback);
+        RoundedWindowRegion.Attach(window, acrylic: false);
     }
 
     private static bool SystemTransparencyEnabled()

@@ -1,0 +1,58 @@
+name: Prepare DesktopTools 2.0 News
+on:
+  release:
+    types: [published, released]
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      NEWS_PR_TOKEN:
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktoptools-release-news-2
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'vg2222/DesktopTools' && (github.event_name != 'release' || (github.event.release.tag_name == 'v2.0.0' && !github.event.release.prerelease && !github.event.release.draft))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check published assets and prepare the feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/prepare-release-news.cjs
+      - name: Propose the announcement on the protected branch
+        env:
+          GH_TOKEN: ${{ secrets.NEWS_PR_TOKEN || github.token }}
+          CREATE_PR: ${{ secrets.NEWS_PR_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- news/announcements.json; then exit 0; fi
+          branch=news/desktoptools-2-0-0
+          gh auth setup-git
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add -- news/announcements.json
+          git commit -m 'Announce DesktopTools 2.0 to existing installations'
+          if git ls-remote --exit-code origin "refs/heads/$branch"; then
+            git fetch origin "$branch"
+            git diff --exit-code FETCH_HEAD HEAD -- news/announcements.json
+          else
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          if [[ "$CREATE_PR" == true ]]; then
+            if [[ -z "$(gh pr list --base main --head "$branch" --state open --json number --jq '.[].number')" ]]; then
+              gh pr create --draft --base main --head "$branch" --title 'Announce DesktopTools 2.0' --body 'Publish the translated release notice to existing DesktopTools installations after the required checks pass.'
+            fi
+          else
+            echo "::notice::Open the News pull request from the link in the job summary."
+            echo '[Open the News pull request](https://github.com/vg2222/DesktopTools/compare/main...news/desktoptools-2-0-0?expand=1)' >> "$GITHUB_STEP_SUMMARY"
+          fi

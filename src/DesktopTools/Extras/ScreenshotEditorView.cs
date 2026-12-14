@@ -1,5 +1,6 @@
 using DesktopTools.Localization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -16,6 +17,35 @@ public sealed partial class ScreenshotEditorView : UserControl
     private readonly BitmapSource _image;
     private readonly Action<BitmapSource> _onExport;
     private readonly Action<string> _report;
+    private Border? reviewReminder;
+    private readonly System.Windows.Threading.DispatcherTimer reminderTimer = new() { Interval = TimeSpan.FromSeconds(7) };
+
+    private void ShowReviewReminder(string message)
+    {
+        HideReviewReminder();
+        reviewReminder = NotificationSurface.CreateInAppToast(message, NotificationKind.Warning);
+        reviewReminder.MaxWidth = 480;
+        reviewReminder.HorizontalAlignment = HorizontalAlignment.Center;
+        reviewReminder.VerticalAlignment = VerticalAlignment.Top;
+        reviewReminder.Margin = new Thickness(12);
+        Grid.SetColumnSpan(reviewReminder, _work.ColumnDefinitions.Count);
+        Panel.SetZIndex(reviewReminder, 120);
+        NoticeInteraction.Attach(reviewReminder, HideReviewReminder, HideReviewReminder);
+        _work.Children.Add(reviewReminder);
+        Motion.InAppToastEnter(reviewReminder);
+        reminderTimer.Tick += DismissReminder;
+        reminderTimer.Start();
+    }
+
+    private void DismissReminder(object? sender, EventArgs e) => HideReviewReminder();
+    private void HideReviewReminder()
+    {
+        reminderTimer.Stop();
+        reminderTimer.Tick -= DismissReminder;
+        if (reviewReminder != null) _work.Children.Remove(reviewReminder);
+        reviewReminder = null;
+    }
+
     private readonly Canvas _surface;
     private readonly EditCanvas _drawing;
     private readonly Button _undo, _redo;
@@ -23,6 +53,7 @@ public sealed partial class ScreenshotEditorView : UserControl
     private readonly Image _originalLayer;
     private bool _showingOriginal;
     private readonly Button _colorButton;
+    private readonly Button _moreTools;
     private readonly Dictionary<string, Button> _tools = [];
     private readonly TextBlock _status;
     private readonly List<Point> _points = [];
@@ -45,14 +76,14 @@ public sealed partial class ScreenshotEditorView : UserControl
     private AnnotationTextEditor? _editor;
     private Point _textOrigin;
     private readonly bool _hosted;
-    private Grid _work = null!; private DockPanel _footer = null!; private GridSplitter _divider = null!;
+    private Grid _work = null!;
+    private GridSplitter _divider = null!;
     private TextSelectionView? _textView;
     /// <summary>Raised when the embedded text view asks to translate text; leave unsubscribed to hide the Translate button.</summary>
     public event Action<string>? TranslateRequested;
     internal FrameworkElement ToolCard { get; private set; } = null!;
     internal FrameworkElement PropertyCard { get; private set; } = null!;
     internal FrameworkElement Backdrop { get; private set; } = null!;
-    internal FrameworkElement Actions { get; private set; } = null!;
     public event Action? CloseRequested;
     /// <summary>The picture with every annotation and cover applied; the source image is untouched.</summary>
     public BitmapSource RenderResult() => _document.Export();
@@ -72,16 +103,30 @@ public sealed partial class ScreenshotEditorView : UserControl
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var work = new Grid(); work.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 250 }); work.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) }); work.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300), MinWidth = 240 }); Grid.SetRow(work, 1); layout.Children.Add(work); _work = work;
-        var divider = new GridSplitter { Width = 6, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext, Background = Brushes.Transparent };
+        var work = new Grid();
+        work.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 180 });
+        work.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+        work.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(284), MinWidth = 226, MaxWidth = 460 });
+        Grid.SetRow(work, 1); layout.Children.Add(work); _work = work;
+        var divider = new GridSplitter { Width = 10, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext, Background = Brushes.Transparent };
+        var dividerGrip = new Border
+        {
+            Width = 2, Height = 42, CornerRadius = new CornerRadius(1),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
+        };
+        dividerGrip.SetResourceReference(Border.BackgroundProperty, "Divider");
+        dividerGrip.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = divider });
+        Grid.SetColumn(dividerGrip, 1); work.Children.Add(dividerGrip);
+        Ui.Tip(divider, L.T("Drag to resize editor settings"));
+        System.Windows.Automation.AutomationProperties.SetName(divider, L.T("Resize editor settings"));
         Grid.SetColumn(divider, 1); work.Children.Add(divider); _divider = divider;
         _surface = new Canvas { Width = image.PixelWidth, Height = image.PixelHeight, Background = Brushes.Transparent, ClipToBounds = true, Cursor = Cursors.Cross };
         _originalLayer = new Image { Source = image, Width = image.PixelWidth, Height = image.PixelHeight, Stretch = Stretch.Fill, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
         _surface.Children.Add(_originalLayer);
         _drawing = new EditCanvas(image, _document) { Width = image.PixelWidth, Height = image.PixelHeight, IsHitTestVisible = false }; _surface.Children.Add(_drawing);
-        var backdrop = new Border { Child = CreateViewport(new Viewbox { Child = BuildStyleFrame(_surface, image.PixelWidth, image.PixelHeight), Stretch = Stretch.Uniform }), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 12, 0) };
+        var backdrop = new Border { Child = CreateViewport(new Viewbox { Child = BuildStyleFrame(_surface, image.PixelWidth, image.PixelHeight), Stretch = Stretch.Uniform }), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1) };
         backdrop.SetResourceReference(Border.BackgroundProperty, "Card"); backdrop.SetResourceReference(Border.BorderBrushProperty, "Stroke"); work.Children.Add(backdrop);
-        var properties = new StackPanel(); properties.Children.Add(Ui.Text(L.T("Properties"), 13, true));
+        var properties = new StackPanel(); properties.Children.Add(Ui.Text(L.T("Properties"), 14, true));
         var colorLabel = Ui.Text(L.T("Color"), 12); colorLabel.Margin = new Thickness(0, 18, 0, 10); properties.Children.Add(colorLabel);
         var colors = new WrapPanel();
         foreach (var color in new[] { Colors.Red, Colors.DodgerBlue, Colors.Coral, Colors.Gold, Colors.LimeGreen, Colors.MediumOrchid, Colors.White, Colors.Black })
@@ -98,31 +143,59 @@ public sealed partial class ScreenshotEditorView : UserControl
         var opacity = new Slider { Minimum = .1, Maximum = 1, Value = 1 }; opacity.ValueChanged += (_, _) => _opacity = opacity.Value;
         var opacityField = Ui.SliderField(L.T("Opacity"), opacity, v => $"{v * 100:0}%"); opacityField.Margin = new Thickness(0, 14, 0, 0); properties.Children.Add(opacityField);
         System.Windows.Automation.AutomationProperties.SetName(opacity, L.T("Annotation opacity"));
-        _status = Ui.Text("", 11, muted: true); _status.Margin = new Thickness(0, 18, 0, 0); properties.Children.Add(_status);
-        var propertyCard = Ui.Card(new ScrollViewer { Content = properties, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, 14); propertyCard.Margin = new Thickness(0); Grid.SetColumn(propertyCard, 2); work.Children.Add(propertyCard); PropertyCard = propertyCard; Backdrop = backdrop;
+        _status = Ui.Text("", 13, muted: true); _status.LineHeight = 18;
+        _status.Margin = new Thickness(0, 16, 0, 0); properties.Children.Add(_status);
+        var inspector = new ScrollViewer { Content = properties, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        SmoothScroll.Enable(inspector);
+        var propertyCard = Ui.Card(inspector, 14); propertyCard.Margin = new Thickness(0);
+        Grid.SetColumn(propertyCard, 2); work.Children.Add(propertyCard); PropertyCard = propertyCard; Backdrop = backdrop;
         var tools = new WrapPanel();
         void SelectTool(string tool) { if (_showingOriginal) ToggleOriginal(); CommitText(); CancelGesture(); _tool = tool; _showPrivacyTab?.Invoke(tool == "Redaction"); Update(); }
         _selectTool = SelectTool; _applyToImage = applyToImage;
         foreach (var tool in new[] { "Select", "Pen", "Highlighter", "Arrow", "Rectangle", "Ellipse", "Text", "Redaction", "Eraser", "Crop" })
         {
             var button = Ui.IconButton(tool, L.T(tool == "Redaction" ? "Cover" : tool), () => SelectTool(tool)); button.Width = button.Height = button.MinHeight = 32; button.Padding = new Thickness(7); button.Margin = new Thickness(1); _tools.Add(tool, button); tools.Children.Add(button);
+            DesignTokens.SetButtonRadius(button, new CornerRadius(9));
             // The tooltip names the key; the accessible name stays the plain tool name.
             if (ToolKeys.FirstOrDefault(pair => pair.Value == tool) is { Value: not null } shortcut) Ui.Tip(button, $"{L.T(tool == "Redaction" ? "Cover" : tool)} ({shortcut.Key})");
         }
-        var more = Ui.IconButton("More", L.T("More tools"), () => { }); more.Width = more.Height = more.MinHeight = 32;
-        var menu = new ContextMenu();
+        _moreTools = Ui.IconButton("More", L.T("More tools"), () => { });
+        _moreTools.Width = _moreTools.Height = _moreTools.MinHeight = 32;
+        _moreTools.Margin = new Thickness(1);
+        DesignTokens.SetButtonRadius(_moreTools, new CornerRadius(9));
+        var menu = new ContextMenu { PlacementTarget = _moreTools, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
         foreach (var tool in new[] { "Line", "Number", "Eyedropper" }) { var item = new MenuItem { Header = L.T(tool == "Redaction" ? "Cover" : tool), Icon = Ui.Icon(tool, 16) }; item.Click += (_, _) => SelectTool(tool); menu.Items.Add(item); }
         menu.Items.Add(new Separator());
         var clear = new MenuItem { Header = L.T("Clear"), Icon = Ui.Icon("Clear", 16) }; clear.Click += (_, _) => { CommitText(); CancelGesture(); _document.Clear(); Update(); }; menu.Items.Add(clear);
         var resetCrop = new MenuItem { Header = L.T("Reset crop"), Icon = Ui.Icon("Crop", 16) }; resetCrop.Click += (_, _) => { CommitText(); CancelGesture(); _document.SetCrop(new(0, 0, image.PixelWidth, image.PixelHeight)); Update(); }; menu.Items.Add(resetCrop);
-        more.ContextMenu = menu; more.Click += (_, _) => { menu.PlacementTarget = more; menu.IsOpen = true; }; tools.Children.Add(more); Unloaded += (_, _) => menu.IsOpen = false;
+        menu.Opened += (_, _) =>
+        {
+            clear.IsEnabled = _document.Items.Count > 0;
+            resetCrop.IsEnabled = _document.Crop != new Int32Rect(0, 0, image.PixelWidth, image.PixelHeight);
+            Motion.PopupEntrance(menu.Template?.FindName("MenuSurface", menu) as FrameworkElement);
+        };
+        _moreTools.ContextMenu = menu;
+        _moreTools.Click += (_, _) => menu.IsOpen = true;
+        tools.Children.Add(_moreTools);
+        Unloaded += (_, _) => menu.IsOpen = false;
         tools.Children.Add(ToolbarDivider());
         _undo = Ui.IconButton("Undo", L.T("Undo"), Undo); _redo = Ui.IconButton("Redo", L.T("Redo"), Redo); Ui.Tip(_undo, L.T("Undo") + " (Ctrl+Z)"); Ui.Tip(_redo, L.T("Redo") + " (Ctrl+Y)"); foreach (var b in new[] { _undo, _redo }) { b.Width = b.Height = b.MinHeight = 32; b.Padding = new Thickness(7); b.Margin = new Thickness(1); } tools.Children.Add(_undo); tools.Children.Add(_redo);
         tools.Children.Add(ToolbarDivider());
-        _originalButton = Ui.IconButton("Image", L.T("Show original"), ToggleOriginal); _originalButton.Width = _originalButton.Height = _originalButton.MinHeight = 32; _originalButton.Padding = new Thickness(7); _originalButton.Margin = new Thickness(1); tools.Children.Add(_originalButton);
-        var toolCard = Ui.Card(tools, 6); toolCard.Margin = new Thickness(0, 0, 12, 0); toolCard.VerticalAlignment = VerticalAlignment.Center;
-        var footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0), LastChildFill = false };
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; DockPanel.SetDock(actions, Dock.Right); footer.Children.Add(actions);
+        _originalButton = Ui.ActionButton("Image", L.T("Show original"), ToggleOriginal, ButtonKind.Ghost);
+        _originalButton.MinHeight = 32;
+        _originalButton.Padding = new Thickness(9, 5, 9, 5);
+        _originalButton.Margin = new Thickness(3, 1, 3, 1);
+        Ui.Tip(_originalButton, L.T("Show original"));
+        tools.Children.Add(_originalButton);
+        var toolCard = MediaWorkspaceLayout.Status(tools);
+        toolCard.Padding = new Thickness(6); toolCard.VerticalAlignment = VerticalAlignment.Center;
+        var footer = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        footer.ColumnDefinitions.Add(new ColumnDefinition());
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(actions, 1); footer.Children.Add(actions);
         if (applyToImage)
         {
             if (offerOriginal)
@@ -135,13 +208,36 @@ public sealed partial class ScreenshotEditorView : UserControl
         }
         else
         {
-            var copy = Ui.Button(L.T("Copy screenshot"), () => Export("Copy")); copy.Content = Ui.IconLabel("Copy", L.T("Copy image")); actions.Children.Add(copy);
-            var save = Ui.Button(L.T("Save PNG"), () => Export("Save"), true); save.Content = Ui.IconLabel("Save", L.T("Save PNG"), primary: true); actions.Children.Add(save);
+            var copy = Ui.ActionButton("Copy", L.T("Copy image"), () => Export("Copy"));
+            AutomationProperties.SetName(copy, L.T("Copy screenshot"));
+            Ui.Tip(copy, L.T("Copy screenshot") + " (Ctrl+C)");
+            var save = Ui.ActionButton("Save", L.T("Save PNG"), () => Export("Save"), ButtonKind.Primary);
+            Ui.Tip(save, L.T("Save PNG") + " (Ctrl+S)");
+            save.Margin = new Thickness(0);
+            actions.Children.Add(copy); actions.Children.Add(save);
         }
-        ToolCard = toolCard; Actions = actions;
-        if (editorLayout == "A") { Grid.SetRow(toolCard, 0); toolCard.Margin = new Thickness(0, 0, 0, 12); layout.Children.Add(toolCard); }
-        else footer.Children.Add(toolCard);
-        Grid.SetRow(footer, 2); layout.Children.Add(footer); _footer = footer;
+        ToolCard = toolCard;
+        if (editorLayout == "A")
+        {
+            toolCard.Margin = new Thickness(0, 0, 0, 10);
+            layout.Children.Add(toolCard);
+        }
+        else
+        {
+            footer.Children.Add(toolCard);
+            footer.SizeChanged += (_, e) =>
+            {
+                if (!e.WidthChanged) return;
+                bool stacked = e.NewSize.Width < 980;
+                Grid.SetColumnSpan(toolCard, stacked ? 2 : 1);
+                Grid.SetColumnSpan(actions, stacked ? 2 : 1);
+                Grid.SetColumn(actions, stacked ? 0 : 1);
+                Grid.SetRow(actions, stacked ? 1 : 0);
+                toolCard.Margin = stacked ? new Thickness(0) : new Thickness(0, 0, 12, 0);
+                actions.Margin = stacked && toolCard.Visibility == Visibility.Visible ? new Thickness(0, 8, 0, 0) : new Thickness(0);
+            };
+        }
+        Grid.SetRow(footer, 2); layout.Children.Add(footer);
         // Hosted in Image tools the host owns saving and the single Original/Edited button, so the footer and this editor's own copy stay hidden.
         if (_hosted) { footer.Visibility = Visibility.Collapsed; _originalButton.Visibility = Visibility.Collapsed; }
         Content = layout;
@@ -151,7 +247,10 @@ public sealed partial class ScreenshotEditorView : UserControl
         if (!_hosted)
         {
             var extract = Ui.Button(L.T("Extract text"), ExtractText);
-            extract.Name = "ExtractText"; extract.Content = Ui.IconLabel("Text", L.T("Extract text")); extract.Margin = new Thickness(6, 0, 0, 0);
+            extract.Name = "ExtractText"; extract.Content = Ui.IconLabel("ScanText", L.T("Extract text"), 15, textSize: 13);
+            extract.Margin = new Thickness(3, 1, 3, 1);
+            extract.MinHeight = 32;
+            extract.Padding = new Thickness(9, 5, 9, 5);
             Ui.Tip(extract, L.T("Extract text")); tools.Children.Add(extract);
         }
         Loaded += (_, _) => Motion.Reveal(layout);
@@ -266,7 +365,7 @@ public sealed partial class ScreenshotEditorView : UserControl
         _drawing.Visibility = _showingOriginal ? Visibility.Collapsed : Visibility.Visible;
         Ui.Tip(_originalButton, L.T(_showingOriginal ? "Show edited" : "Show original"));
         // The icon shows what the next click does: the picture while editing, the pen while looking at the original.
-        _originalButton.Content = Ui.Icon(_showingOriginal ? "Draw" : "Image");
+        _originalButton.Content = Ui.IconLabel(_showingOriginal ? "Draw" : "Image", L.T(_showingOriginal ? "Show edited" : "Show original"), 15);
         if (_showingOriginal) _originalButton.SetResourceReference(BackgroundProperty, "Selected"); else _originalButton.Background = Brushes.Transparent;
         System.Windows.Automation.AutomationProperties.SetName(_originalButton, L.T(_showingOriginal ? "Show edited" : "Show original"));
         Update();
@@ -276,12 +375,35 @@ public sealed partial class ScreenshotEditorView : UserControl
         _undo.IsEnabled = _document.CanUndo; _redo.IsEnabled = _document.CanRedo;
         var colorContent = new StackPanel { Orientation = Orientation.Horizontal };
         colorContent.Children.Add(new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(_color), BorderBrush = Ui.Brush("Stroke"), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 8, 0) });
-        colorContent.Children.Add(Ui.Text(_color.A == 255 ? $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}" : _color.ToString(), 12)); _colorButton.Content = colorContent;
-        foreach (var (tool, button) in _tools) button.SetResourceReference(BackgroundProperty, tool == _tool ? "Selected" : "Field");
+        var hex = Ui.Text(_color.A == 255 ? $"#{_color.R:X2}{_color.G:X2}{_color.B:X2}" : _color.ToString(), 13);
+        hex.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
+        colorContent.Children.Add(hex);
+        _colorButton.Content = colorContent;
+        AutomationProperties.SetItemStatus(_colorButton, hex.Text);
+        foreach (var (tool, button) in _tools) MarkTool(button, tool == _tool);
+        bool extra = !_tools.ContainsKey(_tool);
+        string glyph = extra ? _tool : "More";
+        if (!Equals(_moreTools.Tag, glyph))
+        {
+            _moreTools.Tag = glyph;
+            _moreTools.Content = Ui.Icon(glyph, 17);
+            string label = extra ? L.T(_tool) + " · " + L.T("More tools") : L.T("More tools");
+            AutomationProperties.SetName(_moreTools, label);
+            Ui.Tip(_moreTools, label);
+        }
+        MarkTool(_moreTools, extra);
+        static void MarkTool(Button button, bool selected)
+        {
+            button.SetResourceReference(BackgroundProperty, selected ? "Accent" : "Field");
+            if (button.Content is System.Windows.Shapes.Shape icon)
+                icon.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, selected ? "AccentText" : "Text");
+            AutomationProperties.SetItemStatus(button, selected ? L.T("Selected") : "");
+        }
         // The swatch in use carries a ring, so the current colour is readable without the hex field.
         foreach (var (color, swatch) in _swatches)
         {
             bool current = color == _color;
+            AutomationProperties.SetItemStatus(swatch, current ? L.T("Selected") : "");
             swatch.BorderThickness = new Thickness(current ? 2 : 1);
             swatch.SetResourceReference(Control.BorderBrushProperty, current ? "Text" : "Stroke");
         }
@@ -293,6 +415,7 @@ public sealed partial class ScreenshotEditorView : UserControl
     }
     private void ExtractText() => ShowTextMode();
     internal bool InTextMode => _textView != null;
+    internal bool HasWorkingEdits => _document.CanUndo || _editor != null;
 
     /// <summary>Swaps the canvas and panels for the text view of what the picture currently shows (annotations included; the source stays untouched).</summary>
     internal void ShowTextMode()
@@ -304,6 +427,7 @@ public sealed partial class ScreenshotEditorView : UserControl
             _textView = new TextSelectionView(_document.Export(), _report, TranslateRequested == null ? null : text => TranslateRequested?.Invoke(text), ShowEditingMode);
             Grid.SetColumnSpan(_textView, 3); _work.Children.Add(_textView);
             SetEditingVisible(false);
+            Motion.Transition(_textView);
             _ = _textView.RecognizeAsync();
         }
         catch (Exception ex) { _report(L.T("Could not extract text: ") + ex.Message); ShowEditingMode(); }
@@ -313,7 +437,7 @@ public sealed partial class ScreenshotEditorView : UserControl
     {
         var view = _textView; if (view == null) return;
         _textView = null; view.Cancel(); _work.Children.Remove(view);
-        SetEditingVisible(true); Update();
+        SetEditingVisible(true); Update(); Motion.Transition(ToolCard);
     }
 
     private void SetEditingVisible(bool visible)
@@ -371,6 +495,7 @@ public sealed partial class ScreenshotEditorView : UserControl
     internal void Dispose()
     {
         if (_reviewClosed) return;
+        HideReviewReminder();
         _previewTimer?.Stop();
         if (_previewTimer != null) _previewTimer.Tick -= PreviewTick;
         _previewTimer = null; _stylePreview.Source = null;

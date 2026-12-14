@@ -22,7 +22,7 @@ internal static class AutomationTextInput
 <Grid><ScrollViewer x:Name='PART_ContentHost'/>
 <Grid Margin='2,0'><TextBlock x:Name='Watermark' Text='{Binding Tag,RelativeSource={RelativeSource TemplatedParent}}' Margin='{TemplateBinding Padding}' FontFamily='{TemplateBinding FontFamily}' FontSize='{TemplateBinding FontSize}' FontWeight='{TemplateBinding FontWeight}' FontStyle='{TemplateBinding FontStyle}' FontStretch='{TemplateBinding FontStretch}' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' Foreground='{DynamicResource Muted}' TextWrapping='NoWrap' TextTrimming='CharacterEllipsis' IsHitTestVisible='False' Visibility='Collapsed'/></Grid>
 </Grid></Border>
-<ControlTemplate.Triggers><Trigger Property='Text' Value=''><Setter TargetName='Watermark' Property='Visibility' Value='Visible'/></Trigger><Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter TargetName='Frame' Property='BorderBrush' Value='{DynamicResource Accent}'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.42'/></Trigger></ControlTemplate.Triggers>
+<ControlTemplate.Triggers><Trigger Property='Text' Value=''><Setter TargetName='Watermark' Property='Visibility' Value='Visible'/></Trigger><Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter TargetName='Frame' Property='BorderBrush' Value='{DynamicResource AccentOnSurface}'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.42'/></Trigger></ControlTemplate.Triggers>
 </ControlTemplate>");
         style.Setters.Add(new Setter(Control.TemplateProperty,template));return style;
     }

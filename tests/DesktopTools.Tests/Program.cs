@@ -13,7 +13,37 @@ internal static class Program
         void Check(bool value, string message = "Assertion failed") { if (!value) throw new Exception(message); }
         void InStore(Action<SettingsStore, string> action) { var path = Path.Combine(Path.GetTempPath(), "DesktopTools-tests-" + Guid.NewGuid()); Directory.CreateDirectory(path); try { action(new SettingsStore(path), path); } finally { Directory.Delete(path, true); } }
 
-        Test("Onboarding resumes only unfinished work and persists independent progress", () =>
+        Test("Local text files preserve encoding, BOM and line endings after an edit", () => InStore((_, root) =>
+        {
+            foreach (var encoding in new System.Text.Encoding[] { new System.Text.UTF8Encoding(false), new System.Text.UTF8Encoding(true),
+                new System.Text.UnicodeEncoding(false, true), new System.Text.UnicodeEncoding(true, true) })
+            foreach (string separator in new[] { "\r", "\n", "\r\n" })
+            {
+                var path = Path.Combine(root, "документ.md");
+                File.WriteAllText(path, "Привет" + separator + "世界", encoding);
+                var file = LocalTextFile.Read(path);
+                file.Save(path, file.Text + "\r\nещё");
+                Check(File.ReadAllBytes(path).SequenceEqual(encoding.GetPreamble().Concat(
+                    encoding.GetBytes("Привет" + separator + "世界" + separator + "ещё"))));
+            }
+        }));
+        Test("Reject malformed, oversized and unsupported documents without rewriting them", () => InStore((_, root) =>
+        {
+            var path = Path.Combine(root, "данные.log");
+            foreach (byte[] bytes in new byte[][] { [0xff], [0, 1], "a\r\nb\nc"u8.ToArray(), new byte[LocalTextFile.MaxBytes + 1] })
+            {
+                File.WriteAllBytes(path, bytes);
+                try { LocalTextFile.Read(path); throw new Exception("Invalid document opened"); }
+                catch (InvalidDataException) { }
+                Check(File.ReadAllBytes(path).SequenceEqual(bytes));
+            }
+            Check(!LocalTextFile.IsSupported(Path.Combine(root, "file.docx")));
+            Check(!LocalTextFile.IsSupported(Directory.CreateDirectory(Path.Combine(root, "folder.md")).FullName));
+            Check(!LocalTextFile.IsSupported(@"\\server\share\file.txt"));
+            Check(!LocalTextFile.IsSupported(path + ":hidden.txt"));
+        }));
+
+        Test("Initial setup resumes only unfinished work and persists progress", () =>
         {
             foreach (var status in Enum.GetValues<SetupStatus>())
             {
@@ -23,14 +53,11 @@ internal static class Program
             InStore((store, path) =>
             {
                 var settings = new AppSettings { Setup = new() { Status = SetupStatus.InProgress, Step = 2 }, StartAtLogin = false, CaptureEnabled = false };
-                settings.FeatureSetup["record"] = new() { Status = SetupStatus.Skipped };
-                settings.FeatureTours["record"] = new() { Status = SetupStatus.InProgress, Step = 1 };
                 store.Save(settings); var loaded = store.Load();
-                Check(loaded.Setup.ShouldResume && loaded.Setup.Step == 2 && !loaded.StartAtLogin && loaded.CaptureEnabled);
-                Check(!loaded.FeatureSetup["record"].ShouldResume && loaded.FeatureTours["record"].ShouldResume && !loaded.FeatureSetup.ContainsKey("images"));
+                Check(loaded.Setup.ShouldResume && loaded.Setup.Step == 2 && !loaded.StartAtLogin && !loaded.CaptureEnabled);
                 loaded.Setup.Status = SetupStatus.Skipped; store.Save(loaded); Check(!store.Load().Setup.ShouldResume);
                 loaded.Setup.Status = (SetupStatus)999; loaded.Setup.Step = 90; SettingsStore.Validate(loaded);
-                Check(loaded.Setup.Status == SetupStatus.NotStarted && loaded.Setup.Step == 3);
+                Check(loaded.Setup.Status == SetupStatus.NotStarted && loaded.Setup.Step == 4);
             });
         });
         Test("Feature availability preserves independent settings and dependencies", () =>
@@ -51,11 +78,11 @@ internal static class Program
             }
             Check(!FeatureAvailability.IsWheelAvailable(settings, "Text tools") && !FeatureAvailability.IsAvailable(settings, "unknown"));
         });
-        Test("Legacy disabled tools migrate without enabling optional shortcuts", () => InStore((store, path) =>
+        Test("Stored disabled tools remain disabled without changing shortcuts", () => InStore((store, path) =>
         {
             File.WriteAllText(Path.Combine(path, "settings.json"), "{\"Version\":1,\"ScreenRecorderEnabled\":false,\"DrawingEnabled\":false,\"ImageToolsEnabled\":false}");
             var restored = new SettingsStore(path).Load();
-            Check(restored.ScreenRecorderEnabled && restored.DrawingEnabled && restored.ImageToolsEnabled);
+            Check(!restored.ScreenRecorderEnabled && !restored.DrawingEnabled && !restored.ImageToolsEnabled);
             Check(!FeatureShortcutCatalog.IsEnabled(restored, FeatureShortcutCatalog.All.Single(entry => entry.Action == "Recorder")));
         }));
         Test("Notice placement uses physical origins at mixed DPI", () =>
@@ -68,6 +95,41 @@ internal static class Program
             var oversized = NoticePlacement.Calculate(new Rect(0, 0, 400, 200), new Size(460, 300), 2, 2);
             Check(oversized == new Rect(0, 0, 400, 200));
         });
+        Test("Corner style defaults to Windows and persists independently of navigation", () => InStore((store, path) =>
+        {
+            var settings = store.Load();
+            Check(settings.CornerStyle == "Windows");
+            File.WriteAllText(Path.Combine(path, "settings.json"), """{"NavigationLayout":"Top bar"}""");
+            var legacy = new SettingsStore(path).Load();
+            Check(legacy.CornerStyle == "Windows" && legacy.NavigationLayout == "Top bar");
+            foreach (var style in AppSettings.CornerStyles)
+            {
+                settings.CornerStyle = style;
+                settings.NavigationLayout = "Top bar";
+                store.Save(settings);
+                var restored = new SettingsStore(path).Load();
+                Check(restored.CornerStyle == style && restored.NavigationLayout == "Top bar");
+            }
+            settings.CornerStyle = "unknown";
+            SettingsStore.Validate(settings);
+            Check(settings.CornerStyle == "Windows");
+        }));
+        Test("Animation styles persist independently of reduced motion", () => InStore((store, path) =>
+        {
+            var settings = store.Load();
+            Check(settings.AnimationStyle == "Smooth");
+            foreach (var style in AppSettings.AnimationStyles)
+            {
+                settings.AnimationStyle = style;
+                settings.Animations = false;
+                store.Save(settings);
+                var restored = new SettingsStore(path).Load();
+                Check(restored.AnimationStyle == style && !restored.Animations);
+            }
+            settings.AnimationStyle = "unknown";
+            SettingsStore.Validate(settings);
+            Check(settings.AnimationStyle == "Smooth");
+        }));
         Test("Notification styles default, persist and recover", () => InStore((store, path) =>
         {
             var durationSettings = new AppSettings { NotificationSeconds = 12 };
@@ -103,6 +165,51 @@ internal static class Program
             var settings = store.Load(); settings.HomeFavorites = ["notes", "record", "notes", "", "images"]; SettingsStore.Validate(settings); store.Save(settings);
             Check(new SettingsStore(path).Load().HomeFavorites.SequenceEqual(new[] { "notes", "record", "images" }));
             settings.HomeFavorites = null!; SettingsStore.Validate(settings); Check(settings.HomeFavorites.Length == 4);
+            settings.SidebarPages = ["Shortcuts", "Home", "Files", "", "Shortcuts"];
+            SettingsStore.Validate(settings); store.Save(settings);
+            Check(new SettingsStore(path).Load().SidebarPages.SequenceEqual(new[] { "Shortcuts", "Files" }));
+            settings.SidebarPages = []; SettingsStore.Validate(settings); Check(settings.SidebarPages.Length == 0);
+            settings.SidebarPages = null!; SettingsStore.Validate(settings);
+            Check(settings.SidebarPages.SequenceEqual(new AppSettings().SidebarPages));
+        }));
+        Test("Retired sidebar pages are removed without moving other items", () => InStore((store, path) =>
+        {
+            File.WriteAllText(Path.Combine(path, "settings.json"), """
+                {
+                  "SidebarPages": ["Help", "Record", "Profiles", "Files", "Unknown route"],
+                  "SidebarDividers": [1, 3, 5],
+                  "FeatureSetup": { "record": { "Status": 1 } },
+                  "FeatureTours": { "record": { "Step": 1 } },
+                  "BackgroundModel": "Quality"
+                }
+                """);
+            var restored = store.Load();
+            Check(store.RecoveryMessage == null && restored.BackgroundModel == "Quality");
+            store.Save(restored);
+            restored = new SettingsStore(path).Load();
+            Check(restored.SidebarPages.SequenceEqual(new[] { "Record", "Files", "Unknown route" }));
+            Check(restored.SidebarDividers.SequenceEqual(new[] { 0, 1, 3 }));
+        }));
+        Test("Sidebar dividers round-trip independently of routes", () => InStore((store, path) =>
+        {
+            var settings = store.Load();
+            Check(settings.SidebarDividers.SequenceEqual(new[] { 0, 2 }));
+            settings.SidebarPages = ["Files", "Unknown route", "Record"];
+            settings.SidebarDividers = [3, -1, 1, 20, 1];
+            SettingsStore.Validate(settings);
+            Check(settings.SidebarDividers.SequenceEqual(new[] { 1, 1, 3 }));
+            var rows = SidebarLayout.Rows(settings);
+            Check(rows.Count == 6 && rows.Distinct().Count() == 6 && rows[3] == "Unknown route");
+            rows.Insert(0, rows[^1]);
+            rows.RemoveAt(rows.Count - 1);
+            SidebarLayout.Store(settings, rows);
+            store.Save(settings);
+            var restored = new SettingsStore(path).Load();
+            Check(restored.SidebarPages.SequenceEqual(settings.SidebarPages));
+            Check(restored.SidebarDividers.SequenceEqual(new[] { 0, 1, 1 }));
+            SidebarLayout.Store(settings, settings.SidebarPages);
+            store.Save(settings);
+            Check(new SettingsStore(path).Load().SidebarDividers.Length == 0);
         }));
         Test("Video edit ranges, cuts, crop bounds and rotation dimensions", VideoEditTests.Run);
         Test("Translation and screen OCR preferences persist independently", () => InStore((store, path) =>
@@ -110,7 +217,7 @@ internal static class Program
             var settings = store.Load(); settings.TranslationDirection = "ru-en"; settings.ScreenTextLanguage = "ru-RU";
             settings.TranslationEnabled = false; settings.ScreenTextEnabled = true; settings.CaptureEnabled = false; store.Save(settings);
             var restored = new SettingsStore(path).Load();
-            Check(restored.TranslationEnabled && restored.ScreenTextEnabled && restored.CaptureEnabled && restored.TranslationDirection == "ru-en" && restored.ScreenTextLanguage == "ru-RU");
+            Check(!restored.TranslationEnabled && restored.ScreenTextEnabled && !restored.CaptureEnabled && restored.TranslationDirection == "ru-en" && restored.ScreenTextLanguage == "ru-RU");
             restored.TranslationDirection = "de-fr"; store.Save(restored);
             Check(store.Load().TranslationDirection == "de-fr", "Offline language pair did not persist");
             restored.TranslationDirection = "de-de"; SettingsStore.Validate(restored);
@@ -118,9 +225,10 @@ internal static class Program
             restored.TranslationDirection = "invalid"; restored.TranslationShortcut = ""; restored.ScreenTextShortcut = ""; SettingsStore.Validate(restored);
             Check(restored.TranslationDirection == "en-ru" && restored.TranslationShortcut == "Ctrl+Alt+R" && restored.ScreenTextShortcut == "Ctrl+Alt+E");
         }));
-        Test("AI device defaults to the processor and recovers unknown values", () => InStore((store, path) =>
+        Test("AI device prefers graphics, preserves processor and recovers unknown values", () => InStore((store, path) =>
         {
-            var settings = store.Load(); Check(settings.AiDevice == "Processor", "Default AI device");
+            var settings = store.Load(); Check(settings.AiDevice == "GraphicsCard", "Default AI device");
+            settings.AiDevice = "Processor";
             store.Save(settings); Check(new SettingsStore(path).Load().AiDevice == "Processor", "AI device did not persist");
             settings.AiDevice = "GPU 0"; SettingsStore.Validate(settings); Check(settings.AiDevice == "Processor", "Unsupported device kept");
             settings.AiDevice = null!; SettingsStore.Validate(settings); Check(settings.AiDevice == "Processor", "Null device kept");
@@ -182,6 +290,30 @@ internal static class Program
         Test("Future schema with changed field shapes remains untouched", () => InStore((s, p) => { var file = Path.Combine(p, "settings.json"); var json = "{\"Version\":999,\"Thickness\":{\"value\":10}}"; File.WriteAllText(file, json); s.Load(); Check(File.Exists(file) && File.ReadAllText(file) == json); }));
         Test("Save without load protects a future file", () => InStore((s, p) => { var file = Path.Combine(p, "settings.json"); File.WriteAllText(file, "{\"version\":999}"); var rejected = false; try { s.Save(new()); } catch (InvalidOperationException) { rejected = true; } Check(rejected && File.ReadAllText(file).Contains("999")); }));
         Test("Invalid finite ranges and enums recover safely", () => { var s = new AppSettings { Thickness = double.NaN, Opacity = 8, FontSize = -5, Theme = "bad", DefaultTool = "bad", Color = "nonsense", PaletteX = double.PositiveInfinity, SpotlightDim = double.NaN }; SettingsStore.Validate(s); Check(s.Thickness == 3 && s.Opacity == 1 && s.FontSize > 0 && s.Theme == "System" && s.DefaultTool == "Pen" && s.Color == "#FF2870FF" && s.PaletteX == null && double.IsFinite(s.SpotlightDim)); });
+        Test("Changing the palette recovers from a short lock and preserves preferences on a persistent lock", () => InStore((store, path) =>
+        {
+            var file = Path.Combine(path, "settings.json");
+            var preferences = new AppSettings { CaptureDeskPalette = "Forest" };
+            store.Save(preferences);
+            preferences.CaptureDeskPalette = "Ocean";
+            using (var reader = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                var release = new Thread(() => { Thread.Sleep(20); reader.Dispose(); });
+                release.Start();
+                try { store.Save(preferences); }
+                finally { release.Join(); }
+            }
+            Check(store.Load().CaptureDeskPalette == "Ocean");
+            preferences.CaptureDeskPalette = "Violet";
+            using (var reader = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                bool refused = false;
+                try { store.Save(preferences); }
+                catch (IOException) { refused = true; }
+                Check(refused);
+            }
+            Check(store.Load().CaptureDeskPalette == "Ocean" && !Directory.EnumerateFiles(path, "*.tmp").Any());
+        }));
         Test("Locked damaged settings recover without crashing or replacing original", () => InStore((store, path) =>
         {
             var file = Path.Combine(path, "settings.json");

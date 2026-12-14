@@ -15,11 +15,9 @@ internal static class RecordingChecks
         var directory = Path.GetFullPath("encoding-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         var settings = new DesktopTools.Core.AppSettings { RecordingHardwareAcceleration = false, RecordingQuality = "High", RecordingFramesPerSecond = 144 };
         var store = new DesktopTools.Core.SettingsStore(directory); store.Save(settings);
-        Check(!store.Load().RecordingHardwareAcceleration, "Software compatibility preference was not persisted");
-        var profiles = new DesktopTools.Native.ProfileStore(Path.Combine(directory, "profiles")); profiles.Save("Recording", settings);
-        var applied = DesktopTools.Native.ProfileStore.ApplyTo(new DesktopTools.Core.AppSettings(), profiles.Load("Recording"));
-        Check(applied.RecordingQuality == "High" && applied.RecordingFramesPerSecond == 144 && applied.RecordingHardwareAcceleration,
-            "Profile lost recording preferences or overwrote machine encoding preference");
+        var restored = store.Load();
+        Check(!restored.RecordingHardwareAcceleration && restored.RecordingQuality == "High" && restored.RecordingFramesPerSecond == 144,
+            "Recording quality, frame rate or software encoding preference was not persisted");
         using var target = new Forms.Form { TopMost = true, StartPosition = Forms.FormStartPosition.CenterScreen,
             FormBorderStyle = Forms.FormBorderStyle.None, ClientSize = new Drawing.Size(320, 200), Text = "DesktopTools encoder helper" };
         TestDisplayPlacement.OnSecondary(target);
@@ -31,14 +29,20 @@ internal static class RecordingChecks
                 target.BackColor = Drawing.Color.RoyalBlue; target.Refresh(); await Task.Delay(200);
                 string path = Path.Combine(directory, hardware ? "hardware-requested.mp4" : "software.mp4");
                 using var service = new ScreenRecordingService();
+                // Cold encoder startup can consume most of the first color interval.
+                // Start the fixture clock when the backend reports that it is recording.
+                var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                service.StatusChanged += status => { if (status == "Recording") started.TrySetResult(); };
                 var result = service.StartSource(new WindowRecordingSource(target.Handle) { IsCursorCaptureEnabled = false, IsBorderRequired = true },
                     path, framesPerSecond: 144, hardwareAcceleration: hardware);
+                if (await Task.WhenAny(started.Task, result).WaitAsync(TimeSpan.FromSeconds(15)) == result)
+                    throw new InvalidOperationException($"Recording completed before startup: {await result}");
                 await Task.Delay(1300); target.BackColor = Drawing.Color.OrangeRed; target.Refresh();
                 await Task.Delay(1200); service.Stop(); await result.WaitAsync(TimeSpan.FromSeconds(25));
                 var info = await VideoEditorService.ProbeAsync(path);
                 var first = await VideoEditingChecks.PixelAsync(path, .4); var last = await VideoEditingChecks.PixelAsync(path, info.Duration - .3);
                 Check(info.Width == 320 && info.Height == 200 && !info.HasAudio && first[0] > 150 && first[2] < 120 && last[2] > 180 && last[0] < 80,
-                    "Encoder output had wrong dimensions, audio, black or stale pixels: hardware=" + hardware);
+                    $"Unexpected encoder output: hardware={hardware}, size={info.Width}x{info.Height}, audio={info.HasAudio}, duration={info.Duration:0.00}, first BGRA={Convert.ToHexString(first)}, last BGRA={Convert.ToHexString(last)}");
                 var clip = await Windows.Media.Editing.MediaClip.CreateFromFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(path));
                 var rate = clip.GetVideoEncodingProperties().FrameRate;
                 Console.WriteLine($"Hardware requested={hardware}; target=144; metadata={rate.Numerator / (double)rate.Denominator:0.##} FPS; duration={info.Duration:0.##}; distinct frames not measured");

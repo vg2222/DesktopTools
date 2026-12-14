@@ -158,7 +158,7 @@ internal sealed partial class MainWindow
         var content = new StackPanel();
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 9) };
         var badge = Ui.Text(L.T(ready ? "Ready" : "Needs attention"), 12, true);
-        badge.SetResourceReference(TextBlock.ForegroundProperty, ready ? "Accent" : "Warning");
+        badge.SetResourceReference(TextBlock.ForegroundProperty, ready ? "AccentOnSurface" : "Warning");
         DockPanel.SetDock(badge, Dock.Right); header.Children.Add(badge);
         var label = new StackPanel { Orientation = Orientation.Horizontal };
         var symbol = Ui.Icon(icon, 18); symbol.Margin = new Thickness(0, 0, 9, 0);

@@ -58,9 +58,9 @@ internal static class NativeRuntimeFeatureChecks
             var pixels = Enumerable.Repeat((byte)255, 4 * 4 * 4).ToArray();
             var bitmap = BitmapSource.Create(4, 4, 96, 96, PixelFormats.Bgra32, null, pixels, 16);
             typeof(ImageToolsWindow).GetMethod("SetImage", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(image, [bitmap]);
-            var backgroundTab = Walk(image).OfType<Button>().Single(button =>
+            var backgroundTab = Walk(image).OfType<RadioButton>().Single(button =>
                 System.Windows.Automation.AutomationProperties.GetName(button) == L.T("Background"));
-            backgroundTab.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            backgroundTab.IsChecked = true;
             Check(Field<TextBlock>(image, "runtimeWarning").IsVisible,
                 "Background tab did not show its missing-runtime warning");
             await image.RemoveBackgroundAsync();

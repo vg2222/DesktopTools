@@ -67,7 +67,7 @@ internal sealed class VideoTrimTimeline : FrameworkElement
             { double x = X(Math.Clamp(time, Start, End)); dc.DrawRoundedRectangle(Brushes.IndianRed, null, new Rect(x - 4, 12, 8, 30), 3, 3); dc.DrawLine(new Pen(Brushes.White, 1), new Point(x, 20), new Point(x, 34)); }
         var selection = new Rect(X(Start), 8, Math.Max(0, X(End) - X(Start)), 38);
         dc.DrawRoundedRectangle(null, new Pen(Ui.Brush("Accent"), 2), selection, 4, 4);
-        foreach (double time in new[] { Start, End }) { double x = X(time); dc.DrawRoundedRectangle(Ui.Brush("Accent"), null, new Rect(x - 5, 8, 10, 38), 4, 4); dc.DrawLine(new Pen(Brushes.White, 2), new Point(x, 18), new Point(x, 36)); }
+        foreach (double time in new[] { Start, End }) { double x = X(time); dc.DrawRoundedRectangle(Ui.Brush("Accent"), null, new Rect(x - 5, 8, 10, 38), 4, 4); dc.DrawLine(new Pen(Ui.Brush("AccentText"), 2), new Point(x, 18), new Point(x, 36)); }
         double position = X(Math.Clamp(Position, 0, Duration)); dc.DrawLine(new Pen(Ui.Brush("Accent"), 2), new Point(position, 2), new Point(position, 52)); dc.DrawEllipse(Ui.Brush("Accent"), null, new Point(position, 3), 3, 3);
         var markerBrush = new SolidColorBrush(Color.FromRgb(244, 174, 65)); markerBrush.Freeze();
         foreach (var marker in Markers)

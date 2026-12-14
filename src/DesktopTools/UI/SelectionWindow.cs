@@ -1,5 +1,7 @@
 using DesktopTools.Localization;
 using System.Windows;
+using System.Windows.Controls;
+using DesktopTools.Core;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -8,10 +10,145 @@ using DesktopTools.Native;
 
 namespace DesktopTools.UI;
 
+internal enum RegionAction { Screenshot, Text, Translate, Qr }
+
 internal sealed class SelectionWindow : Window
 {
+    internal RegionAction ActionMode { get; private set; }
+    private CaptureTimer? timer;
+    private StackPanel? actionToolbar;
+    internal int DelaySeconds => timer?.Seconds ?? 0;
+    internal bool DismissTimer() => timer?.CloseOptions() == true;
+
+    internal void EnableActions(AppSettings settings)
+    {
+        Content = null;
+        var host = new Grid();
+        host.Children.Add(surface);
+        var row = new WrapPanel { Cursor = Cursors.Arrow };
+        void Add(RegionAction mode, string icon, string label)
+        {
+            var tab = new RadioButton { Content = Ui.IconLabel(icon, L.T(label), 16), Margin = new Thickness(2),
+                IsChecked = mode == RegionAction.Screenshot, Tag = mode, ToolTip = L.T(label) };
+            Ui.StyleModeTab(tab);
+            System.Windows.Automation.AutomationProperties.SetName(tab, L.T(label));
+            tab.Checked += (_, _) => ActionMode = mode;
+            row.Children.Add(tab);
+        }
+        Add(RegionAction.Screenshot, "Capture", "Region capture");
+        if (settings.ScreenTextEnabled) Add(RegionAction.Text, "ScanText", "Text");
+        if (settings.ScreenTextEnabled && settings.TranslationEnabled) Add(RegionAction.Translate, "Translate", "Translate");
+        if (settings.QrCodesEnabled) Add(RegionAction.Qr, "QR", "Read QR");
+        timer = new CaptureTimer(settings.CaptureDelaySeconds);
+        row.Children.Add(timer);
+        var card = Ui.Card(row, 5);
+        card.Margin = new Thickness(0);
+        card.HorizontalAlignment = HorizontalAlignment.Center;
+        card.Cursor = Cursors.Arrow;
+        // Keep the presets inside the selector HWND so they share its DPI,
+        // capture exclusion and lifetime. The gap stays transparent to input.
+        var toolbar = new StackPanel
+        {
+            Name = "CaptureToolbar", VerticalAlignment = VerticalAlignment.Top,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        toolbar.Children.Add(card);
+        toolbar.Children.Add(timer.Options);
+        surface.HideHint();
+        var target = monitor.Id == "VirtualDesktop" ? MonitorService.GetCurrentOrPrimary() : monitor;
+        // Keep the controls on the starting display even when the virtual desktop has gaps.
+        host.SizeChanged += (_, _) =>
+        {
+            double sx = host.ActualWidth / monitor.Bounds.Width, sy = host.ActualHeight / monitor.Bounds.Height;
+            toolbar.Margin = new Thickness((target.Bounds.Left - monitor.Bounds.Left) * sx + 8,
+                (target.Bounds.Top - monitor.Bounds.Top) * sy + 18,
+                (monitor.Bounds.Right - target.Bounds.Right) * sx + 8,
+                (monitor.Bounds.Bottom - target.Bounds.Bottom) * sy + 18);
+        };
+
+        // Hovering over a Smart Region behind the controls must never move them.
+        var icon = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M2,16 H16 M9,2 V12 M4.5,7.5 L9,12 13.5,7.5"),
+            Width = 18, Height = 18, StrokeThickness = 1.65, StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            RenderTransformOrigin = new Point(.5, .5), IsHitTestVisible = false
+        };
+        icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Text");
+        var label = L.T("Move toolbar between top and bottom");
+        var move = Ui.Button(label, () =>
+        {
+            bool bottom = toolbar.VerticalAlignment == VerticalAlignment.Top;
+            timer.SetOpensUp(bottom);
+            toolbar.Children.Remove(timer.Options);
+            toolbar.Children.Insert(bottom ? 0 : 1, timer.Options);
+            toolbar.VerticalAlignment = bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+            icon.RenderTransform = bottom ? new RotateTransform(180) : Transform.Identity;
+        }, ButtonKind.Ghost);
+        move.Name = "MoveCaptureToolbar";
+        move.Content = icon;
+        move.Width = move.Height = 36;
+        move.Margin = new Thickness(2);
+        move.Padding = new Thickness(8);
+        Ui.SetGlyph(move, null);
+        Ui.Tip(move, label);
+        row.Children.Add(move);
+        actionToolbar = toolbar;
+        toolbar.MouseEnter += (_, _) => ClearHover();
+        toolbar.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        host.Children.Add(toolbar);
+        Content = host;
+        PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (timer.IsMouseOver || timer.Options.IsMouseOver) return;
+            if (timer.CloseOptions() && !card.IsMouseOver) { e.Handled = true; return; }
+        };
+    }
     private readonly SelectionSurface surface = new();
     private Point? start;
+    private Point end, lastPointer;
+    private bool manualDrag;
+    private Vector pointerOffset;
+    internal static Vector ConstrainMove(Rect box, Vector delta, Size bounds) =>
+        new(Math.Clamp(delta.X, -box.Left, Math.Max(-box.Left, bounds.Width - box.Right)),
+            Math.Clamp(delta.Y, -box.Top, Math.Max(-box.Top, bounds.Height - box.Bottom)));
+
+    private void AdjustDrag(Point pointer, bool move, bool square)
+    {
+        if (start is not Point anchor) return;
+        var delta = pointer - lastPointer;
+        lastPointer = pointer;
+        if (move && manualDrag)
+        {
+            var box = new Rect(anchor, end);
+            var shift = ConstrainMove(box, delta, RenderSize);
+            anchor += shift;
+            start = anchor;
+            end += shift;
+            pointerOffset = end - pointer;
+        }
+        else
+        {
+            end = Clamp(pointer + pointerOffset);
+            if (square) end = SquareEnd(anchor, end, RenderSize);
+        }
+        manualDrag |= !smartRegion || (end - anchor).Length >= 6;
+        if (manualDrag)
+        {
+            surface.Selection = new Rect(anchor, end);
+            surface.IsSuggestion = false;
+            surface.InvalidateVisual();
+        }
+        if (FrozenFrame != null) surface.Pointer = end;
+    }
+
+    internal static Point SquareEnd(Point anchor, Point tip, Size size)
+    {
+        var d = tip - anchor;
+        double side = Math.Max(Math.Abs(d.X), Math.Abs(d.Y));
+        side = Math.Min(side, Math.Min(d.X < 0 ? anchor.X : size.Width - anchor.X, d.Y < 0 ? anchor.Y : size.Height - anchor.Y));
+        return anchor + new Vector(d.X < 0 ? -side : side, d.Y < 0 ? -side : side);
+    }
     private Rect? pressedSuggestion;
     private Rect? suggestedRegion;
     private readonly bool smartRegion;
@@ -43,38 +180,78 @@ internal sealed class SelectionWindow : Window
         SourceInitialized += (_, _) => { NativeWindowService.ConfigureOverlay(this, false); MonitorService.PlaceWindow(this, monitor); NativeWindowService.TryExcludeFromCapture(this, true, out _); };
         hoverTimer.Tick += (_, _) => { hoverTimer.Stop(); ProbeHover(); };
         Loaded += (_, _) => QueueHover();
-        MouseLeftButtonDown += (_, e) => { start = Clamp(e.GetPosition(surface)); pressedSuggestion = suggestedRegion is Rect r && r.Contains(start.Value) ? r : null; hoverTimer.Stop(); CaptureMouse(); };
+        MouseLeftButtonDown += (_, e) =>
+        {
+            if (actionToolbar != null) actionToolbar.Visibility = Visibility.Hidden;
+            start = end = lastPointer = Clamp(e.GetPosition(surface));
+            manualDrag = false;
+            pointerOffset = default;
+            hoverTimer.Stop();
+            hoverRevision++;
+            if (this.smartRegion && (suggestedRegion is not Rect current || !current.Contains(start.Value)))
+                SetSuggestedRegion(HoverWindowAt(surface.PointToScreen(start.Value))?.Bounds);
+            pressedSuggestion = suggestedRegion is Rect r && r.Contains(start.Value) ? r : null;
+            CaptureMouse();
+        };
         MouseMove += (_, e) =>
         {
             if (start.HasValue)
             {
-                var position = Clamp(e.GetPosition(surface));
-                if (!this.smartRegion || (position - start.Value).Length >= 6)
-                {
-                    surface.Selection = new Rect(start.Value, position);
-                    surface.IsSuggestion = false;
-                    surface.InvalidateVisual();
-                }
+                AdjustDrag(Clamp(e.GetPosition(surface)), Keyboard.IsKeyDown(Key.Space), Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
             }
-            else
+            else if (actionToolbar?.IsMouseOver != true)
             {
                 QueueHover();
                 // The loupe follows the pointer over a still frame; a live screen keeps its cheaper repaint.
                 if (FrozenFrame != null) { surface.Pointer = Clamp(e.GetPosition(surface)); surface.InvalidateVisual(); }
             }
-            if (start.HasValue && FrozenFrame != null) surface.Pointer = Clamp(e.GetPosition(surface));
+
         };
         SizeChanged += (_, _) => { if (ActualWidth > 0 && ActualHeight > 0) surface.PixelScale = new Vector(monitor.Bounds.Width / ActualWidth, monitor.Bounds.Height / ActualHeight); };
         MouseLeftButtonUp += (_, e) =>
         {
             if (!start.HasValue) return;
-            var result = SelectionForGesture(start.Value, Clamp(e.GetPosition(surface)), pressedSuggestion, this.smartRegion);
+            var pointer = Clamp(e.GetPosition(surface));
+            if (pointer != lastPointer) AdjustDrag(pointer, Keyboard.IsKeyDown(Key.Space), Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+            var result = SelectionForGesture(start.Value, end, pressedSuggestion, this.smartRegion && !manualDrag);
             start = null; pressedSuggestion = null; ReleaseMouseCapture();
+            if (actionToolbar != null) actionToolbar.Visibility = Visibility.Visible;
             if (result != null || !this.smartRegion) CompleteSelection(result);
             else { SetSuggestedRegion(null); QueueHover(); }
         };
-        MouseLeave += (_, _) => { if (!start.HasValue) { hoverTimer.Stop(); hoverRevision++; surface.Pointer = null; SetSuggestedRegion(null); } };
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        MouseLeave += (_, _) => ClearHover();
+        PreviewKeyDown += (_, e) =>
+        {
+            if (!start.HasValue) return;
+            if (e.Key == Key.Space) { e.Handled = true; return; }
+            if (e.Key is Key.LeftShift or Key.RightShift)
+            {
+                AdjustDrag(lastPointer, false, true);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return;
+            var step = new Vector((e.Key == Key.Left ? -1 : e.Key == Key.Right ? 1 : 0) * ActualWidth / monitor.Bounds.Width,
+                (e.Key == Key.Up ? -1 : e.Key == Key.Down ? 1 : 0) * ActualHeight / monitor.Bounds.Height);
+            var pointer = lastPointer;
+            manualDrag = true;
+            bool move = Keyboard.IsKeyDown(Key.Space);
+            AdjustDrag((move ? pointer : end - pointerOffset) + step, move, false);
+            pointerOffset = end - pointer;
+            lastPointer = pointer;
+            e.Handled = true;
+        };
+        PreviewKeyUp += (_, e) =>
+        {
+            if (start.HasValue && (e.Key is Key.LeftShift or Key.RightShift) && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                AdjustDrag(lastPointer, false, false);
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            if (!DismissTimer()) Close();
+        };
         Closed += (_, _) => { hoverTimer.Stop(); hoverRevision++; completion.TrySetResult(selected); };
     }
     internal static Rect? SelectionForGesture(Point down, Point up, Rect? suggestion, bool smartMode = true)
@@ -93,9 +270,17 @@ internal sealed class SelectionWindow : Window
             physical.Width * surfaceSize.Width / monitorBounds.Width,
             physical.Height * surfaceSize.Height / monitorBounds.Height);
     }
+    private void ClearHover()
+    {
+        if (start.HasValue) return;
+        hoverTimer.Stop();
+        hoverRevision++;
+        surface.Pointer = null;
+        SetSuggestedRegion(null);
+    }
     private void QueueHover()
     {
-        if (!smartRegion || start.HasValue || completion.Task.IsCompleted || hoverTimer.IsEnabled) return;
+        if (!smartRegion || start.HasValue || actionToolbar?.IsMouseOver == true || completion.Task.IsCompleted || hoverTimer.IsEnabled) return;
         hoverTimer.Start();
     }
     private void ProbeHover()
@@ -213,17 +398,10 @@ internal sealed class SelectionWindow : Window
             marks = new Marks(this); hint = new HintPlate();
             Background = Brushes.Transparent; // the whole surface takes the mouse, including the clear selection
             Children.Add(marks); Children.Add(hint);
-            Loaded += (_, _) =>
-            {
-                if (!Motion.Enabled) return;
-                // The hint drops into place; the frame and dimming appear at once so the screen never seems to blink.
-                hint.Opacity = 0; hint.RenderTransform = new TranslateTransform(0, -8);
-                var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
-                hint.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
-                hint.RenderTransform.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-            };
+            Loaded += (_, _) => Motion.PopupEntrance(hint);
         }
         public new void InvalidateVisual() => marks.InvalidateVisual();
+        public void HideHint() => hint.Visibility = Visibility.Collapsed;
 
         private sealed class HintPlate : FrameworkElement
         {

@@ -1,0 +1,16 @@
+{
+  "Move toolbar between top and bottom": "在顶部和底部之间移动工具栏",
+  "Original image": "原图",
+  "Share": "分享",
+  "Marked copy": "带标注的副本",
+  "Copy original PNG path": "复制原始 PNG 文件路径",
+  "Read QR": "识别二维码",
+  "No QR code found.": "未找到二维码。",
+  "Check the source and target languages, then choose Translate.": "请检查源语言和目标语言，然后选择“翻译”。",
+  "Copy file": "复制文件",
+  "Off": "关闭",
+  "{0}s": "{0}秒",
+  "3 s": "3 秒",
+  "Restore default": "恢复默认值",
+  "Unsaved changes": "未保存的更改"
+}

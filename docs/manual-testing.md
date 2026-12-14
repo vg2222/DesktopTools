@@ -2,6 +2,31 @@
 
 Record Windows build, DesktopTools build, monitor resolutions/scales and the observed result for each run. Automated tests are supporting evidence, not a replacement for these checks. Use ordinary non-sensitive test content.
 
+## 2.0 preview checks
+
+Run these checks with disposable files and a test Windows account. Record **Pass**, **Fail** or **Not tested** for each case. Include the build, language, display scale and whether the app was installed or portable.
+
+| Area | Steps and expected result |
+| --- | --- |
+| Setup and notices | Trigger a startup warning with a conflicting shortcut. Finish setup and check that the warning appears afterward. Retry with existing settings and confirm duplicate startup messages are grouped. |
+| Confirmations | Try a file-open warning, closing a modified document and disabling a tool with unsaved changes. Check long translated labels at minimum size, keyboard focus, Escape and the close button. Cancel must preserve the work. |
+| Brief feedback | With the main window active, trigger a short informational message. Check its centered position. Repeat with the app inactive, then trigger a warning. Verify a separate notice remains readable and does not steal focus. |
+| Capture adjustments | Drag in all four directions. Hold Shift to constrain a square, Space to reposition, and use arrow keys to nudge the active corner one physical pixel while dragging. Check Space plus arrows at display edges. With Smart Region on and off, approach the toolbar through the strip above it and across a small suggestion underneath it. Hover over each mode and open the timer. Verify the toolbar stays put. Use the arrow at the right to move it to the bottom, choose a delay from the row above, then move it back up. Check that the selected mode and delay survive, the preset row opens below again, and a fresh selection starts at the top. |
+| Corner styles | Confirm Windows is the default. Check Windows, Soft round, Squircle and Pill previews during setup and under Settings → Appearance. Restart with each selection, maximize and restore, and move between displays. Check header, cards, focus rings, thumbnails and the first-run window. |
+| Rich announcements | Check the bell, full page and top banner with the sample from the news guide. Verify links and custom buttons open only their intended destination, with no extra body click. Check long translated labels, plain older announcements and replacement banners. |
+| Notification interactions | Repeat a text message, verify its count and hover pause, then drag horizontally to dismiss. Right-click a saved screenshot to copy its path. Verify the logo has no countdown ring and the screenshot notification has no Repeat region action. |
+| Settings and editors | Search for Capture delay and reset just that row. Check the Recent tools toggle under Appearance in both layouts. Modify and save a text file and image or video copy, checking the unsaved marker. |
+| Capture timer | Set a 10-second default. Open region capture and choose Off, then drag a region and check that capture is immediate. Reopen and verify 10s returns. Choose 3s or 5s and change the screen during the countdown. Check that the result shows the new content. Try Esc with the preset row open and again during countdown. Check both themes and mixed-DPI displays. |
+| Search and capture | Search for a tool and a recent capture using Ctrl+K. Check arrows, Enter and Escape. On a fresh install verify clipboard and PNG output, then switch to clipboard only. Text, translation and QR area selections should produce no PNG. |
+| Capture actions | Try Edit, copy image, copy saved path and Share. Cancel the file picker for an unsaved capture. Inspect the preview, paste the copied file into a disposable folder and compare it with the original. |
+| Documents | Open UTF-8 and BOM-marked UTF-16 samples with CRLF and LF. Confirm Markdown opens in preview and Ctrl+E switches views. Check line numbers, Alt+Z wrapping, zoom reset, Ctrl+F, F3, Shift+F3, case matching and Ctrl+H. Undo Replace all in one step and redo it. |
+| File integrity | Edit a document externally before saving. Confirm the editor refuses to overwrite the changed file and Save as can preserve the buffer. Try mixed line endings, files over 1 MiB and downloaded samples. A changed download should prompt again. |
+| Markdown preview | Press Ctrl+Shift+E to open split view. Try an alert, a fenced code block, a table with escaped pipes, a quoted checklist and a color emoji. Toggle a task and undo it. Scroll each pane, reverse direction, zoom and tab between controls. Check that the editor and preview have no dotted outline and buttons retain keyboard cues. |
+| Motion | In Settings → Appearance → Effects, try all five styles and preview controls, pages, dialogs and both notification types. Check that in-app feedback is centered near the top with no close icon. Dismiss and replace it rapidly. Repeat with animations disabled and high contrast enabled. |
+| Top bar | Finish first-run setup with Top bar selected. Resize Home slowly across the height where the vertical scrollbar appears. Repeat after changing the navigation layout in embedded setup. The capture gallery and rail should stay still at each size. |
+| Markdown association | Keep the current Windows default during setup. In a disposable account, choose DesktopTools for .md files and double-click a local sample with the app both closed and running. Verify opening a preview makes no linked-image request. |
+| OCR and QR | Select individual lines in a mixed Latin and Cyrillic fixture. Check angled text for duplicate lines. Scan several QR codes and compare the selected crop with its decoded value before following any link. |
+
 ## Drawing and input
 
 - Open Diagnostics with one click from the sidebar. Verify the Visual C++, Media Foundation, OCR-language and shortcut cards; run checks again, then retry a deliberately blocked shortcut and open its feature settings. A missing file should produce a clear fix link, while a file-presence result must not claim that recording or a sharing viewer was tested.
@@ -25,14 +50,13 @@ Record Windows build, DesktopTools build, monitor resolutions/scales and the obs
 6. Enable Smart Region Capture and hover over a window or dialog with screen freeze on; the suggested border must follow the saved frame even if the live window moves. Turn freeze off and hover over a panel, image and browser video to check inner-region suggestions. One click must capture the highlighted pixels and leave no selector overlay in the output. Drag a custom rectangle when a suggestion is wrong; turn Smart Region Capture off and confirm the original drag selection. Repeat at mixed DPI and negative monitor origins, and cancel with Escape. When selecting from an older drawing-session freeze, confirm the selector uses manual drag rather than stale window positions.
 7. Memory over repeated screenshots: turn animations off in Settings, note DesktopTools' memory in Task Manager (Details tab, Memory (private working set)), then take 50 region screenshots by hand, about one every two seconds, letting some notices expire, replacing others with the next capture, and taking a few full-screen captures back to back by shortcut so a notice can close before it appears. Note memory right after the last capture and again after 5 idle minutes. Repeat with animations on. Expect growth to level off near the capture history (8 screenshots or 64 MB), not to rise with every screenshot; record the monitor resolution and scale.
 
-## Presentation, redaction and profiles
+## Presentation and redaction
 
 1. Laser movement leaves a fading trail without permanent annotations; spotlight follows the pointer. Toggle each effect and disable it while active. Confirm underlying interaction matches the intended mode and no effect window survives Quit.
 2. Freeze a changing clock/video, draw over the still and capture. Verify the frozen background is used once, while the underlying application continues running. Leave freeze and confirm the live desktop returns.
 3. Pin a capture, resize it and change opacity. Close it and confirm no stale topmost window remains.
 4. Pin another application's window, then switch among unrelated applications without using the pin shortcut. Their topmost states must not change. Unpin the original window and verify only it changes. Try Pin window on an application window that was already always-on-top before DesktopTools started; DesktopTools must leave it unchanged and explain why.
 5. Add solid redaction covers at image edges in a scaled editor. Undo a cover, export a copy and inspect PNG pixels: covered areas must be fully opaque black and the original unchanged. Do not distribute the original sensitive image by mistake.
-6. Apply Everyday, Meetings and Teaching profiles, save/override/delete a custom preset, and restart. Tool preferences change while theme/startup/monitor/save path/palette position stay unchanged. A conflicting profile shortcut must leave active preferences and registrations unchanged.
 
 ## Auto Redact Screenshot
 
@@ -61,14 +85,29 @@ Test the full mixed-language sample with 25 invented values at small and larger 
 
 ## Lifecycle and appearance
 
-- On a fresh profile, launch under each supported Windows display language and confirm both the app and installer start in that language. On an unsupported Windows language, confirm English. Change language on the first setup step and in Settings → Behavior; the app should relaunch automatically and retain the choice on later launches. Change language while the installer and uninstaller are visibly open: the window must stay open, the language menu must show its five offline flag icons, and an uninstall data choice already selected must remain selected. Confirm the new app uses the installer language; updating an existing install must preserve its saved language.
+- With fresh settings, launch under each supported Windows display language and confirm both the app and installer start in that language. On an unsupported Windows language, confirm English. Change language on the first setup step and in Settings → Behavior; the app should relaunch automatically and retain the choice on later launches. Change language while the installer and uninstaller are visibly open: the window must stay open, the language menu must show all 12 offline flag icons, and an uninstall data choice already selected must remain selected. Confirm the new app uses the installer language; updating an existing install must preserve its saved language.
 - In Settings → Updates, select 15 and 30 minutes, restart, and confirm the selection persists. Check the update status, version panel, and actions at narrow window sizes in both themes. In Screen Recorder, verify source and preview actions below the preview and start, pause, and stop in the bottom bar.
 
 1. Close settings; tray remains. Launch again; existing settings opens. Quit; tray, effects, shortcuts and all owned windows disappear. Restart and confirm preferences.
 2. Enable startup at login and sign out/in. Disable it and repeat. Check only DesktopTools' current-user Run entry changes. Test from the portable executable in its final folder.
 3. Back up settings, replace JSON with malformed content and start. Expect concise recovery status, retained damaged file and defaults. Restore the backup afterward. Check future-version data is preserved.
 4. Exercise light/dark/system, transparency on/off, Windows transparency disabled and high contrast. Check readable opaque fallback, rounded windows, resizing, dragging and visible keyboard focus. Inspect at reduced motion settings.
-5. Extract the portable zip into a fresh directory on a Windows x64 machine without a separately installed .NET runtime. Launch, draw, capture, quit and relaunch. Preserve bundled notices.
+5. For a portable upgrade, confirm the update and verify the restarted app uses the same folder without adding an uninstaller, shortcuts or registration. Add a personal file to a disposable copy and verify that the update stops before closing the app and the file is unchanged.
+
+   Extract the portable zip into a fresh directory on a Windows x64 machine without a separately installed .NET runtime. Launch, draw, capture, quit and relaunch. Preserve bundled notices.
+
+## Main workspaces
+
+- Start with disposable settings. Check that first-run setup fills a movable, resizable window without maximizing. Complete it by keyboard. Check the action contracts, the spinner gives way to a check, and a wave spreads from the button. With motion off, completion should be immediate. Check that the sidebar editor and setup no longer offer Help or Profiles. Existing sidebar entries and dividers should retain their order after an upgrade.
+- For a repeatable preview, run `dotnet run --project tests/DesktopTools.IntegrationTests -c Release -- --preview-setup-finish`. Click the final action twice in quick succession (only one effect should run), then again after it settles. Resize and close during playback. This uses isolated settings and does not complete real onboarding.
+- Use Navigation to hide and show sidebar entries. Drag a page and a pinned tool to a different position; try Alt+Up/Down with keyboard focus. Restart and check both orders persist. Open a guide, switch to Home, and use Recent tools to resume the same draft.
+- Edit the left sidebar. Verify Home and recent tools stay visible and pinned buttons keep their icons and labels. Add two dividers, drag one above a tool, and move the other with Alt+Up/Down. Remove the original dividers and finish editing. Restart and verify the same grouping. Remove all dividers, switch to the top bar and back, and confirm no sidebar dividers return.
+- Drag a session screenshot onto a pinned or recent image editor or guide. Also drop files from Explorer and a copied bitmap from a supporting app. Try a video on the video editor, unsupported formats, and cancel replacing an unsaved edit. Check the original files remain unchanged.
+- Open the bell with unread news. Dismiss the preview without marking everything read, then open View all and check the automatic-check switch and manual refresh action.
+- On Home, confirm Capture region and Record screen sit alongside Recent captures. Select each capture and check Edit, Copy and Save PNG. Switch between sidebar and top navigation and restart to check the choice persists.
+- Open Image Editor, Video Editor, QR Generator, Text Tools, Notes, File Shelf, Audio Controls and Step-by-step Guide through All tools. Return to Home while each tool is in use, then reopen it and confirm its workspace still holds the current state. Float the File Shelf, drag a disposable file out and dock it again. The shelf must retain its entries.
+- Run OCR with text, a blank area and a canceled selection. Confirm the sweep follows successful text recognition and that reduced motion leaves the result immediately usable. Exercise the wide and narrow QR layouts in translated languages and scroll to Save PNG.
+- In QR Generator, switch between Square, Soft corners, Rounded corners and Extra round. Confirm the three large corner markers change together, touching cells stay joined and the quiet margin stays clear. Compare preview, copy and export. Scan a link and dense multilingual text using both the built-in reader and a phone. Check that Reset restores square corners.
 
 ## External sharing
 
@@ -80,7 +119,7 @@ Share the full monitor in Discord to a second participant/device. The remote obs
 - Record to a nearly full destination and confirm the free-space warning appears before capture starts. On a normal recording, compare the displayed file FPS with the file's metadata; do not treat it as a count of distinct captured frames.
 - In screenshot and image tools, make an edit, toggle Original/Edited, then export. Confirm the exported copy contains the edits and the original file remains unchanged. In video tools, wait for automatic preview, toggle Original/Edited, and confirm the edited preview returns without another render. Check crop guidance and controls at the smallest supported window size in every language.
 
-## 2.1.2 manual follow-up
+## Monitor selection, notifications and prerequisites
 - Cursor monitor mode: activate Draw/Laser/Spotlight/Freeze on A, hide or interact, move pointer to B and activate again. Verify B is used. Drawing starts fresh on B; capture cancellation retains A's document.
 - Capture B with A's ink or frozen session: exported pixels must show B without A's ink. Check at mixed DPI and negative monitor origins.
 - Inspect notifications on bright/dark desktop wallpapers: one rounded silhouette, no gray rectangular edge. Hover pauses expiry; dismissal leaves latest screenshot available.
@@ -89,25 +128,25 @@ Share the full monitor in Discord to a second participant/device. The remote obs
 - In each dashboard category, open every feature's settings icon. Each destination should identify only that feature, show only its shortcut controls, and return to its category. Check recorder, pin screenshot, OCR and translation separately.
 - On a machine without Microsoft Visual C++ x64, verify the recorder warns before selecting a source and Record shows a notification without opening Save. Translation and background removal warn and do not start native processing; screen OCR and other image edits still work.
 
-## 1.0.0 update follow-up
+## Presentation controls and startup
 - Move laser and spotlight across every physical display and seams at mixed DPI. Test All and Selected settings; verify consistent laser alpha and smooth spotlight motion.
 - Select a capture across a negative-origin seam; verify crop pixels and ink alignment. Cancel delayed capture with Escape and disable Capture during countdown. Repeat region; disconnect a monitor and confirm a fresh selection is required.
 - Enable click indicators and shortcut display, try ordinary typing and AltGr: no typed text should appear. Disable both and verify no rings/labels remain. Timer pause/reset/close, dragging and Escape.
-- Draw then open color/options/monitor dialog; ensure every control stays above ink. Text editor uses Montserrat when installed and Segoe UI otherwise. Test numbered markers, filled shapes, Shift snapping and undo.
+- Draw then open color/options/monitor dialog; ensure every control stays above ink. Check the annotation text preview and exported text at the same scale. Test numbered markers, filled shapes, Shift snapping and undo.
 - Startup at login defaults on only for new settings. Existing explicit off survives update; toggling off removes this app's startup value.
 
-## September 7 additions
-- Activate laser: its most visible state is at most50%opacity and it fades down; stopcontrol has even outerspacing.
+## Pointer tools, selection and color
+- Activate laser: its most visible state is at most 50% opacity and fades smoothly. Check the spacing around the stop control.
 - Spotlight must darken bright content without tinting it white/gray. Change app/system theme while active.
-- Freeze, Escape, change underlying app content, freeze again: newcontent appears.
-- V select: drag object or cornerhandles, Ctrl+D duplicate, Delete selected, undo/redo, Escape midtransform cancels withoutchangingdocument.
-- Use arbitrary colors from hue/saturation/brightness controls and hex; keyboardarrows adjust spectrum. Editor eyedropper samples flattened visiblepixels; redaction covers are respected by OCR/export.
-- Countdown pause/reset, blackout Escape, ruler rotate/length/drag; close all releaseswindows. Rule markings are logicalpixels, not physicalmillimeters.
+- Freeze, Escape, change underlying app content, freeze again: new content appears.
+- V select: drag object or corner handles, Ctrl+D duplicate, Delete selected, undo/redo, Escape during a transform cancels it without changing the document.
+- Use arbitrary colors from hue/saturation/brightness controls and hex; keyboard arrows adjust spectrum. Editor eyedropper samples flattened visible pixels; redaction covers are respected by OCR/export.
+- Countdown pause/reset, blackout Escape, ruler rotate/length/drag; closing each tool releases its window. Ruler markings use logical pixels.
 
 ## Feature settings and shortcut recorder
 - Home feature label/chevron opens its settings; toggling an aid does not navigate. Closing an aid refreshes its Home switch.
 - Record a chord, review it, Record again, Save; try an occupied chord and confirm the old binding remains after Cancel. OS-reserved combinations can still be handled by Windows while recording.
-- Change click/shortcut/countdown/ruler preferences, save a profile, change preferences and reapply; appearance restores without starting tools.
+- Change click, shortcut, countdown and ruler preferences. Restart and confirm the choices persist without starting the tools.
 - Rapid shortcut replacement during dismissal should stay visible for the new duration; reduced motion and animation preference disable movement.
 - Stopwatch bottom padding matches top/side surface padding.
 
@@ -115,10 +154,13 @@ Share the full monitor in Discord to a second participant/device. The remote obs
 
 - Drag files/folders from Explorer into shelf, drag an entry to another folder/app, confirm copy semantics and original unchanged. Hide/reopen shelf retains entries; restart clears it.
 - Create note, edit title/text, resize/move, close/reopen and restart app; verify text retained. Delete only through manager confirmation. Disable/re-enable notes and verify persistence.
-- Open Notes and a floating note. Both should start as ordinary windows. Use the feature setting to turn **Always on top** on and off, then reopen Notes; saved text must remain available. A note previously attached to a closed window must now open independently.
+- Open Notes in the main window, then open a note as a floating window. Use **Always on top** for the floating window and confirm saved text remains available in Notes. A note previously attached to a closed window must now open independently.
 - Play audio in two apps; adjust one volume/mute and confirm the other unchanged. Change default playback device and refresh. Close mixer and verify no refresh timer remains. No audio changes were performed during automated checks.
 
 ### Screenshot guides and recording markers
+
+- In **Step-by-step guide**, check that **Folder** opens the configured save location, falling back to the Windows Screenshots folder when the setting is empty or the location is missing. With no images and a recent capture, check that **Recent** opens. Browse to another folder and return with **Use default**. Confirm that browsing leaves the capture save location unchanged.
+- Use the **+** on two thumbnails, switch tabs, pick another image, deselect one, and refresh. Check the selection numbers and **Add selected** order. Lock a selected file and retry after unlocking it. Click a thumbnail directly to edit one image. At minimum window size, scroll both panes and a long caption, jump to the first and last steps, and restore a removed step with its caption.
 
 - Open **Step-by-step guide** from Capture tools. Select a recent capture or folder image and confirm the annotation editor opens before the step is added. Try **Add original**, then edit another image with crop, text and an opaque cover and use **Add edited image**; cancel a third image and confirm no step is added. Add multiple files, edit one from its step card, and confirm other steps are unchanged. Confirm folder thumbnails use two columns; drag the divider to resize the picker. Write captions, reorder steps with drag and the arrow controls, remove a step, and export PNG with one through six steps per row. Inspect centered numbers, original image detail, rounded images, and light, dark, and custom export backgrounds. Confirm source screenshots are byte-for-byte unchanged, and canceling Save creates no output.
 - Record a short clip and add a marker with the HUD control and Ctrl+Alt+M. Pause, then confirm a marker cannot be added while paused. Stop, click a marker to open the video editor at that time. Close and reopen the editor with the same file; markers must still appear. Replace the video at the same path and confirm old markers are not shown.
@@ -134,7 +176,7 @@ Share the full monitor in Discord to a second participant/device. The remote obs
 
 Use a disposable Windows account or VM with two stable published versions and their checksum manifests. These steps exercise real installation and cannot be established by protocol fixtures alone.
 
-- Open News offline and confirm the bundled announcement is readable. Restore network access, publish a new ordinary feed item, and confirm a single notification, Home cue and unread indicator. Open News, then restart; read/notified state should persist. Disable automatic news checks and confirm manual refresh still works.
+- Open Notifications offline and confirm the bundled announcement is readable. Use a test feed with a new ordinary item and confirm a single notification, Home cue and unread indicator. Open Notifications, then restart. Read and notified states should persist. Disable automatic news checks and confirm manual refresh still works.
 - In a disposable test feed, publish a `security` item whose safe version is newer than the installed version. Before a matching stable release exists, confirm the app shows an in-app warning and a persistent notification with no automatic installer. After publishing a matching stable release, confirm the urgent Update action still asks before downloading/restarting and uses the verified installer. Dismiss the notice, confirm the in-app warning remains, then check for a reminder after about an hour. Withdraw the feed item and confirm the urgent state clears.
 
 - Install the earlier version, create a note and change a setting. Confirm startup/manual checks find the newer release; change the background interval and verify disabling it leaves manual checks available.
@@ -155,7 +197,11 @@ Use a disposable Windows account or VM with two stable published versions and th
 ### Wrapped secrets beside a browser sidebar
 
 Capture the whole browser with navigation rows whose vertical positions fall between a key prefix and its continuation in the body column. Include `sk-` and `sk-test-` at a row end, a prefix recognized as its own native line, and an invented mixed-case password such as `Example#Access!` followed by four digits on the next row. Confirm both pieces are covered under English and Russian OCR. An intervening ordinary body-column row must stop the association. Check that a URL ending with the same password-like fragment followed by a year is not classified as a password. Suggestions can still include OCR false positives; inspect before applying all covers.
-## Desktop Automation revision
+## Legacy automation checks
+
+Desktop Automation is absent from the 2.0 tool list. The next three groups apply only to an older build or a dedicated component harness. For 2.0, use a disposable backup to verify that import and export preserve legacy workflow and profile files without activating them.
+
+### Workflow editing and playback
 
 - Open the action library, search by action or help text, and insert after the selected row. Add inside Repeat and both If branches; move, duplicate and remove entire blocks from either boundary. Undo an edit. Try the nesting and 500-action limits without losing the existing workflow.
 - Choose a target window from the list; shorten its title, record a shortcut, type multiline text, browse for an executable, and select a physical point on each monitor. Check negative origins and mixed DPI. After opening an app, insert Focus window before input actions.
@@ -166,14 +212,14 @@ Capture the whole browser with navigation rows whose vertical positions fall bet
 - Import/export a workflow containing user text and nested blocks; import must remain disarmed. Open a schema-1 store, save and reopen without losing original workflows. Keep real user settings and translations unchanged.
 - Review en/ru/de/fr/es in light, dark and custom backgrounds, including 1040-pixel-wide window, run settings and action library. Check keyboard focus and scrolling on small screens.
 
-## Desktop Automation UI polish
+### Automation layout and interaction
 
 - On each action row, reveal the move/copy/delete icons with hover, selection or keyboard focus. Operate nested blocks from their start and end rows, then undo; parameters remain in the inspector.
 - Open Add action, search and clear the search, try a query with no results, and resize/scroll the list. Check that the background fills the window without a gray strip at the bottom.
 - Open Run settings, cancel edited fields and reopen; cancelled changes must be discarded. Enter an invalid daily time, correct it and save. Use the window/shortcut pickers. At the minimum size, scroll the fields while Cancel and Save stay visible; Escape cancels and Enter saves.
 - Trigger an action error and a successful save. Confirm a readable colored message banner with a dismiss button. Run or record a workflow; check that localized HUD text and Stop fit without clipping and that showing the HUD does not take foreground focus.
 - Compare the background with the pre-polish palette: dark #060606, light #F3F5FA and the exact selected custom color. Tool windows and the Automation inspector must use solid fills without the rejected gradient. Toggle transparency, change theme and reopen windows; colors and no-gap layout must remain consistent. Check Windows opaque/high-contrast fallback separately.
-## Desktop Automation field alignment and save prompt
+### Automation field alignment and save prompt
 
 - Open Add action with an empty search, then type and clear a query. Open Run settings and type/clear the Daily at field. The caret, hint and text must share the same font, horizontal inset and vertical alignment. Repeat in en/ru/de/fr/es; small windows must keep the hint within the field.
 - Switch workflows and selected actions, move or insert actions, search the library, open dialogs, and show/dismiss a message. Confirm short transitions settle at the correct position. Reverse a row move during its animation and show a new error during dismissal; rows must settle and the newer message must remain visible. Disable app animations and Windows client-area animations separately; controls must remain immediately usable without these transitions.
@@ -185,7 +231,7 @@ Capture the whole browser with navigation rows whose vertical positions fall bet
 - Recording: record a display for one minute at 144 FPS with hardware acceleration on and again off. The first file should play smoothly at the screen's rate with no missing or garbled frames (decode it with `scripts/analyze-recording-probe.py` for an objective check); the second is limited to 30 FPS by design. Record a single window: about 48 FPS is expected. Stop, pause and resume while a game or video plays. **Not tested** by the automated runs: hour-long recordings, other GPUs, mixed-DPI displays, remote-viewer output.
 - GIF and animated WebP: open a short clip in the video editor, choose Save as → GIF animation and Animated WebP, change frame rate and width and watch the size estimate. Export, open the result in a browser and an image viewer and check duration, loop and colors. Existing files must not be overwritten and the source video must not change. Very long or large clips should show the size warning instead of exhausting memory.
 - Screenshot style: in the editor open the Style tab, turn the presentation background on, change background, padding, corners, shadow and window bar and check that Copy and Save include them while the original image is unchanged.
-- Settings archive: use Export… on the Settings page, change something, then Import… the archive and confirm settings, shortcuts, profiles, workflows and notes return after the restart and that a backup of the replaced data exists. A damaged or foreign zip must be rejected without changing data.
+- Settings archive: use Export… on the Settings page, change something, then Import… the archive and confirm settings, shortcuts and notes return after the restart and that a backup of the replaced data exists. A damaged or foreign zip must be rejected without changing data.
 - Diagnostics: Copy report and paste it somewhere private; the user name, computer name, paths, e-mail and IP addresses must be replaced.
 - Languages: switch to each of Ukrainian, Chinese, Portuguese, Japanese, Polish, Turkish and Italian, restart, and check the main pages, the screenshot editor, the recorder and the installer language menu for clipped or wrapped text. These translations have not had a native-speaker review.
 - ARM64: `./scripts/publish.ps1 -Runtime win-arm64` produces an ARM64 portable folder. It was built and its binaries checked for the ARM64 machine type but **not run on ARM hardware**; start it on a Windows 11 ARM device and repeat the recorder, OCR, translation and background-removal checks.
@@ -204,7 +250,7 @@ On the MSI monitor (and once on a monitor with a different scale, e.g. 150 %), i
 3. Select a region with no text and a very large region: expect "No text found" and the existing crop guidance, no frozen window. Close the window while it is still reading.
 4. With translation enabled, select words and press Translate: Text tools opens with exactly that text. Disable translation: the button disappears.
 5. Screenshot editor: draw something, toolbar ▸ **Extract text**. The text view should include the drawing in the picture; **Back to editing** must bring back the tools, the drawing and Undo history. Repeat with layout A and B.
-6. Image tools: open a PNG. The tabs Resize, Crop, Output, Background and **Annotate** sit in a row under the title. In Annotate draw, then **Check screenshot** and **Hide all found**; switch to Crop: the drawing is baked in as one step, Undo removes it. While in Annotate, the title-bar Undo/Redo are disabled; closing the window with unbaked drawings asks to save.
+6. Image tools: open a PNG. Find Resize, Crop, Output, Background and **Annotate** above the controls to the right of the preview. In Annotate draw, then **Check screenshot** and **Hide all found**. Switch to Crop and verify the drawing is applied as one step that Undo removes. While in Annotate, the title-bar Undo/Redo are disabled. Closing the window with unbaked drawings asks to save.
 7. The title-bar picture button changes to a pen while the original is shown and back again; hover text and screen-reader name say "Show original" / "Show edited". Press it while in Annotate: the drawing is baked and the original is shown on the normal canvas.
 8. Image tools **Extract text** (the text icon next to it): the workspace is replaced by the text view, title-bar Undo/Redo/Original are disabled, **Back to editing** returns to the same tab.
 9. Reduced motion on: no rim animation, the text view appears at once.
@@ -219,7 +265,11 @@ On the MSI monitor (and once on a monitor with a different scale, e.g. 150 %), i
 
 ## Auto-save, selection overlay, editor shortcuts and still-screen recording
 
-- [ ] Settings → Capture → After capture → **Clipboard and folder**: a capture is on the clipboard and a new `DesktopTools-<date>-<time>.png` is in the save location, with no dialog. Before a folder is chosen it goes to `Pictures\DesktopTools`. Two captures within one second give two files. The notice offers **Show in folder**.
+- [ ] Fresh settings: **Clipboard and folder**. Verify Windows’ redirected Screenshots folder, fallback `Pictures\Screenshots`, unique file names and clipboard recovery on write failure. Upgrade with an explicit Clipboard/Save mode and custom directory: neither changes.
+- [ ] Select Text, Translate and Read QR separately: no PNG or history item. With two QR codes, choose each result; files never open and web links require a click. Start another capture and confirm Screenshot is selected.
+- [ ] With freeze enabled and 3 s selected, open a menu after selection. Verify live pixels, Esc cancellation, and safe cancellation on monitor disconnect. Check 100% and 150% scaling and negative monitor coordinates.
+- [ ] Place a capture against each monitor edge. Check quick actions above/below, Escape and outside-click dismissal. Copy marked pixels and compare the original PNG hash. Delete the PNG and check that Copy original PNG path prompts to save.
+- [ ] In Notes, preview Markdown with HTML, image references, links and code. Check for zero automatic resource loads. Open local MD/TXT/LOG files without a warning. Cancel a downloaded file warning, accept it once, reopen unchanged, then change its contents and verify the warning returns. Cancel the unsaved changes prompt and round-trip Cyrillic, BOM and line endings.
 - [ ] With the save location on a removed drive or a read-only folder, the capture is still copied and the notice says it could not be saved.
 - [ ] With Auto Redact review on, the review window still opens first and nothing is saved until Copy or Save there.
 - [ ] Region selection with Freeze screen on: the loupe follows the pointer and shows exact pixels, the size badge matches the saved PNG's dimensions, and both stay on screen at every edge and corner, on each monitor and scale. With Freeze off (live screen) a smart suggestion can still be clicked.

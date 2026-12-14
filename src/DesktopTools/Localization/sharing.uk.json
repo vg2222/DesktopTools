@@ -6,8 +6,6 @@
   "Keep current settings": "Залишити поточні налаштування",
   "Show my windows": "Показати мої вікна",
   "Reset all app data": "Скинути всі дані програми",
-  "Deletes local settings, profiles and notes after DesktopTools closes. Exported files stay where you saved them.": "Видаляє локальні налаштування, профілі й нотатки після закриття DesktopTools. Експортовані файли залишаються там, де ви їх зберегли.",
   "Delete app data": "Видалити дані програми",
-  "Delete all local DesktopTools settings, profiles and notes? This cannot be undone. Files you exported elsewhere will remain.": "Видалити всі локальні налаштування, профілі й нотатки DesktopTools? Цю дію не можна скасувати. Файли, експортовані деінде, залишаться.",
   "Could not remove all app data: ": "Не вдалося видалити всі дані програми: "
 }

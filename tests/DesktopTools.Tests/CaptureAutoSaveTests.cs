@@ -8,8 +8,8 @@ internal static class CaptureAutoSaveTests
         void Check(bool value, string what) { if (!value) throw new Exception("Capture auto-save assertion failed: " + what); }
         var time = new DateTime(2026, 11, 10, 9, 5, 7);
         string folder = Path.Combine("C:\\shots", "work");
-        Check(CaptureAutoSave.ResolveDirectory("", "C:\\Pictures") == Path.Combine("C:\\Pictures", "DesktopTools"), "no chosen folder falls back to Pictures\\DesktopTools");
-        Check(CaptureAutoSave.ResolveDirectory("  ", "C:\\Pictures") == Path.Combine("C:\\Pictures", "DesktopTools"), "blank folder falls back too");
+        Check(CaptureAutoSave.ResolveDirectory("", "C:\\Pictures") == Path.Combine("C:\\Pictures", "Screenshots"), "no chosen folder falls back to Pictures\\Screenshots");
+        Check(CaptureAutoSave.ResolveDirectory("  ", "C:\\Pictures", "D:\\Shots") == "D:\\Shots", "redirected Screenshots wins");
         Check(CaptureAutoSave.ResolveDirectory(folder, "C:\\Pictures") == folder, "chosen folder is used as is");
 
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -28,7 +28,12 @@ internal static class CaptureAutoSaveTests
         try
         {
             var store = new SettingsStore(root);
-            var settings = store.Load(); settings.CaptureOutput = CaptureAutoSave.Mode; store.Save(settings);
+            var settings = store.Load();
+            Check(settings.CaptureOutput == CaptureAutoSave.Mode, "new settings copy and save");
+            settings.CaptureOutput = "Clipboard"; settings.SaveDirectory = folder; store.Save(settings);
+            var existing = new SettingsStore(root).Load();
+            Check(existing.CaptureOutput == "Clipboard" && existing.SaveDirectory == folder, "explicit choices survive upgrades");
+            settings.CaptureOutput = CaptureAutoSave.Mode; store.Save(settings);
             Check(new SettingsStore(root).Load().CaptureOutput == CaptureAutoSave.Mode, "mode persists");
             settings.CaptureOutput = "Somewhere else"; store.Save(settings);
             Check(new SettingsStore(root).Load().CaptureOutput == "Clipboard", "unknown output recovers to Clipboard");

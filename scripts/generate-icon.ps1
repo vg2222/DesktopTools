@@ -1,4 +1,4 @@
-# Rasterize the DesktopTools app icon (Assets/Icons/AppIcon.svg, plain paths with linear gradients) into the ICO and AppIcon.png.
+# Rasterize the DesktopTools app icon (Assets/Icons/AppIcon.svg, plain paths with linear gradients) into the ICO and app and website PNGs.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore, WindowsBase
 $repo = Split-Path $PSScriptRoot -Parent
@@ -51,4 +51,5 @@ try {
     foreach ($picture in $pictures) { $writer.Write([byte[]]$picture[1]) }
 } finally { $writer.Dispose(); $stream.Dispose() }
 [IO.File]::WriteAllBytes((Join-Path $repo 'src/DesktopTools/Assets/Icons/AppIcon.png'), $pictures[-1][1])
-Write-Host 'Generated multi-resolution ICO and AppIcon.png from AppIcon.svg.'
+[IO.File]::WriteAllBytes((Join-Path $repo 'website/images/app-icon.png'), $pictures[-1][1])
+Write-Host 'Generated multi-resolution ICO and app and website PNGs from AppIcon.svg.'

@@ -85,37 +85,78 @@ internal static class OcrQualityChecks
         return Math.Max(0, 1 - Distance(e, a) / (double)Math.Max(1, e.Length));
     }
 
+    // Product language selection deliberately falls back to another installed language. A benchmark must
+    // mark an unavailable language as skipped instead of attributing the fallback's result to it.
+    internal static string? InstalledTag(IReadOnlyList<OcrLanguage> languages, string requested)
+    {
+        string? tag = LocalOcr.SelectLanguage(languages, requested)?.Tag;
+        return tag?.Split('-')[0].Equals(requested.Split('-')[0], StringComparison.OrdinalIgnoreCase) == true ? tag : null;
+    }
+
+    private static async Task CheckAutomaticAsync(IReadOnlyList<OcrLanguage> languages)
+    {
+        string? primary = LocalOcr.SelectLanguage(languages, null)?.Tag;
+        if (primary == null || !new[] { primary, LocalOcr.OtherAlphabet(languages, primary)?.Tag }
+            .Select(tag => tag?.Split('-')[0]).Order().SequenceEqual(["en", "ru"]))
+        {
+            Console.WriteLine("NOT TESTED mixed English/Russian automatic OCR. Both readers must be active.");
+            return;
+        }
+
+        string[] lines = ["Account settings", "Сохранить изменения", "Новые сообщения", "Download the report", "Открыть файл Windows"];
+        foreach (var sample in new[]
+        {
+            new Case("mixed 14px dark", lines, 14, Color.FromRgb(225, 228, 235), Color.FromRgb(14, 14, 16)),
+            new Case("mixed 18px light", lines, 18, Colors.Black, Colors.White),
+        })
+        {
+            var image = Render(sample);
+            string expected = string.Join(" ", lines);
+            string text = await LocalOcr.RecognizeAsync(image, LocalOcr.AutomaticTag);
+            var layout = await LocalOcr.RecognizeWordsAsync(image, LocalOcr.AutomaticTag);
+            string selected = string.Join(" ", layout.Words.Select(word => word.Text));
+            double accuracy = Accuracy(expected, text), layoutAccuracy = Accuracy(expected, selected);
+            Console.WriteLine($"Automatic {sample.Name}: text {accuracy:P2}, word layout {layoutAccuracy:P2}");
+            if (Math.Min(accuracy, layoutAccuracy) < .90)
+                throw new Exception($"Automatic OCR lost mixed-language text on {sample.Name}: {text} / {selected}");
+        }
+    }
+
     public static async Task RunAsync()
     {
         if (int.TryParse(Environment.GetEnvironmentVariable("OCR_INKR"), out int inkRadius)) OcrEnhancer.InkRadius = inkRadius;
         if (double.TryParse(Environment.GetEnvironmentVariable("OCR_GAIN"), NumberStyles.Float, CultureInfo.InvariantCulture, out double inkGain)) OcrEnhancer.InkGain = inkGain;
         if (double.TryParse(Environment.GetEnvironmentVariable("OCR_TARGET"), NumberStyles.Float, CultureInfo.InvariantCulture, out double target)) OcrEnhancer.TargetTextHeight = target;
         var languages = LocalOcr.Languages;
-        var language = LocalOcr.SelectLanguage(languages, "en-US") ?? throw new Exception("No Windows OCR language installed.");
-        var russian = languages.FirstOrDefault(l => l.Tag.StartsWith("ru", StringComparison.OrdinalIgnoreCase));
-        Console.WriteLine("OCR language: " + language.Name);
+        string? language = InstalledTag(languages, "en-US");
+        string? russian = InstalledTag(languages, "ru-RU");
+        if (language == null && russian == null) throw new Exception("Neither English nor Russian Windows OCR is installed.");
+        Console.WriteLine($"OCR languages: {language} {russian}");
         double plainTotal = 0, enhancedTotal = 0;
+        int measured = 0;
         Console.WriteLine($"{"case",-26}{"single pass",12}{"enhanced",12}{"word layout",12}");
         foreach (var testCase in Cases)
         {
+            var useLanguage = testCase.Language == "ru" ? russian : language;
+            if (useLanguage == null) { Console.WriteLine($"NOT TESTED {testCase.Name}: missing Windows OCR language."); continue; }
+            measured++;
             var image = Render(testCase);
             string expected = string.Join("\n", testCase.Lines);
-            var useLanguage = testCase.Language == "ru" ? russian : language;
-            if (useLanguage == null) continue;
-            string plainText = await LocalOcr.RecognizeSinglePassAsync(image, useLanguage.Tag);
+            string plainText = await LocalOcr.RecognizeSinglePassAsync(image, useLanguage);
             double plain = Accuracy(expected, plainText);
-            string enhancedText = await LocalOcr.RecognizeAsync(image, useLanguage.Tag);
+            string enhancedText = await LocalOcr.RecognizeAsync(image, useLanguage);
             double enhanced = Accuracy(expected, enhancedText);
             plainTotal += plain; enhancedTotal += enhanced;
-            var words = await LocalOcr.RecognizeWordsAsync(image, useLanguage.Tag);
+            var words = await LocalOcr.RecognizeWordsAsync(image, useLanguage);
             double wordAccuracy = Accuracy(expected, string.Join("\n", words.Words.GroupBy(w => w.LineIndex).Select(g => string.Join(" ", g.OrderBy(w => w.Bounds.X).Select(w => w.Text)))));
             Console.WriteLine($"{testCase.Name,-26}{plain,11:P0}{enhanced,12:P0}{wordAccuracy,12:P0}");
             if (wordAccuracy + .02 < enhanced) throw new Exception($"Word layout is clearly worse than the text path on '{testCase.Name}': {enhanced:P0} -> {wordAccuracy:P0}");
             if (enhanced + .001 < plain - .05) throw new Exception($"Enhanced OCR is clearly worse on '{testCase.Name}': {plain:P0} -> {enhanced:P0}\n{enhancedText}");
         }
-        Console.WriteLine($"{"average",-26}{plainTotal / Cases.Length,11:P0}{enhancedTotal / Cases.Length,12:P0}");
+        Console.WriteLine($"{"average",-26}{plainTotal / measured,11:P2}{enhancedTotal / measured,12:P2} ({measured} cases)");
         if (Environment.GetEnvironmentVariable("OCR_DUMP") == "1") foreach (var c in Cases.Take(6)) { var img = Render(c); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(img)); using var f = File.Create(Path.Combine(AppContext.BaseDirectory, "ocr-case-" + c.Name.Replace(' ', '-') + ".png")); enc.Save(f); }
         if (enhancedTotal < plainTotal) throw new Exception("Enhanced OCR did not improve the average accuracy.");
+        await CheckAutomaticAsync(languages);
 
         string? path = Environment.GetEnvironmentVariable("OCR_IMAGE");
         if (!string.IsNullOrEmpty(path) && File.Exists(path))
@@ -125,8 +166,9 @@ internal static class OcrQualityChecks
             string output = Environment.GetEnvironmentVariable("OCR_OUT") ?? Path.Combine(AppContext.BaseDirectory, "ocr-compare");
             Directory.CreateDirectory(output);
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            string single = await LocalOcr.RecognizeSinglePassAsync(frame, language.Tag); long t1 = watch.ElapsedMilliseconds; watch.Restart();
-            string enhanced = await LocalOcr.RecognizeAsync(frame, language.Tag); long t2 = watch.ElapsedMilliseconds;
+            string tag = language ?? russian!;
+            string single = await LocalOcr.RecognizeSinglePassAsync(frame, tag); long t1 = watch.ElapsedMilliseconds; watch.Restart();
+            string enhanced = await LocalOcr.RecognizeAsync(frame, tag); long t2 = watch.ElapsedMilliseconds;
             File.WriteAllText(Path.Combine(output, "single-pass.txt"), single); File.WriteAllText(Path.Combine(output, "enhanced.txt"), enhanced);
             Console.WriteLine($"{frame.PixelWidth}x{frame.PixelHeight}: single pass {single.Length} chars in {t1} ms, enhanced {enhanced.Length} chars in {t2} ms -> {output}");
         }

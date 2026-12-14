@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -48,20 +49,21 @@ internal static class DiagnosticSearchChecks
             main.Navigate("Home"); main.UpdateLayout();
             var homeSearch = Field<TextBox>(main, "dashboardSearch");
             CheckEnteredTextVisible(main, homeSearch, "record", "capture");
+            var targets = Field<List<Button>>(main, "searchTargets");
+            var firstLaunch = targets.First(b => b.IsEnabled);
+            double fieldTop = homeSearch.TranslatePoint(new Point(), main).Y;
+            void Arrow(UIElement from, Key key) => from.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(main)!, Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Check(homeSearch.Focus(), "Could not focus command search");
+            Arrow(homeSearch, Key.Down);
+            Check(firstLaunch.IsKeyboardFocused, "Arrow down did not reach the first enabled command");
+            Arrow(firstLaunch, Key.Up);
+            Check(homeSearch.IsKeyboardFocused, "Arrow up did not return to the search field");
             Render(main, "home-search-input-preview.png");
             homeSearch.Text = "zzzz-no-match"; main.UpdateLayout();
+            Check(targets.Count == 0 && Math.Abs(homeSearch.TranslatePoint(new Point(), main).Y - fieldTop) <= 1,
+                "Empty results moved the search input or retained stale keyboard targets");
             Render(main, "home-search-empty-preview.png");
-            main.Navigate("Help"); main.UpdateLayout();
-            var helpSearch = Walk(main).OfType<TextBox>().Single(box => box.Tag as string == "help-search");
-            CheckEnteredTextVisible(main, helpSearch, "recorder", "image");
-            helpSearch.Text = "zzzz-no-match"; main.UpdateLayout();
-            Check(Walk(main).OfType<FrameworkElement>().Any(item => item.Tag as string == "search-empty-help" && item.IsVisible),
-                "Help search needs a visible centered empty state");
-            Render(main, "help-search-empty-preview.png");
-            Walk(main).OfType<Button>().Single(button => button.Tag as string == "search-clear-help")
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(helpSearch.Text.Length == 0, "Help search clear action did not clear the field");
-            Render(main, "help-search-input-preview.png");
             main.Navigate("Shortcuts"); main.UpdateLayout();
             var shortcutSearch = Walk(main).OfType<TextBox>().Single(box => box.Tag as string == "shortcut-search");
             var shortcutHint = Walk((DependencyObject)shortcutSearch.Parent).OfType<TextBlock>()
@@ -90,6 +92,23 @@ internal static class DiagnosticSearchChecks
 
             main.Navigate("Settings"); main.UpdateLayout();
             var search = Walk(main).OfType<TextBox>().Single(box => box.Tag as string == "settings-feature-search");
+            controller.Settings.CaptureDelaySeconds = 10;
+            bool annotations = controller.Settings.IncludeAnnotations;
+            search.Text = "Capture delay"; main.UpdateLayout();
+            Walk(main).OfType<Button>().Single(b => Equals(b.Tag, "option-Capture delay"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            main.UpdateLayout();
+            Check(Field<string>(main, "currentPage") == "Feature:capture", "Wrong capture option destination");
+            var delay = Walk(main).OfType<ComboBox>().Single(c => System.Windows.Automation.AutomationProperties.GetName(c) == "Capture delay");
+            var reset = (MenuItem)((Grid)delay.Parent).ContextMenu.Items[0];
+            reset.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Check(controller.Settings.CaptureDelaySeconds == 0 && controller.Settings.IncludeAnnotations == annotations,
+                "Individual reset changed unrelated capture preferences");
+            main.Navigate("Settings"); main.UpdateLayout();
+            search = Walk(main).OfType<TextBox>().Single(box => box.Tag as string == "settings-feature-search");
+            search.Text = ".md"; main.UpdateLayout();
+            Check(Walk(main).OfType<Button>().Any(b => Equals(b.Tag, "settings-markdown") && b.IsVisible),
+                "Markdown defaults are missing from Settings search");
             CheckEnteredTextVisible(main, search, "screen recorder", "floating notes");
             search.Text = "zzzz-no-match"; main.UpdateLayout();
             Check(Walk(main).OfType<FrameworkElement>().Any(item => item.Tag as string == "search-empty-settings" && item.IsVisible),

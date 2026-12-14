@@ -1,6 +1,7 @@
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
-using System.Windows.Media;
 using DesktopTools.Localization;
 
 namespace DesktopTools.UI;
@@ -17,32 +18,54 @@ internal sealed class SaveBeforeDisableDialog : Window
     private bool saving;
     internal SaveBeforeDisableDialog(Func<Task<bool>> save)
     {
-        Title = L.T("Save changes"); Width = 460; SizeToContent = SizeToContent.Height; ShowInTaskbar = false;
+        Title = L.T("Save changes"); Width = 420; SizeToContent = SizeToContent.Height; ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize;
-        UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent;
-        var body = new StackPanel(); var header = UtilityWindowChrome.Header(this, Title, Close, L.T("Cancel"), 20);
-        var message = Ui.Text(L.T("Save a copy before disabling this editor. Cancel keeps your work open.")); message.Margin = new Thickness(0, 12, 0, 20); body.Children.Add(message);
-        var buttons = new WrapPanel(); var cancel = Ui.Button(L.T("Cancel"), Close); cancel.IsCancel = true; cancel.IsDefault = true;
-        var confirm = Ui.Button(L.T("Save copy"), () => { }, true); confirm.Name = "SaveBeforeDisable";
+
+        var body = new StackPanel();
+        var message = DialogPresentation.FocusDescription(L.T("Save a copy before disabling this editor. Cancel keeps your work open."));
+        message.LineHeight = 21;
+        body.Children.Add(message);
+        var error = Ui.Text("", 13);
+        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
+        var errorRow = new DockPanel();
+        var symbol = DialogPresentation.Symbol("Error", 32, "Danger");
+        symbol.Margin = new Thickness(0, 0, 10, 0);
+        symbol.VerticalAlignment = VerticalAlignment.Top;
+        errorRow.Children.Add(symbol); errorRow.Children.Add(error);
+        var problem = DialogPresentation.Panel(errorRow, new Thickness(12), "Field", "Danger");
+        problem.Margin = new Thickness(0, 12, 0, 0);
+        problem.Visibility = Visibility.Collapsed;
+        body.Children.Add(problem);
+        var cancel = Ui.Button(L.T("Cancel"), Close); cancel.IsCancel = true; cancel.IsDefault = true;
+        var confirm = Ui.ActionButton("Save", L.T("Save copy"), () => { }, ButtonKind.Primary);
+        confirm.Name = "SaveBeforeDisable"; confirm.Margin = new Thickness(0);
         confirm.Click += async (_, _) =>
         {
+            if (saving) return;
+            problem.Visibility = Visibility.Collapsed;
             saving = true; confirm.IsEnabled = cancel.IsEnabled = false;
             try { Saved = await save(); }
-            catch (Exception ex) { message.Text = ex.Message; }
+            catch (Exception ex)
+            {
+                error.Text = ex.Message;
+                problem.Visibility = Visibility.Visible;
+                UIElementAutomationPeer.FromElement(error)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            }
             finally { saving = false; confirm.IsEnabled = cancel.IsEnabled = true; }
             if (Saved) Close();
+            else cancel.Focus();
         };
-        buttons.Children.Add(cancel); buttons.Children.Add(confirm);
-        Content = UtilityWindowChrome.DialogCard(this, header, body, buttons, 24);
+        Content = DialogPresentation.FocusCard(this, Title, "Save", body, cancel, confirm);
         Closing += (_, e) => e.Cancel = saving;
-        Loaded += (_, _) => cancel.Focus(); Motion.WindowEntrance(this);
+        Loaded += (_, _) => cancel.Focus();
     }
     internal static bool Prepare(Window window)
     {
         if (window is not IUnsavedWork { HasUnsavedChanges: true } work) return true;
-        window.Show(); window.Activate();
+        var owner = window is ToolWorkspaceWindow tool ? tool.WorkspaceOwner : window;
+        owner.Show(); owner.Activate();
         SaveBeforeDisableDialog? dialog = null;
-        dialog = new SaveBeforeDisableDialog(() => work.SaveCopyAsync(dialog!)) { Owner = window };
+        dialog = new SaveBeforeDisableDialog(() => work.SaveCopyAsync(dialog!)) { Owner = owner };
         dialog.ShowDialog(); return dialog.Saved && !work.HasUnsavedChanges;
     }
 }

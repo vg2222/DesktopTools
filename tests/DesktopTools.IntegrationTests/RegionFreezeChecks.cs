@@ -68,7 +68,12 @@ internal static class RegionFreezeChecks
         using var controller = new AppController(true);
         controller.Settings.CaptureEnabled = true;
         controller.Settings.IncludeAnnotations = false;
-        controller.Settings.CaptureDelaySeconds = 0;
+        controller.Settings.AutoRedact.Enabled = false;
+        controller.Settings.CaptureOutput = "Clipboard";
+        controller.Settings.CaptureMonitorMode = "All";
+        controller.CaptureClipboardWriter = _ => { };
+        controller.Settings.SmartRegionCaptureEnabled = new AppSettings().SmartRegionCaptureEnabled;
+        controller.Settings.CaptureDelaySeconds = 10;
         controller.Settings.FreezeRegionBeforeSelection = true;
         var frozenTask = controller.CaptureAsync();
         SelectionWindow? selector = await WaitForSelection(controller);
@@ -78,9 +83,23 @@ internal static class RegionFreezeChecks
         Check(frame is { IsFrozen: true }, "Selector has no immutable preselection frame");
         var monitor = DesktopTools.Native.MonitorService.GetVirtualDesktop();
         var region = new Rect(Math.Max(20, monitor.Bounds.Width / monitor.ScaleX / 2), Math.Max(20, monitor.Bounds.Height / monitor.ScaleY / 2), 24, 24);
+        var timer = AutomationUiChecks.Descendants(selector).OfType<CaptureTimer>().Single();
+        var trigger = timer.Children.OfType<System.Windows.Controls.Button>().Single();
+        trigger.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        var off = AutomationUiChecks.Descendants(timer.Options).OfType<System.Windows.Controls.Button>().Single(b => Equals(b.Tag, 0));
+        off.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(selector.DelaySeconds == 0 && controller.Settings.CaptureDelaySeconds == 10, "Off did not override the saved delay for one shot");
         selector.CompleteSelection(region);
-        await frozenTask;
+        await frozenTask.WaitAsync(TimeSpan.FromSeconds(5));
+        controller.Settings.CaptureDelaySeconds = 0;
         Check(controller.LastCapture != null, "Frozen region produced no screenshot: " + controller.Status);
+        var notice = Application.Current.Windows.OfType<NotificationWindow>().Single(w => w.IsVisible);
+        notice.UpdateLayout();
+        var actionRow = ((System.Windows.Controls.Grid)((System.Windows.Controls.Border)notice.Content).Child)
+            .Children.OfType<System.Windows.Controls.WrapPanel>().Single();
+        var actions = actionRow.Children.OfType<System.Windows.Controls.Button>().ToArray();
+        Check(actions.Length == 4 && actions.Count(b => b.Name == "CaptureMore") == 1 && actions.Select(b => b.TranslatePoint(new Point(), actionRow).Y).Distinct().Count() == 1,
+            "Expected only Edit, Save or Folder, Pin and More in one row");
         var expected = new CroppedBitmap(frame!, new Int32Rect((int)Math.Floor(region.X * monitor.ScaleX), (int)Math.Floor(region.Y * monitor.ScaleY),
             (int)Math.Ceiling(region.Right * monitor.ScaleX) - (int)Math.Floor(region.X * monitor.ScaleX),
             (int)Math.Ceiling(region.Bottom * monitor.ScaleY) - (int)Math.Floor(region.Y * monitor.ScaleY)));
@@ -181,6 +200,12 @@ internal static class RegionFreezeChecks
 
     private static void CheckSmartSelectionGestures()
     {
+        Check(SelectionWindow.SquareEnd(new Point(20, 10), new Point(14, 1), new Size(100, 100)) == new Point(11, 1),
+            "Reverse square drag lost its anchor");
+        Check(SelectionWindow.SquareEnd(new Point(95, 10), new Point(96, 80), new Size(100, 100)) == new Point(100, 15),
+            "Square selection exceeded display bounds");
+        Check(SelectionWindow.ConstrainMove(new Rect(10, 20, 40, 30), new Vector(-20, 90), new Size(100, 100)) == new Vector(-10, 50),
+            "Space drag should stop at the edge without resizing");
         var suggestion = new Rect(18, 12, 240, 140);
         Check(SelectionWindow.SelectionForGesture(new Point(40, 40), new Point(42, 41), suggestion) == suggestion,
             "A short click did not select the highlighted area");

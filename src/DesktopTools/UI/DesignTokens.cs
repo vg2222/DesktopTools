@@ -1,21 +1,27 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace DesktopTools.UI;
 
 /// <summary>Shared dimensions and layered surfaces for controls, never capture pixels.</summary>
 internal static class DesignTokens
 {
-    public static readonly DependencyProperty ButtonRadiusProperty = DependencyProperty.RegisterAttached("ButtonRadius", typeof(CornerRadius), typeof(DesignTokens), new FrameworkPropertyMetadata(new CornerRadius(10)));
+    public static CornerRadius ControlRadius { get; } = new(12);
+    public static CornerRadius CompactRadius { get; } = new(7);
+    public static CornerRadius PopupRadius { get; } = new(13);
+    public static CornerRadius PanelRadius { get; } = new(15);
+
+    public static readonly DependencyProperty ButtonRadiusProperty = DependencyProperty.RegisterAttached("ButtonRadius", typeof(CornerRadius), typeof(DesignTokens), new FrameworkPropertyMetadata(ControlRadius));
     public static CornerRadius GetButtonRadius(DependencyObject value) => (CornerRadius)value.GetValue(ButtonRadiusProperty);
     public static void SetButtonRadius(DependencyObject value, CornerRadius radius) => value.SetValue(ButtonRadiusProperty, radius);
     internal const double ControlHeight = 36;
-    internal const double CaptionButtonWidth = 40;
-    internal const double CaptionButtonHeight = 32;
+    internal const double CaptionButtonWidth = 46;
+    internal const double CaptionButtonHeight = 36;
 
-    internal static void ApplySurfaces(ResourceDictionary resources, bool transparency)
+    internal static void ApplySurfaces(ResourceDictionary resources, bool transparency, bool animate)
     {
-        var surface = ((SolidColorBrush)resources["Surface"]).Color;
+        var surface = WorkspaceTheme.Destination((SolidColorBrush)resources["Surface"]);
         if (!transparency || SystemParameters.HighContrast)
         {
             resources["GlassSurface"] = resources["Surface"];
@@ -28,7 +34,7 @@ internal static class DesignTokens
             (byte)(color.G + (255 - color.G) * amount),
             (byte)(color.B + (255 - color.B) * amount));
 
-        bool dark = surface.R + surface.G + surface.B < 384;
+        bool dark = !WorkspaceTheme.UsesDarkInk(surface);
         byte highlightAlpha = dark ? (byte)205 : (byte)232;
         byte bodyAlpha = dark ? (byte)188 : (byte)218;
         byte depthAlpha = dark ? (byte)218 : (byte)240;
@@ -43,9 +49,27 @@ internal static class DesignTokens
                 new(Lift(surface, .01, depthAlpha), 1)
             }
         };
-        glass.Freeze(); resources["GlassSurface"] = glass;
+        Set("GlassSurface", glass);
         var rim = new LinearGradientBrush(Color.FromArgb(dark ? (byte)92 : (byte)116, 255, 255, 255),
-            ((SolidColorBrush)resources["Stroke"]).Color, 70);
-        rim.Freeze(); resources["GlassRim"] = rim;
+            WorkspaceTheme.Destination((SolidColorBrush)resources["Stroke"]), 70);
+        Set("GlassRim", rim);
+
+        void Set(string key, LinearGradientBrush brush)
+        {
+            if (animate && resources[key] is LinearGradientBrush previous &&
+                previous.GradientStops.Count == brush.GradientStops.Count)
+            {
+                for (int i = 0; i < brush.GradientStops.Count; i++)
+                {
+                    var stop = brush.GradientStops[i];
+                    var from = previous.GradientStops[i].Color;
+                    if (from != stop.Color)
+                        stop.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(from, stop.Color, Motion.PaletteDuration)
+                        { EasingFunction = Motion.InOut, FillBehavior = FillBehavior.Stop });
+                }
+            }
+            if (brush.CanFreeze) brush.Freeze();
+            resources[key] = brush;
+        }
     }
 }

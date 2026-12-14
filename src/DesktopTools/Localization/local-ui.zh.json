@@ -1,0 +1,16 @@
+{
+  "Navigation": "导航",
+  "Navigation layout": "导航布局",
+  "Left sidebar": "左侧栏",
+  "Top bar": "顶部栏",
+  "Choose up to eight tools to pin on Home.": "最多可在主页固定八个工具。",
+  "No pinned tools": "没有固定的工具",
+  "Enable the tool to use its shortcut.": "启用工具后即可使用其快捷键。",
+  "Saved notifications are available offline.": "已保存的通知可离线查看。",
+  "Checking notifications…": "正在检查通知…",
+  "Notifications are up to date.": "通知已是最新。",
+  "Could not check for notifications. Showing saved announcements.": "无法检查通知。正在显示已保存的公告。",
+  "Open notifications": "打开通知",
+  "Check for notifications automatically": "自动检查通知",
+  "Check for notifications": "检查通知"
+}

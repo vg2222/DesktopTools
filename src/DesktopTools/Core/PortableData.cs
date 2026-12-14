@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace DesktopTools.Core;
 
 /// <summary>
-/// Moves settings, shortcuts, profiles, automation workflows and notes between computers as one zip file. Nothing leaves the PC:
+/// Moves settings, shortcuts, notes and data from earlier versions between computers as one zip file. Nothing leaves the PC:
 /// the user saves the archive wherever they like. Import validates everything first and keeps a backup of what it replaces.
 /// </summary>
 public static class PortableData
@@ -14,10 +14,14 @@ public static class PortableData
     public const int FormatVersion = 1;
     private const long MaximumTotalBytes = 64L * 1024 * 1024;
     private const int MaximumEntries = 5000;
+    // Keep the original file and manifest names so older backups still round-trip.
     private static readonly string[] Files = ["settings.json", "automation.json"];
     private static readonly string[] Folders = ["notes", "profiles"];
 
-    public sealed record Summary(string AppVersion, DateTime CreatedUtc, int Notes, int Profiles, bool HasSettings, bool HasAutomation);
+    public sealed record Summary(string AppVersion, DateTime CreatedUtc, int Notes, int Profiles, bool HasSettings, bool HasAutomation)
+    {
+        public bool HasLegacyData => HasAutomation || Profiles > 0;
+    }
 
     public static Summary Export(string dataRoot, string zipPath, string appVersion)
     {
@@ -90,7 +94,7 @@ public static class PortableData
                 else profiles++;
             }
             if (!manifestFound) throw new InvalidDataException("This is not a DesktopTools data archive.");
-            if (!settings && !automation && notes == 0 && profiles == 0) throw new InvalidDataException("The archive contains no settings, notes, profiles or workflows.");
+            if (!settings && !automation && notes == 0 && profiles == 0) throw new InvalidDataException("The archive contains no DesktopTools data.");
             return new Summary(appVersion, created, notes, profiles, settings, automation);
         }
         catch (JsonException) { throw new InvalidDataException("A file in the archive is damaged."); }

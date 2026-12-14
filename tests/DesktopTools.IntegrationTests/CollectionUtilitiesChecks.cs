@@ -80,8 +80,8 @@ internal static class CollectionUtilitiesChecks
         mixer.Refresh();
         Check(!ReferenceEquals(focused, Children(mixer).OfType<Slider>().Single(s => AutomationProperties.GetName(s) == "Browser volume")), "Output change retained the old application control");
         audio.OutputId = "output"; mixer.Refresh(); focused = Children(mixer).OfType<Slider>().Single(s => AutomationProperties.GetName(s) == "Browser volume");
-        mixer.UpdateLayout(); await Task.Delay(30);
-        Check(focused.CaptureMouse(), "Test slider could not capture the mouse"); audio.AppVolume = 80; mixer.Refresh(); Check(focused.Value == 45, "Refresh interrupted captured slider"); focused.ReleaseMouseCapture(); mixer.Refresh(); Check(focused.Value == 80, "Refresh did not resume after drag");
+        NativeWindowService.ShowForeground(mixer); focused.BringIntoView(); focused.Focus(); mixer.UpdateLayout(); await Task.Delay(40);
+        Check(focused.CaptureMouse(), $"Test slider could not capture the mouse (active={mixer.IsActive}, visible={focused.IsVisible}, enabled={focused.IsEnabled})"); audio.AppVolume = 80; mixer.Refresh(); Check(focused.Value == 45, "Refresh interrupted captured slider"); focused.ReleaseMouseCapture(); mixer.Refresh(); Check(focused.Value == 80, "Refresh did not resume after drag");
         Render(mixer, "audio-mixer-Dark");
         audio.ExtraApps = 12; mixer.Refresh(); mixer.UpdateLayout();
         Check(ReferenceEquals(focused, Children(mixer).OfType<Slider>().Single(s => AutomationProperties.GetName(s) == "Browser volume")), "Adding sessions replaced existing app sliders");
@@ -113,13 +113,31 @@ internal static class CollectionUtilitiesChecks
                 if (endpoint != null) Check(endpoint.Volume >= 0 && endpoint.Volume <= 100 && endpoint.Id.Length > 0, "Invalid native endpoint snapshot");
             }
         }
+        await CheckShelfAsync();
+    }
+
+    internal static async Task RunShelfAsync()
+    {
+        using var controller = new AppController(true);
+        controller.UpdateSettings(s => { s.Theme = "Dark"; s.Animations = false; });
+        DesktopTools.Localization.L.Use("en");
+        await CheckShelfAsync();
+    }
+
+    private static async Task CheckShelfAsync()
+    {
         string folder = Path.Combine(Environment.CurrentDirectory, "Полка café " + Guid.NewGuid().ToString("N"), new string('я', 80)); Directory.CreateDirectory(folder);
         string file = Path.Combine(folder, "Длинное имя • 日本語.txt"); File.WriteAllText(file, "original");
-        var notices = new List<string>(); var shelf = new FileShelfWindow(notices.Add); shelf.Show(); shelf.AddPaths(new[] { file, folder, file, file + ".missing" });
-        Check(shelf.Paths.Count == 2 && notices.Count == 2, "Shelf did not explain duplicates/missing paths");
+        string unknown = Path.Combine(folder, "Unknown.desktoptools-fixture"); File.WriteAllText(unknown, "unknown");
+        var notices = new List<string>(); var shelf = new FileShelfWindow(notices.Add); shelf.Show(); shelf.AddPaths(new[] { file, folder, file, file + ".missing", unknown });
+        Check(shelf.Paths.Count == 3 && notices.Count == 2, "Shelf did not explain duplicates/missing paths");
+        for (int i = 0; i < 80 && !Children(shelf).OfType<Image>().Any(image => Equals(image.Tag, "file-association-icon")); i++) await Task.Delay(25);
+        var associationIcon = Children(shelf).OfType<Image>().SingleOrDefault(image => Equals(image.Tag, "file-association-icon"));
+        Check(associationIcon?.Source is BitmapSource { IsFrozen: true }, "Shelf did not retain a frozen Windows file-association icon");
+        Check(Children(shelf).OfType<Border>().Count(icon => Equals(icon.Tag, "file-fallback-icon")) == 1, "Shelf did not use a distinct fallback for the unknown file type");
         await Task.Delay(50); Render(shelf, "file-shelf-compact-Dark");
         Children(shelf).OfType<Button>().First(b => AutomationProperties.GetName(b).StartsWith("Remove ")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(shelf.Paths.Count == 1 && File.ReadAllText(file) == "original" && Directory.Exists(folder), "Shelf removal modified originals");
+        Check(shelf.Paths.Count == 2 && File.ReadAllText(file) == "original" && Directory.Exists(folder), "Shelf removal modified originals");
         shelf.Shutdown(); Check(File.ReadAllText(file) == "original", "Shutdown modified original file");
     }
 }

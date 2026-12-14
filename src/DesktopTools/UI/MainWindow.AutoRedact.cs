@@ -26,10 +26,20 @@ internal sealed partial class MainWindow
         }
         else rows.Add(Ui.Text(L.T("No Windows OCR languages are installed. Add a language pack in Windows Settings → Time & language → Language & region, then reopen this window."), 12, muted: true));
         foreach (string category in AutoRedactOptions.AvailableCategories)
-            rows.Add(Ui.Row(L.T(ScreenshotEditorView.CategoryLabel(category)), null,
+        {
+            var row = Ui.Row(L.T(ScreenshotEditorView.CategoryLabel(category)), null,
                 Ui.Toggle(options.Categories.Contains(category), enabled => Change(settings => settings.AutoRedact.Categories = enabled
                     ? settings.AutoRedact.Categories.Append(category).Distinct().ToArray()
-                    : settings.AutoRedact.Categories.Where(c => c != category).ToArray()))));
+                    : settings.AutoRedact.Categories.Where(c => c != category).ToArray())));
+            SetResetMenu(row, () =>
+            {
+                Change(s => s.AutoRedact.Categories = new AppSettings().AutoRedact.Categories.Contains(category)
+                    ? s.AutoRedact.Categories.Append(category).Distinct().ToArray()
+                    : s.AutoRedact.Categories.Where(c => c != category).ToArray());
+                Navigate(currentPage);
+            });
+            rows.Add(row);
+        }
         rows.Add(Ui.Text(L.T("Use Check screenshot in the editor, then Hide all found."), 12, muted: true));
         Group(L.T("Sensitive data"), rows.ToArray());
     }

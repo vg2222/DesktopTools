@@ -1,0 +1,19 @@
+{
+  "Previous match": "Попередній збіг",
+  "Next match": "Наступний збіг",
+  "Match case": "Враховувати регістр",
+  "Replace all": "Замінити все",
+  "Replacement is too large.": "Результат заміни завеликий.",
+  "Word wrap": "Перенесення слів",
+  "Zoom in": "Збільшити",
+  "Zoom out": "Зменшити",
+  "Reset zoom": "Скинути масштаб",
+  "Ln {0}, Col {1}": "Ряд. {0}, стовп. {1}",
+  "Text editor": "Редактор тексту",
+  "Find text": "Знайти текст",
+  "Text not found.": "Текст не знайдено.",
+  "Markdown preview": "Перегляд Markdown",
+  "Too large for preview.": "Текст завеликий для попереднього перегляду.",
+  "Only open files from sources you trust. Continue?": "Відкривайте файли лише з надійних джерел. Продовжити?",
+  "Cannot open file. Use local MD, TXT or LOG, up to 1 MB, UTF-8 or UTF-16 with BOM and consistent line endings.": "Не вдалося відкрити файл. Виберіть локальний MD, TXT або LOG до 1 МБ у UTF-8 або UTF-16 з BOM та однаковими закінченнями рядків."
+}

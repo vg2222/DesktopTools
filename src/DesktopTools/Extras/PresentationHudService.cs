@@ -3,7 +3,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -249,14 +251,10 @@ public sealed class PresentationHudService : IDisposable
         _keyFadeExpiry?.Stop(); _keyFadeExpiry = null;
         _shortcutAnimationGeneration++;
         if (_keys?.Content is not FrameworkElement content) return;
+        double from = content.Opacity < .999 ? content.Opacity : replacing ? .85 : 0;
         content.BeginAnimation(UIElement.OpacityProperty, null); content.Opacity = 1;
-        var offset = content.RenderTransform as TranslateTransform ?? new TranslateTransform(); content.RenderTransform = offset;
-        offset.BeginAnimation(TranslateTransform.YProperty, null); offset.Y = 0;
         if (!ShortcutAnimations || !Motion.Enabled) return;
-        var duration = TimeSpan.FromMilliseconds(replacing ? 120 : 180);
-        content.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(replacing ? .45 : 0, 1, duration) { FillBehavior = FillBehavior.Stop });
-        offset.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(replacing ? 3 : 7, 0, duration)
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+        content.BeginAnimation(UIElement.OpacityProperty, Motion.Tween(from, 1, Motion.HoverDuration));
     }
     private void HideShortcut()
     {
@@ -270,7 +268,6 @@ public sealed class PresentationHudService : IDisposable
             if (_keys?.Content is FrameworkElement content)
             {
                 content.BeginAnimation(UIElement.OpacityProperty, null);
-                if (content.RenderTransform is TranslateTransform offset) offset.BeginAnimation(TranslateTransform.YProperty, null);
             }
             _keys?.Hide(); if (_keyText != null) _keyText.Text = "";
         }
@@ -291,34 +288,93 @@ public sealed class PresentationHudService : IDisposable
         var window = Shell(L.T("Timer"), 294, 132, true);
         window.SizeToContent = SizeToContent.Height;
         var stack = new StackPanel();
-        var time = new TextBlock { Text = "00:00", FontFamily = new FontFamily("Consolas"), FontSize = 34,
+        var time = new TextBlock { Text = "00:00", FontSize = 34,
             Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 12) };
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Tag = "stopwatch-controls" };
+        time.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
         time.SetResourceReference(TextBlock.ForegroundProperty, "Text");
         var start = Ui.Button(L.T("Start"), () => { });
         void Update() { var elapsed = _stopwatch.Elapsed; time.Text = elapsed.TotalHours >= 1 ? elapsed.ToString(@"h\:mm\:ss") : elapsed.ToString(@"mm\:ss"); }
+        void SetStartLabel()
+        {
+            string label = L.T(_stopwatch.IsRunning ? "Pause" : "Start");
+            start.Content = label;
+            AutomationProperties.SetName(start, label);
+        }
         _timerTick = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = TimeSpan.FromMilliseconds(200) };
         _timerTick.Tick += (_, _) => Update();
         start.Click += (_, _) =>
         {
-            if (_stopwatch.IsRunning) { _stopwatch.Stop(); _timerTick?.Stop(); start.Content = L.T("Start"); }
-            else { _stopwatch.Start(); _timerTick?.Start(); start.Content = L.T("Pause"); }
-            Update();
+            if (_stopwatch.IsRunning) { _stopwatch.Stop(); _timerTick?.Stop(); }
+            else { _stopwatch.Start(); _timerTick?.Start(); }
+            SetStartLabel(); Update();
         };
-        var reset = Ui.Button(L.T("Reset"), () => { _stopwatch.Reset(); _timerTick?.Stop(); start.Content = L.T("Start"); Update(); });
+        var reset = Ui.Button(L.T("Reset"), () => { _stopwatch.Reset(); _timerTick?.Stop(); SetStartLabel(); Update(); });
         var close = Ui.Button(L.T("Close"), () => window.Close());
-        foreach (var button in new[] { start, reset, close }) { button.Margin = new Thickness(3, 0, 3, 0); button.Padding = new Thickness(10, 7, 10, 7); controls.Children.Add(button); }
-        stack.Children.Add(time); stack.Children.Add(controls); window.Content = Card(stack);
-        time.MouseLeftButtonDown += (_, e) => { if (e.LeftButton == System.Windows.Input.MouseButtonState.Pressed) window.DragMove(); };
+        foreach (var button in new[] { start, reset, close })
+        {
+            Ui.SetGlyph(button, null);
+            button.Margin = new Thickness(3, 0, 3, 0); button.Padding = new Thickness(8, 7, 8, 7);
+            controls.Children.Add(button);
+        }
+        stack.Children.Add(time); stack.Children.Add(controls);
+        var card = Card(stack); window.Content = card;
+        var controlsExpiry = new DispatcherTimer(DispatcherPriority.Background, _dispatcher);
+        void ScheduleControlsHide(TimeSpan delay)
+        {
+            controlsExpiry.Stop(); controlsExpiry.Interval = delay; controlsExpiry.Start();
+        }
+        void RevealControls(bool focusFirst = false)
+        {
+            controls.Visibility = Visibility.Visible;
+            if (focusFirst) start.Focus();
+            if (!controls.IsKeyboardFocusWithin) ScheduleControlsHide(TimeSpan.FromSeconds(2));
+        }
+        void HideControlsIfIdle()
+        {
+            controlsExpiry.Stop();
+            if (card.IsMouseOver || controls.IsKeyboardFocusWithin) return;
+            controls.Visibility = Visibility.Collapsed;
+        }
+        controlsExpiry.Tick += (_, _) => HideControlsIfIdle();
+        card.MouseEnter += (_, _) => RevealControls();
+        card.MouseLeave += (_, _) => ScheduleControlsHide(TimeSpan.FromMilliseconds(350));
+        controls.GotKeyboardFocus += (_, _) => controlsExpiry.Stop();
+        controls.LostKeyboardFocus += (_, _) => ScheduleControlsHide(TimeSpan.FromMilliseconds(350));
+        window.Activated += (_, _) => RevealControls();
+        window.PreviewKeyDown += (_, e) =>
+        {
+            if (controls.Visibility != Visibility.Visible && e.Key is Key.Tab or Key.F10 or Key.Down)
+            {
+                RevealControls(focusFirst: true); e.Handled = true;
+            }
+            else if (controls.Visibility == Visibility.Visible && e.Key == Key.Escape && !controls.IsKeyboardFocusWithin)
+            {
+                controlsExpiry.Stop(); controls.Visibility = Visibility.Collapsed; e.Handled = true;
+            }
+        };
+        time.Cursor = Cursors.SizeAll;
+        time.ToolTip = L.T("Drag to move");
+        AutomationProperties.SetHelpText(time, L.T("Drag to move"));
+        time.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed) return;
+            e.Handled = true;
+            window.DragMove();
+            MonitorService.KeepWindowInWorkingArea(window);
+        };
         window.Closed += (_, _) =>
         {
-            _timerTick?.Stop(); _timerTick = null; _stopwatch.Reset(); _timerWindow = null; Changed?.Invoke();
+            controlsExpiry.Stop(); _timerTick?.Stop(); _timerTick = null; _stopwatch.Reset(); _timerWindow = null; Changed?.Invoke();
         };
         _timerWindow = window;
         try
         {
-            var monitor = MonitorService.GetCurrent(); window.Show();
+            var monitor = MonitorService.GetCurrentOrPrimary();
+            window.Show();
             Place(window, monitor, monitor.WorkingArea.Right - (window.Width + 24) * monitor.ScaleX, monitor.WorkingArea.Top + 24 * monitor.ScaleY);
+            MonitorService.KeepWindowInWorkingArea(window);
+            RevealControls();
             // Only the interactive timer is a control; rings and shortcut labels remain capturable.
             if (!NativeWindowService.TryExcludeFromCapture(window, _excludeControls(), out string? error) && error != null) _report(error);
         }
@@ -349,9 +405,11 @@ public sealed class PresentationHudService : IDisposable
     {
         try
         {
-            var monitor = MonitorService.GetCurrent();
+            var monitor = MonitorService.GetCurrentOrPrimary();
             window.Show();
             Place(window, monitor, monitor.WorkingArea.Left + 32 * monitor.ScaleX, monitor.WorkingArea.Top + 32 * monitor.ScaleY);
+            if (window is CountdownWindow) MonitorService.KeepWindowInWorkingArea(window);
+            if (window is ScreenRulerWindow ruler) ruler.FitToMonitor();
             if (!NativeWindowService.TryExcludeFromCapture(window, _excludeControls(), out string? error) && error != null) _report(error);
         }
         catch { window.Close(); throw; }
@@ -398,7 +456,6 @@ public sealed class PresentationHudService : IDisposable
         if (_keys?.Content is FrameworkElement content)
         {
             content.BeginAnimation(UIElement.OpacityProperty, null);
-            if (content.RenderTransform is TranslateTransform offset) offset.BeginAnimation(TranslateTransform.YProperty, null);
         }
         _keyExpiry?.Stop(); _keyExpiry = null; _keyFadeExpiry?.Stop(); _keyFadeExpiry = null; _keys?.Close(); _keys = null; _keyText = null;
     }

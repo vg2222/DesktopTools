@@ -37,7 +37,6 @@ const hero = node({ i18n: 'heroBody' });
 const header = node();
 const supportLink = { href: 'http://localhost:8765/support/?ref=home#main' };
 const reveal = node();
-const walletNote = node({ coin: 'USDT', network: 'Tron (TRC-20)' });
 
 document = {
   documentElement: { lang: '' },
@@ -53,7 +52,6 @@ document = {
     if (selectorText === '[data-i18n-alt]') return [screenshot];
     if (selectorText === '[data-i18n-aria]') return [navAria];
     if (selectorText === '[data-reveal]') return [reveal];
-    if (selectorText === '[data-i18n-wallet]') return [walletNote];
     if (selectorText === '[data-language-link]') return [supportLink];
     return [];
   }
@@ -88,7 +86,6 @@ const context = {
 };
 vm.runInNewContext(script, context);
 
-assert.equal(walletNote.textContent, 'Send only USDT on the Tron (TRC-20) network.');
 assert.equal(navText.textContent, 'Features', 'Initial navigation is translated');
 assert.equal(navAria.getAttribute('aria-label'), 'Main navigation', 'Initial accessible label is translated');
 assert.equal(reveal.classList.contains('reveal-ready'), false, 'Reduced motion leaves content visible');
@@ -104,13 +101,13 @@ selector.value = 'ru';
 selector.listeners.get('change')({ target: selector });
 assert.equal(navText.textContent, 'Функции', 'Navigation text updates with language');
 assert.equal(navAria.getAttribute('aria-label'), 'Основная навигация', 'Accessible labels update with language');
-assert.equal(walletNote.textContent, 'Отправляйте только USDT через сеть Tron (TRC-20).', 'Wallet warnings change language without changing chain or coin');
 assert.equal(document.documentElement.lang, 'ru', 'Document language updates');
-assert.match(document.title, /Инструменты для рабочего стола Windows/, 'Page title updates');
-assert.match(meta.content, /локальная обработка/, 'Search description updates');
+assert.equal(document.title, translations.ru.pageTitle, 'Page title updates');
+assert.equal(meta.content, translations.ru.description, 'Search description updates');
 assert.equal(stored.get('desktoptools-site-language'), 'ru', 'Language preference is saved');
 assert.match(lastUrl, /\?lang=ru$/, 'Language URL updates');
 assert.equal(screenshot.alt, translations.ru.shotHome, 'Screenshot alt text updates in Russian');
+assert.equal(screenshot.src.split('?')[0], './images/screens/home-ru.webp');
 assert.equal(supportLink.href, 'http://localhost:8765/support/?ref=home&lang=ru#main', 'Support links retain language, other parameters and anchors');
 
 for (const language of ['de', 'fr', 'es', 'en']) {
@@ -119,15 +116,23 @@ for (const language of ['de', 'fr', 'es', 'en']) {
   const copy = translations[language];
   assert.equal(hero.textContent, copy.heroBody, 'New hero copy changes to ' + language);
   assert.equal(screenshot.alt, copy.shotHome, 'Screenshot alt text changes to ' + language);
+  assert.equal(screenshot.src.split('?')[0], `./images/screens/home${language === 'en' ? '' : '-' + language}.webp`);
   assert.equal(navAria.getAttribute('aria-label'), copy.mainNav);
   assert.equal(document.title, copy.pageTitle);
   assert.equal(meta.content, copy.description);
-  assert.equal(walletNote.textContent, copy.sendOnly.replace('{coin}', 'USDT').replace('{network}', 'Tron (TRC-20)'));
   const url = new URL(supportLink.href);
   assert.equal(url.searchParams.get('lang'), language === 'en' ? null : language);
 }
 assert.equal(supportLink.href, 'http://localhost:8765/support/?ref=home#main', 'English removes only the language parameter');
 assert.equal(new URL(lastUrl).searchParams.has('lang'), false);
+const renders = new Set();
+for (const language of Object.keys(translations)) {
+  const suffix = language === 'en' ? '' : '-' + language;
+  const bytes = fs.readFileSync(path.join(__dirname, '..', 'website/images/screens', `home${suffix}.webp`));
+  assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
+  renders.add(require('node:crypto').createHash('sha256').update(bytes).digest('hex'));
+}
+assert.equal(renders.size, Object.keys(translations).length, 'Each locale needs its own native screenshot');
 
 document.documentElement.dataset = { page: 'support' };
 selector.listeners.get('change')({ target: { value: 'fr' } });
@@ -149,12 +154,35 @@ class MockObserver {
   observe(element) { this.observed = element; }
   unobserve(element) { this.unobserved = element; }
 }
+let entranceOffset = 24;
+const progressWrites = [];
+const preview = {
+  offsetTop: 455,
+  offsetParent: { getBoundingClientRect: () => ({ top: -window.scrollY }) },
+  getBoundingClientRect: () => ({ top: 455 + entranceOffset - window.scrollY }),
+  style: {
+    getPropertyValue: () => progressWrites.at(-1) ?? '',
+    setProperty(name, value) { assert.equal(name, '--p'); progressWrites.push(value); }
+  }
+};
 const animatedContext = {
   ...context,
-  window: { ...window, matchMedia() { return { matches: false }; } },
+  document: {
+    ...document,
+    querySelector(key) { return key === '[data-tilt]' ? preview : document.querySelector(key); }
+  },
+  window: { ...window, listeners: [], innerHeight: 1000, matchMedia() { return { matches: false }; } },
   IntersectionObserver: MockObserver
 };
 vm.runInNewContext(script, animatedContext);
+entranceOffset = 0;
+animatedContext.window.onScroll();
+assert.deepEqual(progressWrites, ['0.500'], 'Entrance translation must not affect tilt or trigger redundant writes');
+window.scrollY = 300;
+animatedContext.window.onScroll();
+window.scrollY = 0;
+animatedContext.window.onScroll();
+assert.deepEqual(progressWrites, ['0.500', '1.000', '0.500'], 'Reversing scroll restores the same tilt');
 assert.equal(reveal.classList.contains('reveal-ready'), true, 'Reveal targets are prepared when motion is allowed');
 assert.equal(revealObserver.observed, reveal, 'Reveal targets are observed');
 revealObserver.callback([{ isIntersecting: false, target: reveal }]);

@@ -31,6 +31,22 @@ internal static class OcrConsensusChecks
 
     public static Task RunAsync()
     {
+        // A 14px Cambria sample returned the same word at two different scales and deskew angles.
+        // Positions are in magnified tile pixels. The selected word must appear once at its source position.
+        var tile = new Int32Rect(300, 77, 760, 177);
+        Rect plain = Rect.Transform(new Rect(87, 37, 40, 21), LocalOcr.TileToSource(tile, 2, null));
+        Rect skewed = Rect.Transform(new Rect(127, 76, 59, 32), LocalOcr.TileToSource(tile, 3, 1.2));
+        Check(plain == new Rect(343.5, 95.5, 20, 10.5), "Unrotated tile offset or scale changed.");
+        Check(Math.Abs(plain.Left - skewed.Left) < .5 && Math.Abs(plain.Top - skewed.Top) < .5,
+            $"Deskewed OCR box moved away from its source: {plain} vs {skewed}");
+        OcrEnhancer.Line Positioned(Rect box) => new("the", box, [new("the", box, 0)]);
+        var aligned = OcrConsensus.Merge([Reading("plain", Positioned(plain)), Reading("skewed", Positioned(skewed))], Lexicon);
+        Check(Text(aligned) == "the", "A change in the detected angle duplicated the same word: " + Text(aligned));
+        var negative = LocalOcr.TileToSource(new Int32Rect(100, 200, 100, 100), 2, -90);
+        Rect rotated = Rect.Transform(new Rect(20, 40, 40, 20), negative);
+        Check(Math.Abs(rotated.X - 120) < .001 && Math.Abs(rotated.Y - 270) < .001 &&
+            Math.Abs(rotated.Width - 10) < .001 && Math.Abs(rotated.Height - 20) < .001, "Negative tile angle lost the word bounds.");
+
         // The dictionary decides between two readings of one phrase.
         var merged = OcrConsensus.Merge([Reading("a", Line(10, 10, "Claün", "offer")), Reading("b", Line(10, 10, "Claim", "offer"))], Lexicon);
         Check(Text(merged) == "Claim offer", "Dictionary words should win: " + Text(merged));

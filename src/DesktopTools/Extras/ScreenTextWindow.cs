@@ -1,3 +1,4 @@
+using DesktopTools.Core;
 using DesktopTools.Localization;
 using DesktopTools.Native;
 using DesktopTools.UI;
@@ -8,31 +9,46 @@ using System.Windows.Media.Imaging;
 
 namespace DesktopTools.Extras;
 
-/// <summary>"Scan screen text": the captured area with its text outlined and selectable, in a large window of its own.</summary>
-internal sealed class ScreenTextWindow : Window
+/// <summary>The unaltered captured area with selectable text.</summary>
+internal sealed class ScreenTextWindow : ToolWorkspaceWindow
 {
     private readonly TextSelectionView view;
 
-    public ScreenTextWindow(BitmapSource image, Action<string> report, Action<string>? translate)
+    public ScreenTextWindow(BitmapSource image, Action<string> report, Action<string>? translate, Action<BitmapSource, OcrLayout>? translateLayout = null)
     {
         Title = L.T("Extract text") + " · DesktopTools"; Width = 1100; Height = 720; MinWidth = 720; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent; ResizeMode = ResizeMode.CanResizeWithGrip;
+        WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent; ResizeMode = ResizeMode.CanResize;
         SetResourceReference(ForegroundProperty, "Text");
-        view = new TextSelectionView(image, report, translate);
+        view = new TextSelectionView(image, report, translate, languageTag: LocalOcr.DefaultTag(), translateLayout: translateLayout);
         var grid = new System.Windows.Controls.Grid();
         grid.RowDefinitions.Add(new System.Windows.Controls.RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new System.Windows.Controls.RowDefinition());
-        var header = UtilityWindowChrome.Header(this, L.T("Extract text"), Close, L.T("Close"), 20, allowMinimize: true, allowMaximize: true);
+        var header = UtilityWindowChrome.Header(this, L.T("Extract text"), Close, L.T("Close"), 20, allowMinimize: true, allowMaximize: true, icon: "ScanText");
         header.Margin = new Thickness(0, 0, 0, 12);
         grid.Children.Add(header); System.Windows.Controls.Grid.SetRow(view, 1); grid.Children.Add(view);
         var card = Ui.Card(grid, 18); card.Margin = new Thickness(0); card.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(System.Windows.Controls.Border.BorderBrushProperty, "GlassRim");
         Content = card;
         Loaded += InitializeSize;
-        Loaded += async (_, _) => await view.RecognizeAsync();
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && view.Model?.HasSelection != true && Keyboard.FocusedElement is not System.Windows.Controls.TextBox) { Close(); e.Handled = true; } };
+        view.Loaded += StartReading;
+        PreviewKeyDown += (_, e) => OnWorkspaceKeyDown(e);
         Closed += (_, _) => view.Cancel();
         Motion.WindowEntrance(this);
+    }
+
+    private async void StartReading(object sender, RoutedEventArgs args)
+    {
+        // Hosting or a template replacement can unload the view during its
+        // first scan. Unloaded cancels it, so resume only an unfinished read.
+        if (view.Model == null && !view.IsReading) await view.RecognizeAsync();
+    }
+
+    protected override void OnWorkspaceKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && view.Model?.HasSelection != true && Keyboard.FocusedElement is not System.Windows.Controls.TextBox)
+        {
+            Close(); e.Handled = true;
+        }
     }
 
     private void InitializeSize(object sender, RoutedEventArgs args)

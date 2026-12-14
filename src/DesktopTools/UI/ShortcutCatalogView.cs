@@ -46,6 +46,7 @@ internal static class ShortcutCatalogView
             FrameworkElement keys = string.IsNullOrWhiteSpace(value) ? Ui.Text(L.T("Unassigned"), 12, muted: true) : Ui.Shortcut(value);
             keys.HorizontalAlignment = HorizontalAlignment.Right; label.Children.Add(keys);
             change.Content = label;
+            Ui.Tip(change, L.T("Record shortcut") + " · " + L.T(entry.Title) + (value.Length > 0 ? "\n" + value : ""));
         }
         change.Click += (_, _) => { controller.RecordFeatureShortcut(entry); Refresh(); refreshPage?.Invoke(); };
         Refresh(); controls.Children.Add(change);
@@ -61,12 +62,45 @@ internal static class ShortcutCatalogView
             Refresh();
             refreshPage?.Invoke();
         });
-        toggle.Margin = new Thickness(12, 0, 0, 0);
+        toggle.Margin = new Thickness(8, 0, 0, 0);
         toggle.Tag = "shortcut-enabled-" + entry.Action;
         AutomationProperties.SetName(toggle, L.T("Enable shortcut") + ": " + L.T(entry.Title));
-        controls.Children.Add(toggle);
+        var shortcutSwitch = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        toggle.Margin = new Thickness(16, 0, 0, 0);
+        Ui.Tip(toggle, L.T("Enable shortcut"));
+        shortcutSwitch.Children.Add(toggle);
+        controls.Children.Add(shortcutSwitch);
         string description = entry.Optional ? "Optional · turn on to use from any app." : "Default · available while DesktopTools is running.";
         var row = Ui.Row(L.T(entry.Title), L.T(description), controls);
+        void RefreshAvailability()
+        {
+            bool available = FeatureAvailability.IsAvailable(controller.Settings, entry.FeatureId);
+            toggle.IsEnabled = available;
+            AutomationProperties.SetHelpText(toggle, available ? "" : L.T("Enable the tool to use its shortcut."));
+            if (!available) Ui.Tip(shortcutSwitch, L.T("Enable the tool to use its shortcut."));
+            else shortcutSwitch.ClearValue(FrameworkElement.ToolTipProperty);
+        }
+        void OnLoaded(object sender, RoutedEventArgs args) { RefreshAvailability(); controller.SettingsChanged += RefreshAvailability; }
+        void OnUnloaded(object sender, RoutedEventArgs args) => controller.SettingsChanged -= RefreshAvailability;
+        row.Loaded += OnLoaded;
+        row.Unloaded += OnUnloaded;
+        RefreshAvailability();
+        var reset = new MenuItem { Header = L.T("Restore default"), Icon = Ui.Icon("Refresh", 15) };
+        reset.Click += (_, _) =>
+        {
+            if (!controller.UpdateSettings(s =>
+            {
+                entry.Write(s, entry.DefaultGesture);
+                FeatureShortcutCatalog.SetEnabled(s, entry, !entry.Optional);
+            })) return;
+            updating = true;
+            toggle.IsChecked = FeatureShortcutCatalog.IsEnabled(controller.Settings, entry);
+            updating = false;
+            Refresh();
+            refreshPage?.Invoke();
+        };
+        row.ContextMenu = new ContextMenu();
+        row.ContextMenu.Items.Add(reset);
         row.Tag = "feature-shortcut-row";
         return row;
     }

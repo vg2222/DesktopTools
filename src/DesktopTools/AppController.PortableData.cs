@@ -36,16 +36,22 @@ internal sealed partial class AppController
         PortableData.Summary summary;
         try { summary = PortableData.Validate(dialog.FileName); }
         catch (InvalidDataException ex) { Report(L.T("This file cannot be imported: ") + ex.Message, NotificationKind.Warning); return; }
-        string contents = string.Join(", ", new[] { summary.HasSettings ? L.T("settings and shortcuts") : null, summary.Profiles > 0 ? L.F($"{summary.Profiles} profiles") : null,
-            summary.HasAutomation ? L.T("workflows") : null, summary.Notes > 0 ? L.T("notes") : null }.Where(part => part != null));
+        string contents = string.Join(", ", new[]
+        {
+            summary.HasSettings ? L.T("settings and shortcuts") : null,
+            summary.Notes > 0 ? L.T("notes") : null,
+            summary.HasLegacyData ? L.T("data from earlier versions") : null
+        }.Where(part => part != null));
         if (!ConfirmationDialog.Ask(owner, L.T("Import settings"),
                 L.F($"Replace your current data ({contents}) with the data in this file? DesktopTools restarts to apply it. A backup of the current data stays in the DesktopTools data folder."),
                 L.T("Import and restart"))) return;
+        using var documents = Extras.TextDocumentWindow.ReviewShutdown();
+        if (documents == null) return;
         try { await PrepareForShutdownAsync(); }
         catch (Exception ex) { Report(ex.Message, NotificationKind.Error); return; }
         if (disposed) return;
         importArchive = dialog.FileName;
-        Application.Current.Shutdown();
+        documents.Shutdown();
     }
 
     /// <summary>Runs after the app has stopped using its files. Returns true when the app should reopen.</summary>

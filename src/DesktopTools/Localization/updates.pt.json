@@ -33,5 +33,7 @@
   "The background update could not be completed. Your previous installation was kept where possible.": "Não foi possível concluir a atualização em segundo plano. Sua instalação anterior foi mantida sempre que possível.",
   "Starts after mouse or keyboard activity. Pauses while you interact with a notification.": "Começa após atividade do mouse ou do teclado. Pausa enquanto você interage com uma notificação.",
   "DesktopTools will download the update, close and restart. Unsaved edits and current drawings will be lost. Saved notes and settings will be kept.": "O DesktopTools baixará a atualização, fechará e reiniciará. Edições não salvas e desenhos atuais serão perdidos. Notas e configurações salvas serão mantidas.",
-  "This portable copy will close after downloading. Setup will open so you can install DesktopTools. Unsaved edits and current drawings will be lost; saved notes and settings will be kept.": "Esta cópia portátil será fechada após o download. O instalador será aberto para você instalar o DesktopTools. Edições não salvas e desenhos atuais serão perdidos; notas e configurações salvas serão mantidas."
+  "DesktopTools will update in this folder and restart as a portable app. Unsaved edits and drawings will be lost. Saved notes and settings will be kept.": "O DesktopTools será atualizado nesta pasta e reiniciado no modo portátil. Edições e desenhos não salvos serão perdidos. As notas salvas e configurações serão mantidas.",
+  "This folder contains extra or changed files. Extract the latest portable ZIP into a new folder to update safely.": "Esta pasta contém arquivos extras ou alterados. Extraia o ZIP portátil mais recente em uma nova pasta.",
+  "Dismiss": "Fechar"
 }

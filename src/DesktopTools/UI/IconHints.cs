@@ -56,7 +56,7 @@ internal static class IconHints
         (["image", "picture", "photo", "original"], "Image"),
         (["click", "pointer", "cursor", "mouse"], "Click"),
         (["present", "sharing", " share", "meeting", "audience"], "Present"),
-        (["profile", "preset"], "Profiles"),
+        (["preset"], "Options"),
         (["favorite", "favourite"], "Star"),
         ([" file", "shelf", " data", "backup", "portable"], "File"),
         (["behavior", "behaviour", "automatic", " auto", "default", " mode", " after "], "Behavior"),

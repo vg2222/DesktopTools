@@ -27,7 +27,8 @@ internal static class AppCapturePrivacy
         // Shared dialogs belong to the tool that opened them. A separately named tool
         // (for example OCR opened from an image editor) keeps its own privacy setting.
         while (!(window.Tag is string tag && (FeatureGroups.Contains(tag) || IndividualTools.Contains(tag))) &&
-            (window is ConfirmationDialog or SaveBeforeDisableDialog or FeatureSetupWindow or ColorPickerWindow or ModelConsentWindow || window.GetType() == typeof(Window)) &&
+            (window is ConfirmationDialog or SaveBeforeDisableDialog or ColorPickerWindow or ModelConsentWindow ||
+                window is ShortcutRecorderWindow { Owner: SetupWindow { FirstRun: true } } || window.GetType() == typeof(Window)) &&
             window.Owner is { } owner)
             window = owner;
         return window;
@@ -40,6 +41,7 @@ internal static class AppCapturePrivacy
         "PaletteWindow" or "ColorPickerWindow" => "Drawing palette",
         "SelectionWindow" => "Selection controls",
         "FloatingNoteWindow" or "NotesHubWindow" or "NoteWindow" => "Floating notes",
+        "NotesWindow" => "Floating notes",
         "FileShelfWindow" => "File shelf", "AudioControlsWindow" => "Audio controls",
         "ScreenshotEditorWindow" or "ImageToolsWindow" or "PinnedImageWindow" or "ImageExportDialog" => "Image tools",
         "VideoEditorWindow" => "Video editor", "ScreenRecorderWindow" or "RecordingHudWindow" or "RecordingQualityWindow" or "RecordingSourcePickerWindow" => "Screen recorder",
@@ -52,7 +54,11 @@ internal static class AppCapturePrivacy
         if (!IsControlWindow(window)) return false;
         window = PrivacyOwner(window);
         if (AlwaysVisible(window)) return ShouldHideFeature("Drawing palette", settings);
-        if (window is MainWindow) return settings.HideMainWindowFromCapture ?? false;
+        if (window is MainWindow main)
+            // The embedded setup page is part of the main window. The floating
+            // recorder HUD continues to follow the separate recorder policy.
+            return settings.HideMainWindowFromCapture == true || (main.ActiveToolWorkspace is { } tool && tool is not ScreenRecorderWindow && ShouldHideFeature(FeatureGroup(tool), settings));
+        if (window is SetupWindow { FirstRun: true }) return settings.HideMainWindowFromCapture ?? false;
         return ShouldHideFeature(IndividualTool(window) ?? FeatureGroup(window), settings);
     }
     internal static readonly object PresentationSurface = new();
@@ -94,6 +100,7 @@ internal static class AppCapturePrivacy
             {
                 if (!menu.IsSubmenuOpen || menu.Template?.FindName("PART_Popup", menu) is not System.Windows.Controls.Primitives.Popup { IsOpen: true } popup || popup.Child is not System.Windows.Media.Visual visual) return;
                 Ui.ExcludePopup(visual, Ui.PopupOwner(menu));
+                Motion.SubmenuEntrance(visual as FrameworkElement);
             }));
         }));
     }

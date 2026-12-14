@@ -1,15 +1,17 @@
 # Package-manager files
 
-`packaging/` holds ready-to-publish files for winget, Scoop and Chocolatey. They install the **portable ZIP**: the graphical installer has no silent mode, which winget and Chocolatey require. The app is unsigned, so Windows SmartScreen may ask for confirmation on first start.
+`packaging/` contains versioned winget manifests and separate Scoop and Chocolatey definitions. The latest checked-in manifests target 1.3.0. Public catalogs may list a different version. Keep these files until the stable 2.0.0 assets and checksums are public. Local previews and workflow artifacts cannot supply the final download URLs or checksums. They install the **portable ZIP**: the graphical installer has no silent mode, which winget and Chocolatey require. The app is unsigned, so Windows SmartScreen may ask for confirmation on first start.
 
-Regenerate them for a published release (hashes are read from that release's `SHA256SUMS.txt`):
+After verifying the installer and portable ZIP against the **published** release, regenerate the manifests from its `SHA256SUMS.txt`. Enter the published version without a leading `v`.
 
 ```powershell
-python scripts/update-packaging.py 1.3.0
-winget validate --manifest packaging/winget/manifests/v/vg2222/DesktopTools/1.3.0
+$version = Read-Host 'Published version (major.minor.patch)'
+python scripts/update-packaging.py $version
+if ($LASTEXITCODE -ne 0) { throw 'Package generation failed' }
+winget validate --manifest "packaging/winget/manifests/v/vg2222/DesktopTools/$version"
 ```
 
-Validated with `winget validate`. **Not tested:** an actual `winget install`, `scoop install` or `choco install` run, and acceptance by the winget, Scoop or Chocolatey moderation teams.
+Review the generated version, URLs and portable ZIP checksum before submission. The earlier manifests were checked with `winget validate`. **Not tested:** an actual `winget install`, `scoop install` or `choco install` run, and acceptance by the winget, Scoop or Chocolatey moderation teams.
 
 ## Publishing (needs the owner's accounts)
 

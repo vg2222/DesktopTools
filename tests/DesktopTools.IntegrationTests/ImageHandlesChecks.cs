@@ -18,6 +18,12 @@ internal static class ImageHandlesChecks
     private static T Field<T>(object obj, string name) => (T)obj.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(obj)!;
     private static void Call(object obj, string name, params object[] args) => obj.GetType().GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(obj, args);
     private static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+    private static void SelectMode(ImageToolsWindow editor, string mode)
+    {
+        var tabs = Walk(editor.ModeStrip).OfType<RadioButton>().ToArray();
+        tabs.Single(tab => Equals(tab.Tag, mode)).IsChecked = true;
+        Check(editor.ActiveMode == mode && tabs.Count(tab => tab.IsChecked == true) == 1, "Image tools did not expose a single selected mode");
+    }
     internal static async Task RunAsync()
     {
         using var controller = new AppController(true); controller.UpdateSettings(s => { s.Theme = "Dark"; s.Animations = false; s.Language = "ru"; });
@@ -40,6 +46,11 @@ internal static class ImageHandlesChecks
         var before = canvas.Selection; handles.BeginDrag(handles.Selection.BottomRight); handles.DragTo(new Point(50, 130)); handles.EndDrag(cancel: true);
         Check(canvas.Selection == before, "Canceled resize changed selection"); helper.Close();
         var editor = new ImageToolsWindow(_ => { }); Call(editor, "SetImage", bitmap); editor.Show(); await Task.Delay(50);
+        var switcher = editor.ModeStrip.TranslatePoint(new Point(), editor);
+        var inspector = editor.Inspector.TranslatePoint(new Point(), editor);
+        var canvasOrigin = Field<ImageEditCanvas>(editor, "editCanvas").TranslatePoint(new Point(), editor);
+        Check(switcher.Y < inspector.Y && Math.Abs(switcher.X - inspector.X) < 10 && canvasOrigin.Y < inspector.Y,
+            "Image tool switcher did not sit above its controls alongside the preview");
         Check(Field<ImageEditCanvas>(editor, "editCanvas").Handles.IsVisible, "Resize handles must be visible when Size opens, before moving the reduction slider");
         foreach (string fieldName in new[] { "width", "height", "cropX", "cropY", "cropWidth", "cropHeight" })
         {
@@ -61,7 +72,7 @@ internal static class ImageHandlesChecks
         zoomCanvas.Handles.DragTo(new Point(zoomBounds.Left + zoomBounds.Width, zoomBounds.Top + zoomBounds.Height)); zoomCanvas.Handles.EndDrag();
         Check(zoomCanvas.Selection == new Int32Rect(100, 50, 300, 150), "Zoomed handle mapped to wrong image pixels");
         zoom.Value = 1; zoomCanvas.ResetSelection(); editor.UpdateLayout();
-        Walk(editor).OfType<Button>().Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == DesktopTools.Localization.L.T("Crop")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        SelectMode(editor, "Crop");
         string resizeWidthBeforeCrop = Field<TextBox>(editor, "width").Text, resizeHeightBeforeCrop = Field<TextBox>(editor, "height").Text;
         var imageCanvas = Field<ImageEditCanvas>(editor, "editCanvas"); imageCanvas.ResizePreview = false; imageCanvas.KeepRatio = false; imageCanvas.ShowHandles(true); var bounds = imageCanvas.ImageBounds;
         imageCanvas.Handles.BeginDrag(bounds.TopLeft); imageCanvas.Handles.DragTo(new Point(bounds.Left + bounds.Width / 4, bounds.Top + bounds.Height / 4)); imageCanvas.Handles.EndDrag();
@@ -72,12 +83,12 @@ internal static class ImageHandlesChecks
         Check(cropped.PixelWidth == 300 && cropped.PixelHeight == 150 && ScreenshotPixel.Read(cropped, 0, 0) == ScreenshotPixel.Read(bitmap, 100, 50), "Applied crop disagrees with canvas coordinates");
         Field<Button>(editor, "undoButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Check(ReferenceEquals(Field<BitmapSource>(editor, "bitmap"), bitmap), "Crop did not undo as one operation");
         Field<Button>(editor, "redoButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Check(Field<BitmapSource>(editor, "bitmap").PixelWidth == 300, "Crop redo failed");
-        Walk(editor).OfType<Button>().Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == DesktopTools.Localization.L.T("Size")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        SelectMode(editor, "Size");
         imageCanvas.ResizePreview = true; imageCanvas.ResetSelection(); bounds = imageCanvas.ImageBounds;
         imageCanvas.Handles.BeginDrag(bounds.BottomRight); imageCanvas.Handles.DragTo(new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2)); imageCanvas.Handles.EndDrag();
         Call(editor, "ResizeImage"); Check(Field<BitmapSource>(editor, "bitmap").PixelWidth == 150 && Field<BitmapSource>(editor, "bitmap").PixelHeight == 75, "Mouse resize did not produce requested dimensions");
         Field<Button>(editor, "undoButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Check(Field<BitmapSource>(editor, "bitmap").PixelWidth == 300, "Mouse resize did not undo as one operation");
-        Walk(editor).OfType<Button>().Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == DesktopTools.Localization.L.T("Crop")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        SelectMode(editor, "Crop");
         var ratio = Walk(editor).OfType<ComboBox>().Single(c => c.Tag as string == "crop-ratio"); ratio.SelectedItem = "1:1";
         Check(imageCanvas.Selection == new Int32Rect(75, 0, 150, 150), "Square preset did not center the crop");
         Check(Field<BitmapSource>(editor, "bitmap").PixelWidth == 300 && imageCanvas.KeepRatio, "Preset modified bitmap or did not lock ratio");
@@ -88,7 +99,7 @@ internal static class ImageHandlesChecks
         Check((string?)ratio.SelectedItem == "Free" && !imageCanvas.KeepRatio, "Applied crop left a stale preset and ratio lock on the reset selection");
         Field<Button>(editor, "undoButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check((string?)ratio.SelectedItem == "Free" && imageCanvas.Selection == new Int32Rect(0, 0, 300, 150), "Crop undo restored an image under a mismatched preset");
-        Walk(editor).OfType<Button>().Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == DesktopTools.Localization.L.T("Size")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        SelectMode(editor, "Size");
         var reduction = Field<Slider>(editor, "reductionSlider"); reduction.Value = 50;
         Check(imageCanvas.Selection == new Int32Rect(0, 0, 150, 75) && Field<BitmapSource>(editor, "bitmap").PixelWidth == 300, $"Reduction preview modified bitmap or dimensions were wrong: selection={imageCanvas.Selection}, bitmap={Field<BitmapSource>(editor, "bitmap").PixelWidth}x{Field<BitmapSource>(editor, "bitmap").PixelHeight}, mode={Field<string>(editor, "activeMode")}");
         editor.Width = 1100; editor.Height = 760; editor.UpdateLayout();
@@ -107,9 +118,18 @@ internal static class ImageHandlesChecks
             {
                 foreach (string mode in language == "en" ? new[] { "Size", "Crop", "Format", "Background" } : new[] { "Size", "Crop" })
                 {
-                    Walk(localized).OfType<Button>().Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == DesktopTools.Localization.L.T(mode)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); localized.UpdateLayout();
+                    SelectMode(localized, mode); localized.UpdateLayout();
                     foreach (var field in Walk(localized).OfType<TextBox>().Where(b => b.IsVisible && b.Text.Length > 0))
                     { var caret = field.GetRectFromCharacterIndex(0); Check(!caret.IsEmpty && caret.Top >= 0 && caret.Bottom <= field.ActualHeight, language + mode + ": numeric text clipped"); }
+                    var inspectorControls = Walk(localized.ModeStrip).OfType<RadioButton>().Cast<Control>()
+                        .Concat(Walk(localized.Inspector).OfType<Button>().Where(b => b.IsVisible));
+                    foreach (var control in inspectorControls)
+                    foreach (var label in Walk(control).OfType<TextBlock>().Where(text => text.IsVisible && text.Text.Length > 0))
+                    {
+                        var labelBounds = label.TransformToAncestor(control).TransformBounds(new Rect(label.RenderSize));
+                        Check(labelBounds.Left >= -1 && labelBounds.Right <= control.ActualWidth + 1 && labelBounds.Bottom <= control.ActualHeight + 1,
+                            language + mode + ": clipped inspector label " + label.Text);
+                    }
                     foreach (var button in Walk(localized).OfType<Button>().Where(b => b.IsVisible).ToArray())
                     {
                         button.BringIntoView(); localized.UpdateLayout();
@@ -129,6 +149,9 @@ internal static class ImageHandlesChecks
         var removalResult = ImageTransforms.Resize(bitmap, bitmap.PixelWidth, bitmap.PixelHeight);
         typeof(ImageToolsWindow).GetField("backgroundBefore", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(editor, bitmap);
         typeof(ImageToolsWindow).GetField("backgroundAfter", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(editor, removalResult);
+        // The editor associates each comparable image with its own removal mask, including touch-ups.
+        var masks = Field<System.Collections.Generic.Dictionary<BitmapSource, DesktopTools.Core.BackgroundMask>>(editor, "touchMasks");
+        masks[removalResult] = new DesktopTools.Core.BackgroundMask(new byte[bitmap.PixelWidth * bitmap.PixelHeight], bitmap.PixelWidth, bitmap.PixelHeight);
         Call(editor, "SetImage", removalResult);
         Check(compareToggle.IsEnabled, "Compare was not enabled for the matching removal result");
         var encodedCopy = ImageTransforms.Resize(removalResult, removalResult.PixelWidth, removalResult.PixelHeight);

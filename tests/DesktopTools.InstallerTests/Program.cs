@@ -8,12 +8,44 @@ using System.Windows.Media.Imaging;
 
 var installer = Assembly.Load("DesktopTools.Installer");
 PackagingChecks.Run();
+var registration = installer.GetType("DesktopTools.Native.MarkdownRegistration", true)!;
+string scratch = @"Software\DesktopTools-AssociationTest-" + Guid.NewGuid().ToString("N");
+try
+{
+    using var root = Registry.CurrentUser.CreateSubKey(scratch);
+    const string exe = @"C:\Test\DesktopTools.exe";
+    const string options = @"Software\Classes\.md\OpenWithProgids";
+    const string app = @"Software\Classes\Applications\DesktopTools.exe";
+    const string progId = @"Software\Classes\DesktopTools.Markdown";
+    void InvokeAssociation(string method, string target) =>
+        registration.GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [root, target]);
+    using (var other = root.CreateSubKey(options)) other.SetValue("Other.Editor", "keep");
+    using (var command = root.CreateSubKey(app + @"\shell\open\command")) command.SetValue("", $"\"{exe}\" \"%1\"");
+    InvokeAssociation("RegisterAt", exe);
+    InvokeAssociation("UnregisterAt", @"D:\Portable\DesktopTools.exe");
+    using (var key = root.OpenSubKey(progId)) Check(key != null, "Another installation lost its registration");
+    InvokeAssociation("UnregisterAt", exe);
+    InvokeAssociation("UnregisterAt", exe);
+    using var handlers = root.OpenSubKey(options);
+    Check(handlers?.GetValue("Other.Editor") as string == "keep" && handlers.GetValue("DesktopTools.Markdown") == null,
+        "Uninstall did not preserve other Markdown handlers");
+    using var apps = root.OpenSubKey(@"Software\RegisteredApplications");
+    Check(root.OpenSubKey(progId) == null && root.OpenSubKey(app) == null &&
+        root.OpenSubKey(@"Software\DesktopTools\Capabilities") == null && apps?.GetValue("DesktopTools") == null,
+        "Uninstall left Markdown registration behind");
+}
+finally { Registry.CurrentUser.DeleteSubKeyTree(scratch, false); }
 foreach (string icon in new[] { "screenshot", "pen", "presenter", "dismiss", "translate", "chevron_right", "checkmark", "arrow_up_right", "arrow_clockwise", "desktop_toolbox", "delete", "info" })
 {
     using var resource = installer.GetManifestResourceStream($"DesktopTools.Installer.Icons.{icon}_24_regular.svg");
     if (resource is null) throw new Exception("Installer package is missing the " + icon + " icon");
 }
 var program = installer.GetType("DesktopTools.Installer.Program", throwOnError: true)!;
+if (args is ["--package-cycle", var oldZip, var newZip, var uninstaller])
+{
+    PackageCycle.Run(program, oldZip, newZip, uninstaller);
+    return;
+}
 var installerLanguage = installer.GetType("DesktopTools.Localization.L", throwOnError: true)!;
 var systemLanguage = installerLanguage.GetMethod("SystemLanguage", BindingFlags.Public | BindingFlags.Static)!;
 Check((string)systemLanguage.Invoke(null, [System.Globalization.CultureInfo.GetCultureInfo("de-DE")])! == "de", "Installer did not map the Windows UI language");
@@ -192,6 +224,10 @@ Check((bool)validReadyEvent.Invoke(null, [eventName])!, "valid update ready even
 Check(!(bool)validReadyEvent.Invoke(null, [@"Global\DesktopTools.Update.0123456789abcdef0123456789abcdef"])!, "global ready event was accepted");
 Check(!(bool)validReadyEvent.Invoke(null, [@"Local\DesktopTools.Update.not-a-guid"])!, "malformed ready event was accepted");
 object Parse(params string[] args) => parseSetupArgs.Invoke(null, [args])!;
+Check(Parse("--portable-refresh", "--wait-for-exit", "42", "--ready-event", eventName).ToString()!.Contains("PortableRefresh", StringComparison.Ordinal),
+    "in-place portable update command was not parsed");
+ExpectInvocationFailure(() => Parse("--portable-refresh", "--wait-for-exit", "42"), "portable refresh accepted without a ready event");
+PortableUpdateChecks.Run(program);
 Check(Parse("--background-update", "--wait-for-exit", "42", "--ready-event", eventName).ToString()!.Contains("BackgroundUpdate", StringComparison.Ordinal),
     "background handoff arguments were not parsed");
 Check(Parse("--update", "--wait-for-exit", "42", "--ready-event", eventName).ToString()!.Contains("Update", StringComparison.Ordinal),
@@ -466,7 +502,7 @@ static void RenderInstallerModes(Assembly installer, Type program)
                 if (!uninstall && modeName is "Maintenance" or "OlderSetup")
                 {
                     var panel = (Border)Field("advancedOptions")!;
-                    var choices = (StackPanel)panel.Child;
+                    var choices = (System.Windows.Controls.Primitives.UniformGrid)panel.Child;
                     Check(choices.Children.OfType<Button>().Select(System.Windows.Automation.AutomationProperties.GetName).SequenceEqual(new[] { "Update", "Repair", "Uninstall" }), "maintenance list order or labels differ");
                     Check(((Button)Field("primary")!).Visibility == Visibility.Collapsed, "maintenance still shows a footer action");
                     Check(((Button)Field("repair")!).IsEnabled == (modeName != "OlderSetup"), "older setup offered an unsafe repair");
@@ -499,6 +535,11 @@ static void RenderInstallerModes(Assembly installer, Type program)
                     if (releaseVersion is not null && modeName == "Maintenance") Check(Field("latestRelease") is not null, "newer GitHub release was not actionable");
                 }
                 if (compact) Check(VisualDescendants(root).OfType<ScrollViewer>().Any(scroll => scroll.ScrollableHeight > 0), "compact setup cannot scroll its content: " + string.Join("; ", VisualDescendants(root).OfType<ScrollViewer>().Select(s => $"actual={s.ActualHeight}, viewport={s.ViewportHeight}, extent={s.ExtentHeight}, content={((FrameworkElement)s.Content).ActualHeight}")));
+                if (!compact && height >= 566)
+                {
+                    var viewport = (ScrollViewer)Field("animatedContent")!;
+                    Check(viewport.ScrollableHeight < 1, $"{name} needs {viewport.ScrollableHeight} DIP of scrolling at default size");
+                }
                 var bitmap = new RenderTargetBitmap((int)width, (int)height, 96, 96, PixelFormats.Pbgra32);
                 bitmap.Render(root);
                 AssertNonTransparent(bitmap, name);
@@ -521,15 +562,19 @@ static void RenderInstallerModes(Assembly installer, Type program)
                     var selector = VisualDescendants((DependencyObject)window.Content).OfType<Button>().Single(b => Equals(b.Tag, "installer-language"));
                     selector.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     var menu = (System.Windows.Controls.Primitives.Popup)Field("languageMenu")!;
-                    menu.Child.Measure(new Size(220, 230)); menu.Child.Arrange(new Rect(0, 0, 220, menu.Child.DesiredSize.Height)); menu.Child.UpdateLayout();
+                    menu.Child.Measure(new Size(420, 300)); menu.Child.Arrange(new Rect(menu.Child.DesiredSize)); menu.Child.UpdateLayout();
+                    Check(!VisualDescendants(menu.Child).OfType<ScrollViewer>().Any() && menu.Child.RenderSize.Height <= 300,
+                        "Language choices should fit without scrolling");
+                    var selectedRow = (Grid)VisualDescendants(menu.Child).OfType<Button>().Single(b => Equals(b.Tag, "installer-language-en")).Content;
+                    Check(selectedRow.Children.Count == 3 && Grid.GetColumn(selectedRow.Children[2]) == 2,
+                        "Language checkmark needs a separate trailing column");
                     Check(menu.IsOpen && VisualDescendants(menu.Child).OfType<Button>().Count(b => (b.Tag as string)?.StartsWith("installer-language-") == true) == DesktopTools.Localization.L.Languages.Length,
                         "Installer language menu does not show all supported languages");
                     Check(VisualDescendants(menu.Child).OfType<Button>().Where(b => (b.Tag as string)?.StartsWith("installer-language-") == true)
                         .All(b => b.Content is Grid row && row.Margin.Left >= 8 &&
                             VisualDescendants(row).OfType<Border>().Any(flag => Equals(flag.Tag, "installer-language-flag"))),
                         "Language options need spaced, rounded country flags");
-                    menu.Child.Measure(new Size(220, 230)); menu.Child.Arrange(new Rect(0, 0, 220, menu.Child.DesiredSize.Height));
-                    var menuBitmap = new RenderTargetBitmap(220, (int)Math.Ceiling(menu.Child.RenderSize.Height), 96, 96, PixelFormats.Pbgra32);
+                    var menuBitmap = new RenderTargetBitmap((int)Math.Ceiling(menu.Child.RenderSize.Width), (int)Math.Ceiling(menu.Child.RenderSize.Height), 96, 96, PixelFormats.Pbgra32);
                     menuBitmap.Render(menu.Child);
                     var menuEncoder = new PngBitmapEncoder(); menuEncoder.Frames.Add(BitmapFrame.Create(menuBitmap));
                     using (FileStream menuStream = File.Create(Path.Combine(output, "installer-language-menu.png"))) menuEncoder.Save(menuStream);
@@ -563,6 +608,17 @@ static void RenderInstallerModes(Assembly installer, Type program)
                     Check(label.Margin.Left >= 14, "Language label is too close to the left edge");
                     Check(VisualDescendants(label).OfType<Border>().Any(b => Equals(b.Tag, "installer-language-flag")),
                         "Selected installer language has no rounded country flag");
+                    windowType.GetMethod("ShowCompletion", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(window, [false, null]);
+                    window.UpdateLayout();
+                    var heading = (TextBlock)Field("headline")!;
+                    var stack = (StackPanel)heading.Parent;
+                    var location = stack.Children.OfType<FrameworkElement>().SkipWhile(child => child != heading)
+                        .Skip(1).First(child => child.Visibility == Visibility.Visible);
+                    double gap = location.TranslatePoint(new Point(), stack).Y -
+                        heading.TranslatePoint(new Point(0, heading.ActualHeight), stack).Y;
+                    Check(gap >= 16 && gap <= 26, $"Installation completion heading gap was {gap} DIP");
+
                 }
                 window.Close();
             }

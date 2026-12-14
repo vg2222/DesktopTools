@@ -41,9 +41,9 @@ internal static class LocalizationChecks
                 var main = (MainWindow)typeof(AppController).GetField("main", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(controller)!;
                 foreach (var theme in new[] { "Light", "Dark" })
                 {
-                    controller.UpdateSettings(s => { s.Theme = theme; s.Animations = false; });
+                    controller.UpdateSettings(s => { s.Theme = theme; s.Animations = false; s.FreezeRegionBeforeSelection = true; });
                     main.Width = 800; main.Height = 560;
-                    foreach (var page in new[] { "Home", "Draw", "Capture", "Utilities", "Present", "Profiles", "Shortcuts", "Settings", "About", "Click indicators", "Shortcut display", "Stopwatch", "Countdown", "Screen ruler", "Screen blackout" })
+                    foreach (var page in new[] { "Home", "Draw", "Capture", "Utilities", "Present", "Shortcuts", "Settings", "About", "Click indicators", "Shortcut display", "Stopwatch", "Countdown", "Screen ruler", "Screen blackout" })
                     {
                         main.Navigate(page); await Task.Delay(20); main.UpdateLayout();
                         var text = Descendants(main).OfType<TextBlock>().Select(t => t.Text).ToArray();
@@ -65,13 +65,23 @@ internal static class LocalizationChecks
                             freeze.IsChecked = true;
                             main.UpdateLayout();
                         }
+                        if (page == "Settings")
+                        {
+                            var styles = Descendants(main).OfType<ComboBox>().Single(c => Equals(c.Tag, "animation-style"));
+                            if (!text.Contains(L.T("Animation style")) || !text.Contains(L.T("Test animations")) ||
+                                !styles.Items.Cast<string>().SequenceEqual(AppSettings.AnimationStyles))
+                                throw new Exception("Animation style selection or preview missing: " + language);
+                            styles.BringIntoView(new Rect(0, 0, Math.Max(1, styles.ActualWidth), 320));
+                            await Task.Delay(50);
+                            Render(main, language + "-" + theme + "-Animations");
+                        }
                         if (page == "About")
                         {
                             const string supportMessage = "Every feature is free. If DesktopTools helps you, you can support its development.";
                             if (!text.Contains(L.T(supportMessage)) || (language != "en" && L.T(supportMessage) == supportMessage))
                                 throw new Exception("Untranslated support message: " + language);
                             var buttons = Descendants(main).OfType<Button>().ToArray();
-                            foreach (var (tag, label) in new[] { ("sidebar-support", "Support"), ("about-support", "Support DesktopTools") })
+                            foreach (var (tag, label) in new[] { ("about-support", "Support DesktopTools") })
                             {
                                 var button = buttons.Single(b => b.Tag as string == tag);
                                 if (button.Content is not StackPanel content ||
@@ -92,7 +102,7 @@ internal static class LocalizationChecks
                     var combo = Ui.Choice(new[] { "Pen", "Arrow" }, "Pen", _ => { });
                     if (!Equals(combo.SelectedItem, "Pen")) throw new Exception("Translated stored choice");
                     var custom = Ui.Choice(new[] { "Settings" }, "Settings", _ => { }, false);
-                    if (custom.ItemTemplate != null) throw new Exception("User profile names translated");
+                    if (custom.ItemTemplate != null) throw new Exception("User-defined names translated");
                     var recorder = new ShortcutRecorderWindow("Ctrl+Alt+D", _ => true);
                     recorder.Show(); await Task.Delay(25); Render(recorder, language + "-" + theme + "-recorder"); recorder.Close();
                     var wheel = new QuickWheelWindow(QuickWheelActions.Defaults, _ => true, _ => { });

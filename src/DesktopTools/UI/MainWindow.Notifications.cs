@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DesktopTools.Localization;
@@ -11,12 +12,14 @@ internal sealed partial class MainWindow
     private void NotificationSettings()
     {
         var settings = controller.Settings;
-        var previews = new Grid { Margin = new Thickness(0, 0, 0, 20) };
-        previews.ColumnDefinitions.Add(new ColumnDefinition());
-        previews.ColumnDefinitions.Add(new ColumnDefinition());
-        var screenshot = new ContentControl { Margin = new Thickness(0, 0, 8, 0) };
-        var message = new ContentControl { Margin = new Thickness(8, 0, 0, 0) };
-        Grid.SetColumn(message, 1); previews.Children.Add(screenshot); previews.Children.Add(message);
+        var previews = new UniformGrid { Columns = 2 };
+        var screenshot = new ContentControl { Margin = new Thickness(4), VerticalContentAlignment = VerticalAlignment.Top };
+        var message = new ContentControl { Margin = new Thickness(4), VerticalContentAlignment = VerticalAlignment.Top };
+        previews.Children.Add(screenshot); previews.Children.Add(message);
+        previews.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) previews.Columns = e.NewSize.Width < 564 ? 1 : 2;
+        };
         var example = new DrawingVisual();
         using (var drawing = example.RenderOpen())
         {
@@ -28,15 +31,19 @@ internal sealed partial class MainWindow
         void RefreshPreviews()
         {
             screenshot.Content = NotificationSurface.Create(L.T("Screenshot ready"), NotificationKind.Info,
-                controller.Settings.ScreenshotNotificationStyle, () => { }, controller.LastCapture ?? bitmap);
+                controller.Settings.ScreenshotNotificationStyle, () => { }, bitmap,
+                NotificationSurface.ScreenshotActions(() => { }, () => { }, () => { }));
             message.Content = NotificationSurface.Create(L.T("Notification preview"), NotificationKind.Info,
                 controller.Settings.MessageNotificationStyle, () => { });
         }
-        RefreshPreviews(); page.Children.Add(previews);
+        RefreshPreviews();
+        var previewSurface = DialogPresentation.Panel(previews, new Thickness(8), "Field");
+        previewSurface.Margin = new Thickness(0, 0, 0, 18);
+        page.Children.Add(previewSurface);
         var duration = new Slider { Minimum = 3, Maximum = 30, TickFrequency = 1, IsSnapToTickEnabled = true, Value = settings.NotificationSeconds, Width = 150 };
-        var value = Ui.Text(settings.NotificationSeconds.ToString("0") + " s", 13);
+        var value = Ui.Text(L.F($"{(int)settings.NotificationSeconds}s"), 13);
         System.Windows.Automation.AutomationProperties.SetName(duration, L.T("Display duration"));
-        duration.ValueChanged += (_, _) => { value.Text = duration.Value.ToString("0") + " s"; Change(s => s.NotificationSeconds = duration.Value); };
+        duration.ValueChanged += (_, _) => { value.Text = L.F($"{(int)duration.Value}s"); Motion.Transition(value); Change(s => s.NotificationSeconds = duration.Value); };
         var durationRow = new StackPanel { Orientation = Orientation.Horizontal };
         value.Margin = new Thickness(10, 0, 0, 0); durationRow.Children.Add(duration); durationRow.Children.Add(value);
         Group(L.T("Notifications"),

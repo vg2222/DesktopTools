@@ -10,14 +10,14 @@ body:
     id: version
     attributes:
       label: DesktopTools version
-      placeholder: "For example, 1.2.1"
+      placeholder: "Version from About, installed or portable, and preview number if applicable"
     validations:
       required: true
   - type: textarea
     id: environment
     attributes:
       label: Environment
-      description: Windows version, monitor count and scaling, and any relevant recording or screen-sharing software.
+      description: Include the Windows build, display count and scaling. For recording or sharing, include the source, app version and what a receiving viewer saw, if checked.
     validations:
       required: true
   - type: textarea
@@ -43,4 +43,4 @@ body:
     id: evidence
     attributes:
       label: Screenshots or additional context
-      description: Optional. Redact private content before attaching anything.
+      description: Optional. Use synthetic examples. Check titles, file paths, QR codes, clipboard content and diagnostic text for private data.

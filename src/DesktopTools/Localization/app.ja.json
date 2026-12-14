@@ -25,7 +25,6 @@
   "Shortcut conflict: {0} is already used by drawing action {1}.": "ショートカットの競合: {0} はすでに描画操作「{1}」で使われています。",
   "Shortcut conflict. Previous bindings kept.": "ショートカットが競合しています。以前の割り当てを維持しました。",
   "Settings could not be saved: ": "設定を保存できませんでした: ",
-  "Applied {0} profile.": "プロファイル「{0}」を適用しました。",
   "Could not restore shortcuts.": "ショートカットを復元できませんでした。",
   "Screenshot copied to clipboard.": "スクリーンショットをクリップボードにコピーしました。",
   "Could not start drawing: ": "描画を開始できませんでした: ",

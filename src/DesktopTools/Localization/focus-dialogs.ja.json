@@ -1,0 +1,8 @@
+{
+  "Folder": "フォルダー",
+  "Open .md files in DesktopTools?": ".md ファイルを DesktopTools で開きますか？",
+  "Set DesktopTools as your default Markdown app in Windows Settings.": "Windows の設定で Markdown の既定のアプリを DesktopTools に変更してください。",
+  "Open Settings": "設定を開く",
+  "Save changes to {0}?": "{0} の変更を保存しますか？",
+  "Your edits will be lost if you close this file without saving.": "保存せずに閉じると、変更内容は失われます。"
+}

@@ -1,0 +1,8 @@
+{
+  "Folder": "Папка",
+  "Open .md files in DesktopTools?": "Открывать файлы .md в DesktopTools?",
+  "Set DesktopTools as your default Markdown app in Windows Settings.": "Выберите DesktopTools приложением по умолчанию для Markdown в параметрах Windows.",
+  "Open Settings": "Открыть параметры",
+  "Save changes to {0}?": "Сохранить изменения в {0}?",
+  "Your edits will be lost if you close this file without saving.": "Если закрыть файл без сохранения, изменения будут потеряны."
+}

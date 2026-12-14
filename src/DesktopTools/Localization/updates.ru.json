@@ -33,5 +33,7 @@
   "The background update could not be completed. Your previous installation was kept where possible.": "Не удалось завершить фоновое обновление. Предыдущая установка сохранена, если это было возможно.",
   "Starts after mouse or keyboard activity. Pauses while you interact with a notification.": "Отсчёт начинается после движения мыши или нажатия клавиши и приостанавливается при взаимодействии с уведомлением.",
   "DesktopTools will download the update, close and restart. Unsaved edits and current drawings will be lost. Saved notes and settings will be kept.": "DesktopTools скачает обновление, закроется и перезапустится. Несохранённые изменения и текущие рисунки будут потеряны. Сохранённые заметки и настройки останутся.",
-  "This portable copy will close after downloading. Setup will open so you can install DesktopTools. Unsaved edits and current drawings will be lost; saved notes and settings will be kept.": "Эта переносная копия закроется после загрузки. Откроется установщик DesktopTools. Несохранённые изменения и текущие рисунки будут потеряны; сохранённые заметки и настройки останутся."
+  "DesktopTools will update in this folder and restart as a portable app. Unsaved edits and drawings will be lost. Saved notes and settings will be kept.": "DesktopTools обновится в этой папке и перезапустится в переносном режиме. Несохранённые изменения и рисунки будут потеряны. Сохранённые заметки и настройки останутся.",
+  "This folder contains extra or changed files. Extract the latest portable ZIP into a new folder to update safely.": "В папке есть лишние или изменённые файлы. Распакуйте свежий ZIP-архив переносной версии в новую папку.",
+  "Dismiss": "Закрыть"
 }

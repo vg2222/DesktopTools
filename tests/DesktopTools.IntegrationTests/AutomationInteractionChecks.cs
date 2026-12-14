@@ -27,20 +27,23 @@ internal static class AutomationInteractionChecks
             bool activeMotion=Motion.Enabled;var window=new AutomationWindow(service);window.Show();await Task.Delay(300);window.UpdateLayout();
             var steps=Field<ListBox>(window,"steps");var details=Field<StackPanel>(window,"details");
             steps.SelectedIndex=1;
-            if(Motion.Enabled&&!details.HasAnimatedProperties)throw new Exception("Selecting an action has no transition");
+            await Task.Delay(32);
+            if(Motion.Enabled&&(!details.RenderTransform.Value.IsIdentity||details.Opacity is not (>0 and <1)))throw new Exception("Selected action details did not fade in place");
             AutomationUiChecks.Save(window,"automation-motion-selection-early.png");await Task.Delay(240);
             var selected=(ListBoxItem)steps.SelectedItem;ButtonIn(selected,"Move down").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if(Motion.Enabled&&!steps.Items.OfType<ListBoxItem>().Any(row=>row.RenderTransform is TranslateTransform t&&t.HasAnimatedProperties))throw new Exception("Moving rows has no transition");
+            var moved=(ListBoxItem)steps.SelectedItem;
+            await Task.Delay(32);
+            if(Motion.Enabled&&(!moved.RenderTransform.Value.IsIdentity||moved.Opacity is not (>0 and <1)))throw new Exception("Reordered row did not fade in place");
             AutomationUiChecks.Save(window,"automation-motion-move-early.png");await Task.Delay(25);
-            ButtonIn((ListBoxItem)steps.SelectedItem,"Move up").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(250);
-            if(steps.Items.OfType<ListBoxItem>().Any(row=>row.RenderTransform is TranslateTransform t&&Math.Abs(t.Y)>.1))throw new Exception("Row motion did not settle to its layout position");
+            ButtonIn((ListBoxItem)steps.SelectedItem,"Move up").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(400);
+            if(steps.Items.OfType<ListBoxItem>().Any(row=>!row.RenderTransform.Value.IsIdentity||row.Opacity!=1)||details.Opacity!=1)throw new Exception("Row or details fade did not settle");
             Invoke(window,"ReportError",L.T("The target window is unavailable."));Invoke(window,"DismissNotice");await Task.Delay(25);Invoke(window,"ReportError",L.T("Invalid action value."));await Task.Delay(150);
             if(Field<Border>(window,"notice").Visibility!=Visibility.Visible)throw new Exception("An old dismissal hid the newer message");
             Invoke(window,"Save");
             controller.UpdateSettings(s=>s.Animations=false);steps.SelectedIndex=0;
             if(details.HasAnimatedProperties||details.Opacity!=1)throw new Exception("Disabled animations still run on selection");
             ButtonIn((ListBoxItem)steps.SelectedItem,"Move down").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if(steps.Items.OfType<ListBoxItem>().Any(row=>row.RenderTransform is TranslateTransform t&&t.HasAnimatedProperties))throw new Exception("Disabled row animations still run");
+            if(steps.Items.OfType<ListBoxItem>().Any(row=>row.HasAnimatedProperties||!row.RenderTransform.Value.IsIdentity))throw new Exception("Disabled row animations still run");
             Invoke(window,"Save");window.Close();
             Console.WriteLine(activeMotion?"PASS enabled selection/row transitions and disabled motion":"NOT TESTED: active animations (Windows preference disabled); disabled motion verified");
             foreach(string choice in new[]{"cancel","escape","header","repeat","discard","save","retry"})await CloseChoice(service,choice);
@@ -59,8 +62,15 @@ internal static class AutomationInteractionChecks
                 if(dialog.IsVisible||dialog.Choice!=AutomationSaveChoice.Saved||calls!=2)throw new Exception("Save retry failed");
             }
             controller.UpdateSettings(s=>s.Animations=true);L.Use("en");var animated=new AutomationSaveChangesWindow(()=>null);animated.Show();
-            if(Motion.Enabled&&(((Border)animated.Content).RenderTransform is not ScaleTransform scale||!scale.HasAnimatedProperties))throw new Exception("Custom save dialog has no entrance animation");
-            await Task.Delay(300);animated.Close();
+            await Dispatcher.Yield(DispatcherPriority.Loaded);
+            var card=AutomationUiChecks.Descendants(animated).OfType<Border>().Single(b=>b.Name=="FocusDialogCard");
+            await Task.Delay(32);
+            if(!card.RenderTransform.Value.IsIdentity||card.Opacity!=1||card.OpacityMask!=null)throw new Exception("Save dialog chrome moved or dimmed");
+            var frame=(DialogPresentation.FocusFrame)animated.Content;
+            if(Motion.Enabled&&frame.Opacity is not (>0 and <1))throw new Exception("Save dialog and shadow did not fade together");
+            await Task.Delay(380);
+            if(frame.Opacity!=1||frame.OpacityMask!=null||!frame.RenderTransform.Value.IsIdentity)throw new Exception("Save dialog frame did not settle");
+            animated.Close();
         }finally{L.Use(language);}
     }
     private static async Task CloseChoice(AutomationService service,string choice)
@@ -79,7 +89,7 @@ internal static class AutomationInteractionChecks
                         if(Application.Current.Windows.OfType<AutomationSaveChangesWindow>().Count()!=1)throw new Exception("Repeated close opened another save prompt");
                     }
                     if(choice=="escape")dialog.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(dialog),Environment.TickCount,Key.Escape){RoutedEvent=Keyboard.PreviewKeyDownEvent});
-                    else if(choice=="header")AutomationUiChecks.Descendants(dialog).OfType<Button>().Single(b=>b.Name!="CancelAutomationSave"&&System.Windows.Automation.AutomationProperties.GetName(b)==L.T("Cancel")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    else if(choice=="header")AutomationUiChecks.Descendants(dialog).OfType<Button>().Single(b=>b.Name=="CloseFocusDialog").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     else ButtonNamed(dialog,"CancelAutomationSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }
                 else if(choice=="discard"){timer.Stop();ButtonNamed(dialog,"DiscardAutomationSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}

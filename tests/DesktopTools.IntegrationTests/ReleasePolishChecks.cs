@@ -65,8 +65,8 @@ internal static class ReleasePolishChecks
             Check(controller.ClearFeatureShortcut(recorderShortcut) && recorderShortcut.Read(controller.Settings) == "", "Optional shortcut could not be cleared");
             Check(controller.UpdateSettings(settings => recorderShortcut.Write(settings, "Ctrl+Alt+Shift+G")) &&
                 recorderShortcut.Read(controller.Settings) == "Ctrl+Alt+Shift+G", "Edited feature shortcut was not persisted");
-            Check(controller.Settings.Setup.Status == SetupStatus.InProgress && controller.Settings.SetupExperienceVersion == 3, "Existing profile did not receive updated setup");
-            Check(controller.Settings.CaptureEnabled, "Legacy capture availability was not migrated");
+            Check(controller.Settings.Setup.Status == SetupStatus.InProgress && controller.Settings.SetupExperienceVersion == AppController.CurrentSetupExperience, "Existing installation did not receive updated setup");
+            Check(!controller.Settings.CaptureEnabled, "Upgrading re-enabled capture despite the saved preference");
             Check(setup.Owner == main && main.IsVisible, "Setup did not retain visible main owner");
             controller.UpdateSettings(s => s.Setup.Status = SetupStatus.Completed); setup.Close(); await Task.Delay(80);
             var welcome = Application.Current.Windows.OfType<SharingWelcomeWindow>().Single();
@@ -75,7 +75,7 @@ internal static class ReleasePolishChecks
             Check(main.IsVisible && main.WindowState != WindowState.Minimized, "Closing sharing notice hid/minimized main");
             controller.OpenSetup(); Check(!Application.Current.Windows.OfType<SetupWindow>().Any(), "Completed current setup reopened");
             var hwnd = new WindowInteropHelper(main).Handle;
-            var edge = main.PointToScreen(new Point(100, 3));
+            var edge = main.PointToScreen(new Point(100, 12));
             nint hit = SendMessage(hwnd, 0x84, 0, new nint(((int)edge.Y << 16) | ((int)edge.X & 0xffff)));
             Check(hit == 2, "Main top edge is not a native drag area: " + hit);
             Check(main.Content is FrameworkElement { Clip: RectangleGeometry }, "Main shell lacks rounded clip");
@@ -116,7 +116,7 @@ internal static class ReleasePolishChecks
                 Check(!noticeRects[left].IntersectsWith(noticeRects[right]), $"Notifications {left + 1} and {right + 1} overlap");
             foreach (var notice in notices) notice.Close();
             Check(!new AppSettings().HideControlsFromCapture && new AppSettings().HideMainWindowFromCapture != true, "Fresh default capture policy hides tools");
-            Console.WriteLine("PASS existing-profile setup, main visibility, native top drag, rounded shell, recorder previews/policy restore, primary-monitor notification stack");
+            Console.WriteLine("PASS upgrade setup, main visibility, native top drag, rounded shell, recorder previews/policy restore, primary-monitor notification stack");
         }
         finally { Environment.CurrentDirectory = originalDirectory; }
     }

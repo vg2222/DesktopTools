@@ -33,5 +33,7 @@
   "The background update could not be completed. Your previous installation was kept where possible.": "Nie udało się ukończyć aktualizacji w tle. Poprzednia instalacja została w miarę możliwości zachowana.",
   "Starts after mouse or keyboard activity. Pauses while you interact with a notification.": "Rozpoczyna się po aktywności myszy lub klawiatury. Wstrzymuje się, gdy korzystasz z powiadomienia.",
   "DesktopTools will download the update, close and restart. Unsaved edits and current drawings will be lost. Saved notes and settings will be kept.": "DesktopTools pobierze aktualizację, zamknie się i uruchomi ponownie. Niezapisane zmiany i bieżące rysunki zostaną utracone. Zapisane notatki i ustawienia zostaną zachowane.",
-  "This portable copy will close after downloading. Setup will open so you can install DesktopTools. Unsaved edits and current drawings will be lost; saved notes and settings will be kept.": "Ta przenośna kopia zamknie się po pobraniu. Otworzy się instalator, abyś mógł zainstalować DesktopTools. Niezapisane zmiany i bieżące rysunki zostaną utracone; zapisane notatki i ustawienia zostaną zachowane."
+  "DesktopTools will update in this folder and restart as a portable app. Unsaved edits and drawings will be lost. Saved notes and settings will be kept.": "DesktopTools zaktualizuje się w tym folderze i uruchomi ponownie w trybie przenośnym. Niezapisane zmiany i rysunki zostaną utracone. Zapisane notatki i ustawienia pozostaną.",
+  "This folder contains extra or changed files. Extract the latest portable ZIP into a new folder to update safely.": "Folder zawiera dodatkowe lub zmienione pliki. Rozpakuj najnowsze archiwum ZIP wersji przenośnej do nowego folderu.",
+  "Dismiss": "Zamknij"
 }

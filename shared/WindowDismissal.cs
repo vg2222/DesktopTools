@@ -1,8 +1,8 @@
 using System;
 using System.ComponentModel;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -11,7 +11,9 @@ using System.Windows.Shell;
 
 namespace DesktopTools.Presentation;
 
-/// <summary>Uses native transitions for opaque windows and a short scale/fade for layered surfaces.</summary>
+internal enum WindowDismissStyle { Fade, Notice, Modal }
+
+/// <summary>Uses native transitions for opaque windows and a short fade for layered surfaces.</summary>
 internal static class WindowDismissal
 {
     private static readonly DependencyProperty StateProperty = DependencyProperty.RegisterAttached(
@@ -28,10 +30,15 @@ internal static class WindowDismissal
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 
-    internal static void Attach(Window window, Func<bool> enabled, UIElement? embeddedSurface = null)
+    internal static void Attach(Window window, Func<bool> enabled, UIElement? embeddedSurface = null,
+        WindowDismissStyle style = WindowDismissStyle.Fade, Func<double>? durationScale = null, Func<bool>? allowTransform = null)
     {
-        if (window.GetValue(StateProperty) is State) return;
-        window.SetValue(StateProperty, new State(window, enabled, embeddedSurface));
+        if (window.GetValue(StateProperty) is State existing)
+        {
+            existing.Configure(style, durationScale, allowTransform);
+            return;
+        }
+        window.SetValue(StateProperty, new State(window, enabled, embeddedSurface, style, durationScale, allowTransform));
     }
 
     internal static void Hide(Window window, Func<bool> enabled)
@@ -60,10 +67,13 @@ internal static class WindowDismissal
         private readonly Window window;
         private readonly Func<bool> enabled;
         private readonly UIElement visual;
+        private WindowDismissStyle style;
+        private Func<double>? durationScale;
+        private Func<bool>? allowTransform;
         private UIElement? input;
-        private FrameworkElement? scaleTarget;
-        private Transform? originalTransform;
-        private Point originalOrigin;
+        private FrameworkElement? motionTarget;
+        private Transform? previousTransform;
+        private Point previousOrigin;
         private bool hitTestVisible;
         private bool committing, closed, hiding;
         private double opacity;
@@ -71,9 +81,11 @@ internal static class WindowDismissal
         internal bool Running { get; private set; }
         internal int NativeTransitionRevision { get; private set; }
 
-        internal State(Window window, Func<bool> enabled, UIElement? embeddedSurface)
+        internal State(Window window, Func<bool> enabled, UIElement? embeddedSurface, WindowDismissStyle style,
+            Func<double>? durationScale, Func<bool>? allowTransform)
         {
             this.window = window; this.enabled = enabled; visual = embeddedSurface ?? window;
+            this.style = style; this.durationScale = durationScale; this.allowTransform = allowTransform;
             window.Closing += Closing;
             window.Closed += Closed;
             window.PreviewKeyDown += KeyDown;
@@ -81,6 +93,12 @@ internal static class WindowDismissal
             if (UsesNativeTransition) NativeTransition();
             // Embedded dialogs have their input visual in the owner's HWND.
             if (embeddedSurface is not null) embeddedSurface.PreviewKeyDown += KeyDown;
+        }
+        internal void Configure(WindowDismissStyle dismissStyle, Func<double>? scale, Func<bool>? transform)
+        {
+            if (dismissStyle != WindowDismissStyle.Fade) style = dismissStyle;
+            if (scale != null) durationScale = scale;
+            if (transform != null) allowTransform = transform;
         }
         private bool CanAnimate => suppressed == 0 && enabled() && visual.IsVisible
             && !window.Dispatcher.HasShutdownStarted && window.WindowState != WindowState.Minimized;
@@ -154,35 +172,60 @@ internal static class WindowDismissal
             opacity = visual.Opacity;
             input = visual == window ? window.Content as UIElement : visual;
             if (input is not null) { hitTestVisible = input.IsHitTestVisible; input.SetCurrentValue(UIElement.IsHitTestVisibleProperty, false); }
-            scaleTarget = visual == window ? window.Content as FrameworkElement
-                : visual is Panel { Children.Count: 1 } panel ? panel.Children[0] as FrameworkElement : visual as FrameworkElement;
-            if (scaleTarget != null)
+            double scaleFactor = Math.Clamp(durationScale?.Invoke() ?? 1.0, 0.55, 1.5);
+            var baseMs = style switch
             {
-                originalTransform = scaleTarget.RenderTransform;
-                originalOrigin = scaleTarget.RenderTransformOrigin;
-                var scale = new ScaleTransform(1, 1);
-                var transform = new TransformGroup(); transform.Children.Add(originalTransform); transform.Children.Add(scale);
-                scaleTarget.SetCurrentValue(UIElement.RenderTransformProperty, transform);
-                scaleTarget.SetCurrentValue(UIElement.RenderTransformOriginProperty, new Point(.5, .5));
-                foreach (var property in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
-                    scale.BeginAnimation(property, new DoubleAnimation(1, .96, Duration)
-                    { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
-            }
-            var fade = new DoubleAnimation(opacity, 0, Duration)
-            { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
+                WindowDismissStyle.Notice => 180.0,
+                WindowDismissStyle.Modal => 165.0,
+                _ => Duration.TotalMilliseconds
+            };
+            var exitDuration = TimeSpan.FromMilliseconds(Math.Round(baseMs * scaleFactor));
+            IEasingFunction ease = style == WindowDismissStyle.Fade
+                ? new QuadraticEase { EasingMode = EasingMode.EaseOut }
+                : new CubicEase { EasingMode = EasingMode.EaseIn };
+            var fade = new DoubleAnimation(opacity, 0, exitDuration) { EasingFunction = ease };
             fade.Completed += (_, _) => { if (!closed && version == generation) complete(); };
             visual.BeginAnimation(UIElement.OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
+
+            if (style != WindowDismissStyle.Fade && (allowTransform?.Invoke() ?? true))
+            {
+                FrameworkElement? target = visual == window
+                    ? window.Content as FrameworkElement
+                    : (visual as System.Windows.Controls.Panel)?.Children.OfType<FrameworkElement>().FirstOrDefault();
+                if (target != null)
+                {
+                    motionTarget = target;
+                    previousTransform = target.RenderTransform;
+                    previousOrigin = target.RenderTransformOrigin;
+                    var scale = new ScaleTransform(1, 1);
+                    var translate = new TranslateTransform(0, 0);
+                    var group = new TransformGroup();
+                    // Preserve the currently displayed entrance pose on rapid dismissal.
+                    if (previousTransform != null && !previousTransform.Value.IsIdentity)
+                        group.Children.Add(new MatrixTransform(previousTransform.Value));
+                    group.Children.Add(scale);
+                    group.Children.Add(translate);
+                    target.RenderTransformOrigin = style == WindowDismissStyle.Notice ? new Point(.5, 0) : new Point(.5, .5);
+                    target.RenderTransform = group;
+                    double targetScale = style == WindowDismissStyle.Notice ? .96 : .965;
+                    double targetY = style == WindowDismissStyle.Notice ? -10 : 10;
+                    scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, targetScale, exitDuration) { EasingFunction = ease });
+                    scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, targetScale, exitDuration) { EasingFunction = ease });
+                    translate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, targetY, exitDuration) { EasingFunction = ease });
+                }
+            }
         }
         internal void Cancel()
         {
             if (!Running) return;
             generation++; Running = hiding = false;
             visual.BeginAnimation(UIElement.OpacityProperty, null);
-            if (scaleTarget != null)
+            if (motionTarget is not null)
             {
-                scaleTarget.SetCurrentValue(UIElement.RenderTransformProperty, originalTransform);
-                scaleTarget.SetCurrentValue(UIElement.RenderTransformOriginProperty, originalOrigin);
-                scaleTarget = null; originalTransform = null;
+                motionTarget.RenderTransform = previousTransform ?? Transform.Identity;
+                motionTarget.RenderTransformOrigin = previousOrigin;
+                motionTarget = null;
+                previousTransform = null;
             }
             if (input is not null) input.SetCurrentValue(UIElement.IsHitTestVisibleProperty, hitTestVisible);
             input = null;
@@ -193,7 +236,9 @@ internal static class WindowDismissal
             // Never restore a closing surface: native destruction and modal removal can
             // still be pending, and restoring opacity produces a bright/gray final frame.
             closed = true; generation++; Running = hiding = false;
-            input = null; scaleTarget = null; originalTransform = null;
+            input = null;
+            motionTarget = null;
+            previousTransform = null;
             window.Closing -= Closing; window.Closed -= Closed; window.PreviewKeyDown -= KeyDown;
             window.IsVisibleChanged -= VisibilityChanged;
             if (visual != window) visual.PreviewKeyDown -= KeyDown;

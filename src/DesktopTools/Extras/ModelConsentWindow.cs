@@ -26,7 +26,7 @@ internal sealed class ModelConsentWindow : Window
         UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent; ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        var header = UtilityWindowChrome.Header(this, Title, Close, L.T("Cancel"), 20);
+        var header = DialogPresentation.Header(this, Title, "Shield", L.T("Cancel"));
         var body = new StackPanel();
         void Add(UIElement element, double bottom = 12) { if (element is FrameworkElement framed) framed.Margin = new Thickness(0, 0, 0, bottom); body.Children.Add(element); }
 
@@ -51,14 +51,14 @@ internal sealed class ModelConsentWindow : Window
         {
             int row = details.RowDefinitions.Count;
             details.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var name = Ui.Text(label, 13, muted: true); name.Margin = new Thickness(0, 0, 16, 4); name.VerticalAlignment = VerticalAlignment.Top;
-            var content = Ui.Text(value, 13); content.Margin = new Thickness(0, 0, 0, 4);
+            var name = Ui.Text(label, 12, muted: true); name.Margin = new Thickness(0, 3, 16, 3); name.VerticalAlignment = VerticalAlignment.Top;
+            var content = Ui.Text(value, 13); content.Margin = new Thickness(0, 3, 0, 3);
             if (ReferenceEquals(value, pack.Upstream) && Uri.TryCreate(value, UriKind.Absolute, out var source) && source.Scheme == Uri.UriSchemeHttps)
             {
                 // The catalog only accepts https sources, so the link opens the publisher's page in the default browser.
                 content.Text = string.Empty;
                 var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(value)) { NavigateUri = source, Cursor = Cursors.Hand, ToolTip = L.T("Open in browser") };
-                link.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Accent");
+                link.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "AccentOnSurface");
                 link.RequestNavigate += (_, e) =>
                 {
                     try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
@@ -71,7 +71,7 @@ internal sealed class ModelConsentWindow : Window
             Grid.SetRow(name, row); Grid.SetRow(content, row); Grid.SetColumn(content, 1);
             details.Children.Add(name); details.Children.Add(content);
         }
-        Add(details, 14);
+        Add(DialogPresentation.Panel(details, new Thickness(14, 10, 14, 10)), 16);
 
         Add(Ui.Text(L.T("Known limitations"), 14, bold: true), 4);
         foreach (string limitation in pack.Limitations) Add(Ui.Text("•  " + L.T(limitation), 13), 2);
@@ -102,13 +102,11 @@ internal sealed class ModelConsentWindow : Window
         var warningIcon = Ui.Icon("Shield", 18); warningIcon.Margin = new Thickness(0, 1, 10, 0); warningIcon.VerticalAlignment = VerticalAlignment.Top;
         if (warningIcon is System.Windows.Shapes.Shape shape) shape.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Warning");
         warningRow.Children.Add(warningIcon); warningRow.Children.Add(warningText);
-        var warning = new Border { Child = warningRow, Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1, 1, 1, 1) };
-        warning.SetResourceReference(Border.BorderBrushProperty, "Warning");
-        warning.SetResourceReference(Border.BackgroundProperty, "Surface");
+        var warning = DialogPresentation.Panel(warningRow, new Thickness(12, 10, 12, 10), "Field", "Warning");
         AutomationProperties.SetName(warning, warningText.Text);
         Add(warning, 14);
 
-        var download = Ui.Button(L.T("Download"), () => { }, true);
+        var download = Ui.ActionButton("Save", L.T("Download"), () => { }, ButtonKind.Primary);
         // The app's checkboxes are drawn as switches without their content, so the sentence sits beside the switch and toggles it too.
         var accept = new CheckBox { Name = "AcceptLicense", IsChecked = false, Margin = new Thickness(0, 0, 12, 0) };
         accept.Checked += (_, _) => download.IsEnabled = true;
@@ -118,18 +116,15 @@ internal sealed class ModelConsentWindow : Window
         acceptLabel.MouseLeftButtonUp += (_, _) => accept.IsChecked = accept.IsChecked != true;
         var acceptRow = new DockPanel();
         DockPanel.SetDock(accept, Dock.Left); acceptRow.Children.Add(accept); acceptRow.Children.Add(acceptLabel);
-        Add(acceptRow, 4);
+        Add(DialogPresentation.Panel(acceptRow, new Thickness(12), "Field"), 4);
 
-        var actions = new Grid { Margin = new Thickness(0, 14, 0, 0) };
-        actions.ColumnDefinitions.Add(new ColumnDefinition());
-        actions.ColumnDefinitions.Add(new ColumnDefinition());
         var cancel = Ui.Button(L.T("Cancel"), Close);
-        cancel.Name = "CancelDownload"; cancel.IsCancel = true; cancel.Margin = new Thickness(0, 0, 6, 0);
-        download.Name = "DownloadModel"; download.IsEnabled = false; download.Margin = new Thickness(6, 0, 0, 0);
+        cancel.Name = "CancelDownload"; cancel.IsCancel = true;
+        download.Name = "DownloadModel"; download.IsEnabled = false;
         download.Click += (_, _) => { if (accept.IsChecked == true) { Accepted = true; Close(); } };
-        Grid.SetColumn(download, 1); actions.Children.Add(cancel); actions.Children.Add(download);
+        var actions = DialogPresentation.Actions(cancel, download);
 
-        Content = UtilityWindowChrome.DialogCard(this, header, body, actions, 24);
+        Content = UtilityWindowChrome.DialogCard(this, header, body, DialogPresentation.Footer(actions), 24);
         SourceInitialized += (_, _) => NativeWindowService.TryExcludeFromCapture(this, true, out _);
         Loaded += (_, _) => accept.Focus();
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };

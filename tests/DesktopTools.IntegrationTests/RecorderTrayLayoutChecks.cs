@@ -5,10 +5,12 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DesktopTools;
 using DesktopTools.Extras;
+using DesktopTools.Native;
 using DesktopTools.UI;
 
 internal static class RecorderTrayLayoutChecks
@@ -24,6 +26,13 @@ internal static class RecorderTrayLayoutChecks
             T Field<T>(string name) => (T)typeof(ScreenRecorderWindow).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(recorder)!;
             var quality = Field<ComboBox>("qualityChoice");
             var fps = Field<ComboBox>("fpsChoice");
+            var inputs = Field<ComboBox>("microphoneChoice");
+            if (inputs.Items.Count < 1 || inputs.SelectedValue is not string || inputs.ActualWidth < 220)
+                throw new Exception("Recorder has no usable Windows default / named microphone selector.");
+            double attack = RecordingAudioMeter.Smooth(0, 1);
+            double release = RecordingAudioMeter.Smooth(attack, 0);
+            if (attack < .7 || release >= attack || release <= attack / 2)
+                throw new Exception("Recorder meter should react quickly and decay gradually.");
             var start = Field<Button>("start");
             var testRecording = Field<Button>("testRecording");
             var playTest = Field<Button>("playTest");
@@ -43,6 +52,27 @@ internal static class RecorderTrayLayoutChecks
         }
         finally { recorder.Close(); }
 
+        controller.OpenScreenRecorder();
+        var host = Application.Current.Windows.OfType<MainWindow>().Single();
+        var hosted = host.ActiveToolWorkspace as ScreenRecorderWindow;
+        if (hosted is not { IsHosted: true, WorkspaceVisible: true, IsVisible: false })
+            throw new Exception("Recorder did not open inside the main window");
+        var privacy = new DesktopTools.Core.AppSettings { HideMainWindowFromCapture = false };
+        if (AppCapturePrivacy.ShouldHide(host, privacy) || !AppCapturePrivacy.ShouldHideFeature("Screen recorder", privacy))
+            throw new Exception("Recorder setup inherited the floating HUD exclusion.");
+        privacy.HideMainWindowFromCapture = true;
+        if (!AppCapturePrivacy.ShouldHide(host, privacy))
+            throw new Exception("Recorder setup ignored the main-window exclusion.");
+        await Task.Delay(350);
+        host.UpdateLayout();
+        Render(host, "recorder-workspace.png");
+        host.Navigate("Home");
+        if (hosted.WorkspaceVisible) throw new Exception("Recorder stayed visible over Home");
+        controller.OpenScreenRecorder();
+        if (host.ActiveToolWorkspace != hosted) throw new Exception("Lost recorder on returning from Home");
+        hosted.Close();
+        host.Close();
+
         int chosen = 0;
         var tray = new TrayMenuPopup(() => chosen = 1, () => chosen = 2, () => chosen = 3, () => chosen = 4, () => chosen = 5);
         try
@@ -51,12 +81,36 @@ internal static class RecorderTrayLayoutChecks
             var card = (FrameworkElement)tray.Child;
             if (card.ActualWidth < 250 || card.ActualHeight < 230) throw new Exception("Tray menu did not lay out.");
             Render(card, "tray-menu-redesign.png");
+            var escape = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(tray), Environment.TickCount, Key.Escape)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent
+            };
+            card.RaiseEvent(escape);
+            if (!escape.Handled || tray.IsOpen) throw new Exception("Escape did not dismiss the tray menu.");
+            tray.IsOpen = true;
+            await Task.Delay(130);
+            if (!tray.IsOpen) throw new Exception("An older dismissal closed a quickly reopened tray menu.");
+            var outside = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = Mouse.PreviewMouseDownOutsideCapturedElementEvent
+            };
+            card.RaiseEvent(outside);
+            if (tray.IsOpen) throw new Exception("An outside mouse-down did not dismiss the tray menu.");
+            tray.IsOpen = true;
+            await Task.Delay(130);
             var action = ((Panel)((Border)card).Child).Children.OfType<Button>().First();
             action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Application.Current.Dispatcher.InvokeAsync(() => { });
             if (chosen != 1 || tray.IsOpen) throw new Exception("Tray action did not close the menu and run.");
+            tray.IsOpen = true;
+            await Task.Delay(130);
+            var quit = ((Panel)((Border)card).Child).Children.OfType<Button>().Last();
+            quit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (tray.IsVisible || Mouse.Captured == card) throw new Exception("Quit left the tray popup visible or holding capture.");
+            await Application.Current.Dispatcher.InvokeAsync(() => { });
+            if (chosen != 5) throw new Exception("Quit action was lost.");
         }
-        finally { tray.IsOpen = false; }
+        finally { tray.Close(); }
     }
 
     private static void Render(FrameworkElement element, string name)

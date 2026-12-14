@@ -1,4 +1,10 @@
 {
+  "Recent": "Недавние",
+  "Select screenshot": "Выбрать скриншот",
+  "Add selected": "Добавить выбранные",
+  "First step": "Первый шаг",
+  "Last step": "Последний шаг",
+  "Restore removed step": "Вернуть удалённый шаг",
   "Add marker": "Добавить метку",
   "Recording markers": "Метки записи",
   "Recording saved, but markers could not be saved for later: ": "Видео сохранено, но метки не удалось сохранить на будущее: ",

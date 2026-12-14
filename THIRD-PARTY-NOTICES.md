@@ -14,6 +14,18 @@ The screen recorder requires Microsoft Visual C++ x64 Redistributable. DesktopTo
 
 The unmodified Inter font files are bundled from the [official Inter 4.1 release](https://github.com/rsms/inter/releases/tag/v4.1), Copyright (c) 2016 The Inter Project Authors, under SIL Open Font License 1.1. The complete license is included in `Assets/Fonts/Inter-LICENSE.txt` in the portable application and `src/DesktopTools/Assets/Fonts/Inter-LICENSE.txt` in source. Fonts are embedded for offline use; no system installation is needed.
 
+## Liquid Glass
+
+The native setup animation takes inspiration from the [Liquid Glass action button](https://github.com/bilalgursen/liquid-glass) (MIT license). The web component is not bundled.
+
+Copyright (c) 2026 Bilal Abdullah Gürşen
+
+The MIT permission and warranty terms reproduced immediately below apply to this reference as well.
+
+## ZXing.Net 0.16.11
+
+Local QR recognition uses [ZXing.Net](https://github.com/micjahn/ZXing.Net), Michael Jahn and ZXing contributors, under Apache-2.0. The license is included in `Assets/Models/Licenses/Apache-2.0.txt`.
+
 ## QRCoder 1.8.1
 
 QR images are generated locally using [QRCoder](https://www.nuget.org/packages/QRCoder/1.8.1), under the [MIT license](https://github.com/Shane32/QRCoder/blob/v1.8.1/LICENSE.txt).
@@ -84,12 +96,12 @@ The Whisper export repositories also carry no licence file; OpenAI's repository 
 
 BiRefNet-lite and YuNet carry MIT licences in their publishers' repositories; the app shows and stores copies as `Assets/Models/Licenses/BiRefNet-MIT.txt` and `YuNet-MIT.txt`. BiRefNet was trained on DIS5K, HRSOD, UHRSD and other public segmentation datasets listed by its author; YuNet on WIDER FACE.
 
-# Microsoft Fluent System Icons
+## Application artwork and Microsoft Fluent System Icons
 
-UI icons and the application-grid icon are from Microsoft Fluent System Icons 1.1.341, licensed under MIT. Original SVGs, attribution and the full license are in `src/DesktopTools/Assets/Icons`. The application ICO is a rasterization of the original color SVG.
+DesktopTools uses [Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) 1.1.341 under the MIT license for interface controls. The original 24-unit SVGs, attribution and license are in `src/DesktopTools/Assets/Icons`. The import script combines their paths into `geometry.json` for WPF. The Warning, Redaction and Heart entries use separate WPF paths defined in the importer.
 
-Source: https://github.com/microsoft/fluentui-system-icons
+The capture-frame application mark is DesktopTools artwork. Its source is `src/DesktopTools/Assets/Icons/AppIcon.svg`. The script `scripts/generate-icon.ps1` renders the Windows ICO and the application and website PNGs.
 
 ## Installer language flags
 
-The installer bundles small flag PNGs for the English, Russian, German, French and Spanish language choices from [Flagpedia / FlagCDN](https://flagpedia.net/download/api). [Flagpedia's terms](https://flagpedia.net/terms) state that its flag images are public domain. The flags are bundled locally so the language menu works offline.
+The installer bundles small flag PNGs for the 12 interface languages from [Flagpedia / FlagCDN](https://flagpedia.net/download/api). [Flagpedia's terms](https://flagpedia.net/terms) state that its flag images are public domain. The flags are bundled locally so the language menu works offline.

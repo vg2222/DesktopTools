@@ -1,0 +1,18 @@
+{
+  "Default app for .md files": ".md dosyaları için varsayılan uygulama",
+  "Open Windows Settings to choose DesktopTools for .md files?": ".md dosyaları için DesktopTools’u seçmek üzere Windows Ayarları açılsın mı?",
+  "Could not open Windows Settings.": "Windows Ayarları açılamadı.",
+  "Could not open the file in DesktopTools.": "Dosya DesktopTools’ta açılamadı.",
+  "Markdown · TXT · LOG": "Markdown · TXT · LOG",
+  "Remove from recent": "Son kullanılanlardan kaldır",
+  "Windows Settings": "Windows Ayarları",
+  "Optional. Choose DesktopTools in Windows Settings or keep your current app.": "İsteğe bağlı. Windows Ayarları’nda DesktopTools’u seçin veya mevcut uygulamanızı kullanın.",
+  "Try the Markdown editor": "Markdown düzenleyicisini deneyin",
+  "Edit the example to see your changes in the preview. You can also open .txt and .log files.": "Örneği düzenleyerek değişiklikleri önizlemede görün. .txt ve .log dosyalarını da açabilirsiniz.",
+  "Weekend plans": "Hafta sonu planları",
+  "Pack the camera": "Fotoğraf makinesini hazırla",
+  "Choose a hiking trail": "Yürüyüş rotası seç",
+  "Edit example": "Örneği düzenle",
+  "Reset example": "Örneği sıfırla",
+  "Choose which app opens Markdown files when you double-click them.": "Markdown dosyalarına çift tıkladığınızda hangi uygulamanın açılacağını seçin."
+}

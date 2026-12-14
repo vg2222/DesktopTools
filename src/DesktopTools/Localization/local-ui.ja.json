@@ -1,0 +1,16 @@
+{
+  "Navigation": "ナビゲーション",
+  "Navigation layout": "ナビゲーションの配置",
+  "Left sidebar": "左サイドバー",
+  "Top bar": "上部バー",
+  "Choose up to eight tools to pin on Home.": "ホームに最大8個のツールを固定できます。",
+  "No pinned tools": "固定したツールはありません",
+  "Enable the tool to use its shortcut.": "ショートカットを使用するにはツールを有効にしてください。",
+  "Saved notifications are available offline.": "保存済みの通知はオフラインで確認できます。",
+  "Checking notifications…": "通知を確認しています…",
+  "Notifications are up to date.": "通知は最新です。",
+  "Could not check for notifications. Showing saved announcements.": "通知を確認できませんでした。保存済みのお知らせを表示しています。",
+  "Open notifications": "通知を開く",
+  "Check for notifications automatically": "通知を自動的に確認する",
+  "Check for notifications": "通知を確認する"
+}

@@ -39,7 +39,7 @@ internal static class WindowDismissalChecks
         Check(window.IsVisible && closes == 0 && WindowDismissal.IsDismissing(window), "Close was not deferred");
         Check(!((UIElement)window.Content).IsHitTestVisible, "Fading window accepted pointer input");
         var windowVisual = (FrameworkElement)window.Content;
-        Check(windowVisual.RenderTransform is TransformGroup, "Layered close did not use scale motion");
+        Check(windowVisual.RenderTransform.Value.IsIdentity, "Layered close moved or scaled its content");
         await Task.Delay(45);
         Check(window.Opacity < 1, "Layered opacity did not interpolate");
         await Finish(window);
@@ -113,7 +113,7 @@ internal static class WindowDismissalChecks
         Check(!main.HasModal, "Embedded modal retained dimmer/input lock");
         controller.Settings.DrawingEnabled = controller.Settings.FreezeEnabled = true; controller.Settings.ShortcutEnabled["Freeze"] = true;
         await controller.FreezeAsync();
-        Check(!main.IsVisible, "Freeze did not hide the main window before capturing the desktop");
+        Check(!main.IsVisible, $"Freeze did not hide the main window before capturing the desktop: {controller.Status}, busy={controller.IsBusy}");
         Check(controller.Status.Contains("Esc") && controller.Status.Contains(controller.Settings.FreezeShortcut), "Freeze notification did not explain both exit controls");
         controller.HideAnnotations(); main.Show();
         typeof(DesktopTools.Core.AppSettings).GetProperty("TrayHintShown")?.SetValue(controller.Settings, false);

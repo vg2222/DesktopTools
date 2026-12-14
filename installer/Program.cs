@@ -7,13 +7,14 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using System.Windows;
 using DesktopTools.Localization;
+using DesktopTools.Updates;
 
 namespace DesktopTools.Installer;
 
-internal static class Program
+internal static partial class Program
 {
     internal enum SetupMode { Install, Maintenance, Update, OlderSetup }
-    internal enum SetupCommand { None, Update, BackgroundUpdate, PortableUpdate }
+    internal enum SetupCommand { None, Update, BackgroundUpdate, PortableUpdate, PortableRefresh }
     internal readonly record struct SetupArguments(SetupCommand Command, int ProcessId, string? ReadyEventName);
     private const int MoveFileDelayUntilReboot = 0x4;
     [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -39,8 +40,20 @@ internal static class Program
         {
             L.Use(L.SystemLanguage());
 #if SETUP
+            // Read-only post-publish check. Do not initialize the installer UI or touch an installation.
+            if (args is ["--verify-payload", var archiveHash, var uninstallHash])
+            {
+                static bool Matches(string name, string expected)
+                {
+                    using var data = OpenResource(name);
+                    return string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data)),
+                        expected, StringComparison.OrdinalIgnoreCase);
+                }
+                return Matches("DesktopTools.Payload.zip", archiveHash) &&
+                    Matches("DesktopTools.Uninstall.exe", uninstallHash) ? 0 : 2;
+            }
             SetupArguments setupArguments = ParseSetupArguments(args);
-            if (setupArguments.Command == SetupCommand.BackgroundUpdate)
+            if (setupArguments.Command is SetupCommand.BackgroundUpdate or SetupCommand.PortableRefresh)
             {
                 RunBackgroundUpdate(setupArguments);
                 return 0;
@@ -73,7 +86,7 @@ internal static class Program
         {
 #if SETUP
             if (args.Length >= 4 && args.Contains("--ready-event", StringComparer.Ordinal) &&
-                args[0] is "--background-update" or "--update" or "--portable-update")
+                args[0] is "--background-update" or "--update" or "--portable-update" or "--portable-refresh")
             {
                 Console.Error.WriteLine(ex.GetBaseException().Message);
                 return 1;
@@ -132,6 +145,7 @@ internal static class Program
             "--update" => SetupCommand.Update,
             "--background-update" => SetupCommand.BackgroundUpdate,
             "--portable-update" => SetupCommand.PortableUpdate,
+            "--portable-refresh" when args.Length == 5 => SetupCommand.PortableRefresh,
             _ => throw new InvalidOperationException("Setup command-line arguments are invalid.")
         };
         string? readyEventName = null;
@@ -255,14 +269,22 @@ internal static class Program
 
     private static void RunBackgroundUpdate(SetupArguments arguments)
     {
-        string target = GetRegisteredInstallDir() ?? throw new InvalidOperationException("DesktopTools is not installed for this user.");
+        bool portable = arguments.Command == SetupCommand.PortableRefresh;
+        using var source = portable ? Process.GetProcessById(arguments.ProcessId) : null;
+        string target = source != null ? PortableTarget(source) :
+            GetRegisteredInstallDir() ?? throw new InvalidOperationException("DesktopTools is not installed for this user.");
         string errorFile = Path.Combine(DataDir, "Updates", "update-error.txt");
         bool handoffReady = false;
         try
         {
-            WaitForRegisteredApplication(arguments, requireNewerVersion: true, () => handoffReady = true);
-            if (File.Exists(errorFile)) File.Delete(errorFile);
-            RunBackgroundInstall(target);
+            if (source != null)
+            {
+                ReleaseInstallerWorkingDirectory(target, Environment.ProcessPath!);
+                SignalAndWaitForExit(arguments, source, () => handoffReady = true);
+            }
+            else WaitForRegisteredApplication(arguments, requireNewerVersion: true, () => handoffReady = true);
+            if (!portable && File.Exists(errorFile)) File.Delete(errorFile);
+            RunBackgroundInstall(target, portable);
             LaunchInstalledApplication(target, "--updated");
         }
         catch (Exception ex)
@@ -289,7 +311,7 @@ internal static class Program
 
     private sealed class UpdateSourceStillRunningException(string message) : InvalidOperationException(message);
 
-    private static void RunBackgroundInstall(string target)
+    private static void RunBackgroundInstall(string target, bool portable)
     {
         Exception? failure = null;
         var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -297,7 +319,14 @@ internal static class Program
         window.Closed += (_, _) => application.Shutdown();
         window.Loaded += async (_, _) =>
         {
-            try { await Task.Run(() => Install(target, window.Progress)); }
+            try
+            {
+                await Task.Run(() =>
+                {
+                    if (portable) RunExclusiveTransaction(() => RefreshPortable(target, window.Progress));
+                    else Install(target, window.Progress);
+                });
+            }
             catch (Exception ex) { failure = ex; }
             finally
             {
@@ -552,6 +581,66 @@ internal static class Program
             throw new InvalidOperationException("Choose a folder separate from the current DesktopTools installation.");
         if (Directory.Exists(target) && (previous is null || !SamePath(previous, target)) && Directory.EnumerateFileSystemEntries(target).Any())
             throw new InvalidOperationException("Choose an empty folder or the current DesktopTools installation folder.");
+        bool startupChanged = false;
+        bool startShortcutChanged = false;
+        bool desktopShortcutChanged = false;
+        bool markdownChanged = false;
+        string? previousMarkdown = DesktopTools.Native.MarkdownRegistration.RegisteredExecutable();
+        bool startShortcutExisted = File.Exists(StartShortcut);
+        byte[]? startShortcutBefore = startShortcutExisted ? File.ReadAllBytes(StartShortcut) : null;
+        bool desktopShortcutExisted = File.Exists(DesktopShortcut);
+        byte[]? desktopShortcutBefore = desktopShortcutExisted ? File.ReadAllBytes(DesktopShortcut) : null;
+
+        ReplaceApplicationFiles(target, previous, Version, progress,
+            () => OpenResource("DesktopTools.Payload.zip"),
+            () => OpenResource("DesktopTools.Uninstall.exe"),
+            InstallMetadata, AppendMetadataRollback);
+
+        void InstallMetadata()
+        {
+            progress.Report((82, "Creating shortcuts and uninstall entry…"));
+            string? previouslyOwnedExecutable = previous is null ? null : Path.Combine(previous, "DesktopTools.exe");
+            CreateShortcutIfOwned(StartShortcut, target, previouslyOwnedExecutable, () => startShortcutChanged = true);
+            CreateShortcutIfOwned(DesktopShortcut, target, previouslyOwnedExecutable, () => desktopShortcutChanged = true);
+            RegisterUninstall(target);
+            markdownChanged = true;
+            DesktopTools.Native.MarkdownRegistration.Register(Path.Combine(target, "DesktopTools.exe"));
+            if (previous is not null)
+                RelocateStartupValue(startupBefore.Exists, startupBefore.Value, startupBefore.Kind,
+                    previous, target, (value, kind) =>
+                    {
+                        // Restore the snapshot even when a registry write throws after starting.
+                        startupChanged = true;
+                        WriteStartupValue((string)value, kind);
+                    });
+        }
+
+        void AppendMetadataRollback(List<(string Name, Action Action)> rollback)
+        {
+            if (markdownChanged) rollback.Add(("Restore Markdown handler", () =>
+            {
+                DesktopTools.Native.MarkdownRegistration.Unregister(Path.Combine(target, "DesktopTools.exe"));
+                if (previousMarkdown != null) DesktopTools.Native.MarkdownRegistration.Register(previousMarkdown);
+            }));
+            if (startupChanged) rollback.Insert(0, ("Restore startup entry", () => RestoreStartupRegistry(startupBefore)));
+            if (startShortcutChanged) rollback.Add(("Restore Start menu shortcut", () =>
+                RestoreFileSnapshot(StartShortcut, startShortcutExisted, startShortcutBefore)));
+            if (desktopShortcutChanged) rollback.Add(("Restore desktop shortcut", () =>
+                RestoreFileSnapshot(DesktopShortcut, desktopShortcutExisted, desktopShortcutBefore)));
+            rollback.Add(("Restore uninstall entry", () =>
+            {
+                if (previous is not null) RegisterUninstall(previous, previousVersion);
+                else Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
+            }));
+        }
+    }
+
+    private static void ReplaceApplicationFiles(string target, string? previous, string version,
+        IProgress<(int, string)> progress, Func<Stream> openPayload, Func<Stream>? openUninstaller,
+        Action installMetadata, Action<List<(string Name, Action Action)>> appendMetadataRollback)
+    {
+        ValidatePath(target);
+        if (previous is not null) ValidatePath(previous);
         string parent = Path.GetDirectoryName(target)!;
         Directory.CreateDirectory(parent);
         string workspace = Path.Combine(parent, ".DesktopTools-setup-" + Guid.NewGuid().ToString("N"));
@@ -559,25 +648,30 @@ internal static class Program
         string staged = Path.Combine(workspace, "staged");
         string? backup = null;
         bool installedNew = false;
-        bool startupChanged = false;
-        bool startShortcutChanged = false;
-        bool desktopShortcutChanged = false;
-        bool startShortcutExisted = File.Exists(StartShortcut);
-        byte[]? startShortcutBefore = startShortcutExisted ? File.ReadAllBytes(StartShortcut) : null;
-        bool desktopShortcutExisted = File.Exists(DesktopShortcut);
-        byte[]? desktopShortcutBefore = desktopShortcutExisted ? File.ReadAllBytes(DesktopShortcut) : null;
         try
         {
             Directory.CreateDirectory(extracted);
             progress.Report((15, "Unpacking application files…"));
-            using (Stream source = OpenResource("DesktopTools.Payload.zip"))
+            using (Stream source = openPayload())
                 ZipFile.ExtractToDirectory(source, extracted);
             string payload = Path.Combine(extracted, "DesktopTools-win-x64");
             if (!File.Exists(Path.Combine(payload, "DesktopTools.exe"))) payload = extracted;
             if (!File.Exists(Path.Combine(payload, "DesktopTools.exe"))) throw new InvalidDataException("Setup payload is missing DesktopTools.exe.");
             MoveDirectoryAfterExit(payload, staged);
-            CopyResource("DesktopTools.Uninstall.exe", Path.Combine(staged, "Uninstall.exe"));
-            File.WriteAllText(Path.Combine(staged, "VERSION.txt"), Version);
+            bool portable = openUninstaller == null;
+            if (openUninstaller != null)
+            {
+                using (Stream source = openUninstaller())
+                using (FileStream destination = File.Create(Path.Combine(staged, "Uninstall.exe")))
+                    source.CopyTo(destination);
+                File.WriteAllText(Path.Combine(staged, "VERSION.txt"), version);
+            }
+            else
+            {
+                if (!SamePath(previous, target)) throw new InvalidOperationException("Portable updates must stay in the original folder.");
+                PortablePackage.Validate(staged);
+                PortablePackage.Validate(target);
+            }
             progress.Report((65, "Updating application files…"));
             if (Directory.Exists(target) && (previous is null || !SamePath(previous, target))) DeleteDirectoryTreeNoFollow(target);
             if (previous is not null && Directory.Exists(previous))
@@ -587,26 +681,16 @@ internal static class Program
             }
             try
             {
+                // Recheck the displaced folder before committing, including files
+                // created while the old process was shutting down.
+                if (portable) PortablePackage.Validate(backup ?? throw new DirectoryNotFoundException(target));
                 MoveDirectoryAfterExit(staged, target);
                 installedNew = true;
-                progress.Report((82, "Creating shortcuts and uninstall entry…"));
-                string? previouslyOwnedExecutable = previous is null ? null : Path.Combine(previous, "DesktopTools.exe");
-                CreateShortcutIfOwned(StartShortcut, target, previouslyOwnedExecutable, () => startShortcutChanged = true);
-                CreateShortcutIfOwned(DesktopShortcut, target, previouslyOwnedExecutable, () => desktopShortcutChanged = true);
-                RegisterUninstall(target);
-                if (previous is not null)
-                    RelocateStartupValue(startupBefore.Exists, startupBefore.Value, startupBefore.Kind,
-                        previous, target, (value, kind) =>
-                        {
-                            // Restore the snapshot even when a registry write throws after starting.
-                            startupChanged = true;
-                            WriteStartupValue((string)value, kind);
-                        });
+                installMetadata();
             }
             catch (Exception installError)
             {
                 var rollback = new List<(string Name, Action Action)>();
-                if (startupChanged) rollback.Add(("Restore startup entry", () => RestoreStartupRegistry(startupBefore)));
                 if (installedNew) rollback.Add(("Remove failed update", () =>
                 {
                     if (Directory.Exists(target)) MoveDirectoryAfterExit(target, staged);
@@ -615,15 +699,7 @@ internal static class Program
                 {
                     if (Directory.Exists(backup)) MoveDirectoryAfterExit(backup, previous!);
                 }));
-                if (startShortcutChanged) rollback.Add(("Restore Start menu shortcut", () =>
-                    RestoreFileSnapshot(StartShortcut, startShortcutExisted, startShortcutBefore)));
-                if (desktopShortcutChanged) rollback.Add(("Restore desktop shortcut", () =>
-                    RestoreFileSnapshot(DesktopShortcut, desktopShortcutExisted, desktopShortcutBefore)));
-                rollback.Add(("Restore uninstall entry", () =>
-                {
-                    if (previous is not null) RegisterUninstall(previous, previousVersion);
-                    else Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
-                }));
+                appendMetadataRollback(rollback);
                 RunRollbackActions(installError,
                     () => backup is not null && Directory.Exists(backup) ? backup : null, rollback);
             }
@@ -666,6 +742,7 @@ internal static class Program
             ("Desktop shortcut", () => DeleteShortcutIfOwned(DesktopShortcut, target))
         };
         if (removeStartup) cleanup.Add(("Startup entry", DeleteStartupValue));
+        cleanup.Add(("Markdown handler", () => DesktopTools.Native.MarkdownRegistration.Unregister(Path.Combine(target, "DesktopTools.exe"))));
         cleanup.Add(("Uninstall entry", () => Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false)));
         if (deleteManagedData) cleanup.Add(("DesktopTools settings and notes", () => DeleteManagedData(DataDir)));
         RunCleanupActions(cleanup);

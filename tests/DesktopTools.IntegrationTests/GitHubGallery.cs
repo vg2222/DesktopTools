@@ -32,6 +32,7 @@ internal static class GitHubGallery
     internal static async Task RunAsync()
     {
         string previousDirectory = Environment.CurrentDirectory;
+        var previousCulture = CultureInfo.CurrentCulture;
         string repo = Path.GetFullPath(Path.Combine(previousDirectory, "../.."));
         // GALLERY_LANGUAGE renders every screen in another language into GALLERY_OUT and lists the text that stayed English; the published gallery is untouched.
         string language = Environment.GetEnvironmentVariable("GALLERY_LANGUAGE") is { Length: > 0 } chosen ? chosen : "en";
@@ -45,6 +46,8 @@ internal static class GitHubGallery
         var inventory = new List<string> { "Filename,Width,Height" };
         try
         {
+            if (Environment.GetEnvironmentVariable("GALLERY_WEBSITE_ONLY") == "1")
+                CultureInfo.CurrentCulture = CultureInfo.CreateSpecificCulture(language);
             using var controller = new AppController(true);
             controller.UpdateSettings(s =>
             {
@@ -69,6 +72,22 @@ internal static class GitHubGallery
                 if (language != "en") foreach (var text in VisibleTexts(window)) if (LooksEnglish(text)) english.TryAdd(text, name);
             }
 
+            bool readmeOnly = Environment.GetEnvironmentVariable("GALLERY_README_ONLY") == "1";
+            bool websiteOnly = Environment.GetEnvironmentVariable("GALLERY_WEBSITE_ONLY") == "1";
+            foreach (int i in new[] { 2, 1, 0 }) controller.CaptureHistory.Add(PresentationSlide(i, language));
+            main.Width = 1440;
+            main.Height = 810;
+            main.Navigate("Home");
+            await Capture(main, "home-wide");
+            main.Width = 1120;
+            if (websiteOnly)
+            {
+                main.Height = 800;
+                main.Navigate("Presentation tools");
+                await Capture(main, "03-presentation-tools-dark");
+                main.Hide();
+                return;
+            }
             foreach (var page in new[] { ("Home", "01-home-dark"), ("Capture tools", "02-capture-tools-dark"), ("Presentation tools", "03-presentation-tools-dark"), ("Media tools", "04-media-tools-dark") })
             { main.Height = page.Item1 == "Home" ? 900 : 800; main.Navigate(page.Item1); await Capture(main, page.Item2); }
 
@@ -86,7 +105,7 @@ internal static class GitHubGallery
             image.Show(); typeof(ImageToolsWindow).GetField("original", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(image, samplePath);
             Call(image, "SetImage", sample);
             await Capture(image, "06-image-editor-dark");
-            Walk(image).OfType<Button>().Single(b => AutomationProperties.GetName(b) == L.T("Crop")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Walk(image).OfType<RadioButton>().Single(b => Equals(b.Tag, "Crop")).IsChecked = true;
             Walk(image).OfType<ComboBox>().Single(c => Equals(c.Tag, "crop-ratio")).SelectedItem = "4:3";
             await Capture(image, "07-image-crop-dark"); image.Close();
 
@@ -97,9 +116,12 @@ internal static class GitHubGallery
             var scene = new Window { Title = "Presentation demo", Width = 1000, Height = 600, Content = new Image { Source = sample, Stretch = Stretch.Uniform }, Background = Brushes.White, ShowInTaskbar = false };
             scene.Show();
             var source = new RecordingWindowInfo(new WindowInteropHelper(scene).Handle, (uint)Environment.ProcessId, scene.Title);
-            var recorder = new ScreenRecorderWindow(controller) { Width = 1120, Height = 800 };
+            controller.OpenScreenRecorder();
+            var recorder = (ScreenRecorderWindow)main.ActiveToolWorkspace!;
             recorder.SetSource(new RecordingSelection("Presentation demo · application window", Window: source), sample);
-            recorder.Show(); await Capture(recorder, "09-screen-recorder-dark"); recorder.Close(); scene.Close();
+            await Capture(main, "09-screen-recorder-dark");
+            main.Navigate("Home"); scene.Close();
+            if (readmeOnly) return;
             var quality = new RecordingQualityWindow(controller.Settings, (_, _, _) => true);
             quality.Show(); await Capture(quality, "10-recording-quality-dark"); quality.Close();
 
@@ -120,7 +142,6 @@ internal static class GitHubGallery
                 typeof(MainWindow).GetField("settingsTab", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(main, tab);
                 main.Navigate("Settings"); await Capture(main, tab switch { "Appearance" => "21-appearance-dark", "Privacy" => "22-privacy-dark", _ => "23-updates-dark" });
             }
-            main.Navigate("Help"); await Capture(main, "25-help-dark");
 
             controller.UpdateSettings(s => s.Theme = "Light"); main.Height = 900; main.Navigate("Home"); await Capture(main, "26-home-light");
             var lightEditor = new ScreenshotEditorWindow(sample, _ => { }, _ => { }, editorLayout: "A") { Width = 1120, Height = 800 };
@@ -137,7 +158,7 @@ internal static class GitHubGallery
             {
                 // The remaining pages and settings tabs, so the report covers the whole main window.
                 int extra = 0;
-                foreach (var page in new[] { "Home", "News", "Text tools", "Desktop utilities", "Profiles", "Diagnostics", "About", "Draw", "Capture", "Utilities", "Present", "Click indicators", "Shortcut display", "Stopwatch", "Countdown", "Screen ruler", "Screen blackout" })
+                foreach (var page in new[] { "Home", "News", "Text tools", "Desktop utilities", "Diagnostics", "About", "Draw", "Capture", "Utilities", "Present", "Click indicators", "Shortcut display", "Stopwatch", "Countdown", "Screen ruler", "Screen blackout" })
                 { main.Navigate(page); await Capture(main, $"x{++extra:00}-{page.Replace(' ', '-').ToLowerInvariant()}"); }
                 foreach (string tab in new[] { "Behavior", "Notifications" })
                 {
@@ -153,7 +174,7 @@ internal static class GitHubGallery
             }
             main.Hide();
         }
-        finally { Environment.CurrentDirectory = previousDirectory; L.Missing = null; L.Use("en"); }
+        finally { CultureInfo.CurrentCulture = previousCulture; Environment.CurrentDirectory = previousDirectory; L.Missing = null; L.Use("en"); }
     }
 
     /// <summary>Every piece of text a person can read in the window: labels, button captions, placeholders, tooltips and accessible names.</summary>
@@ -183,7 +204,7 @@ internal static class GitHubGallery
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap)); using var stream = File.Create(path); encoder.Save(stream);
     }
 
-    private static BitmapSource PresentationSlide(int variation)
+    private static BitmapSource PresentationSlide(int variation, string language = "en")
     {
         var visual = new DrawingVisual();
         using (var draw = visual.RenderOpen())
@@ -198,20 +219,27 @@ internal static class GitHubGallery
                 draw.DrawText(new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                     new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, bold ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal), size, brush, 1), new Point(x, y));
             }
-            Text("STUDIO NOTES", 23, 100, 70, ink, true); Text("A little less noise. A lot more focus.", 21, 1090, 73, muted);
+            string[] copy = language switch
+            {
+                "ru" => ["ЗАМЕТКИ", "Меньше шума. Больше смысла.", "ИДЕИ ДЛЯ ВЫСТУПЛЕНИЯ", "Говорите просто\nи уверенно.", "Дайте идеям\nжизнь.", "Выделите\nглавное.", "Обратите внимание на детали.\nРасскажите свою историю.", "Подробнее", "КАК ПРЕЗЕНТОВАТЬ"],
+                "de" => ["NOTIZEN", "Weniger Ablenkung. Mehr Fokus.", "IDEEN ZUM TEILEN", "Mit Ruhe\npräsentieren.", "Ideen zum\nLeben erwecken.", "Das Wesentliche\nim Blick.", "Zeig die Details.\nErzähl deine Geschichte.", "Mehr erfahren", "PRÄSENTIEREN"],
+                "fr" => ["CARNET DE BORD", "Moins de bruit. Plus de clarté.", "DES IDÉES À PARTAGER", "Présentez en\ntoute sérénité.", "Donnez vie\nà vos idées.", "Gardez le cap\nsur l’essentiel.", "Montrez les détails.\nRacontez votre histoire.", "En savoir plus", "BIEN PRÉSENTER"],
+                "es" => ["NOTAS", "Menos ruido. Más claridad.", "IDEAS PARA COMPARTIR", "Presenta\ncon calma.", "Da vida\na tus ideas.", "Céntrate en\nlo esencial.", "Muestra los detalles.\nCuenta tu historia.", "Saber más", "PRESENTAR CON CLARIDAD"],
+                _ => ["STUDIO NOTES", "A little less noise. A lot more focus.", "IDEAS WORTH SHARING", "A calmer way\nto present.", "Bring your\nideas to life.", "Keep the focus\non what matters.", "Capture the detail. Tell the story.\nGive your ideas room to breathe.", "Explore the idea", "PRESENT WITH PURPOSE"]
+            };
+            Text(copy[0], 23, 100, 70, ink, true); Text(copy[1], 21, 1090, 73, muted);
             draw.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(211, 219, 208)), 1), new Point(100, 126), new Point(1500, 126));
-            Text("IDEAS WORTH SHARING", 20, 104, 210, muted, true);
-            string[] titles = ["A calmer way\nto present.", "Bring your\nideas to life.", "Keep the focus\non what matters."];
-            Text(titles[variation], 78, 98, 270, ink, true);
-            Text("Capture the detail. Tell the story.\nGive your ideas room to breathe.", 28, 104, 520, muted);
+            Text(copy[2], 20, 104, 210, muted, true);
+            Text(copy[3 + variation], 78, 98, 270, ink, true);
+            Text(copy[6], 28, 104, 520, muted);
             draw.DrawRoundedRectangle(ink, null, new Rect(104, 657, 234, 64), 12, 12);
-            Text("Explore the idea", 23, 132, 673, Brushes.White, true);
+            Text(copy[7], 23, 132, 673, Brushes.White, true);
             draw.DrawRoundedRectangle(mint, null, new Rect(920, 196, 580, 556), 30, 30);
             draw.PushClip(new RectangleGeometry(new Rect(920, 196, 580, 556), 30, 30));
             for (int i = 0; i < 7; i++)
                 draw.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromRgb((byte)(78 + i * 12), (byte)(126 + i * 9), (byte)(108 + i * 9))), 30), new Point(1250, 550), 50 + i * 49, 50 + i * 49);
             draw.Pop();
-            Text("01  /  PRESENT WITH PURPOSE", 18, 104, 815, muted, true); Text("DESKTOPTOOLS DEMO", 18, 1270, 815, muted);
+            Text("01  /  " + copy[8], 18, 104, 815, muted, true); Text("DesktopTools", 18, 1270, 815, muted);
         }
         var bitmap = new RenderTargetBitmap(1600, 900, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual); bitmap.Freeze(); return bitmap;
     }

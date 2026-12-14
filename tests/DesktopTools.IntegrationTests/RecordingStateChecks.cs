@@ -24,6 +24,14 @@ internal static class RecordingStateChecks
         // Read endpoint availability only; never open capture, play audio or change volume.
         using (var audio = new AudioSessionService())
         {
+            foreach (var input in audio.ReadInputDevices())
+                Check(ScreenRecordingService.ValidateAudioSources(true, false, input.Id).Input == input.Id, "Recording changed the chosen microphone.");
+            const string absent = "invalid-test-endpoint";
+            Check(ScreenRecordingService.ValidateAudioSources(false, false, absent).Input == null, "Disabled microphone still routed audio.");
+            bool rejected = false;
+            try { ScreenRecordingService.ValidateAudioSources(true, false, absent); }
+            catch (InvalidOperationException) { rejected = true; }
+            Check(rejected, "Missing microphone silently fell back to the default device.");
             foreach (bool microphone in new[] { true, false })
             {
                 bool available = audio.ReadEndpoint(microphone) != null;

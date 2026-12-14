@@ -2,6 +2,11 @@ name: Build release
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified build as the latest stable release (matching version tag required)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -16,12 +21,14 @@ concurrency:
 
 jobs:
   release:
-    runs-on: windows-latest
+    # Use the installed Visual Studio toolset so C++/CLI and ATL match the runner image.
+    runs-on: windows-2025
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
@@ -42,23 +49,44 @@ jobs:
           [xml]$project = Get-Content src/DesktopTools/DesktopTools.csproj -Raw
           $version = [string]$project.Project.PropertyGroup.Version
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Stable releases require major.minor.patch.' }
+          if ('${{ inputs.publish }}' -eq 'true' -and $env:GITHUB_REF_TYPE -ne 'tag') { throw 'Publication requires a matching version tag.' }
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag and project version must match.' }
           if (!(Test-Path -LiteralPath "docs/releases/$version.md")) { throw 'Versioned release notes are missing.' }
       # Cache hits still pass through every manifest checksum before build/test.
       - name: Verify or fetch checksum-pinned translation models
         shell: pwsh
         run: ./scripts/fetch-translation-models.ps1
+      - name: Compile the pinned recorder with both DesktopTools patches
+        shell: pwsh
+        run: |
+          ./scripts/build-recorder-backend.ps1
+          $dll = (Get-Item 'artifacts/ScreenRecorderLib/ScreenRecorderLib/bin/x64/Release/ScreenRecorderLib.dll').FullName
+          "RecorderBackendPath=$dll" >> $env:GITHUB_ENV
+          "RECORDER_SHA256=$((Get-FileHash -LiteralPath $dll).Hash)" >> $env:GITHUB_ENV
       - name: Build and test
         shell: pwsh
         run: |
           ./scripts/build.ps1
+          [xml]$project = Get-Content src/DesktopTools/DesktopTools.csproj -Raw
+          $framework = [string]$project.Project.PropertyGroup.TargetFramework
+          ./scripts/verify-recorder-backend.ps1 -Path "src/DesktopTools/bin/Release/$framework/ScreenRecorderLib.dll" -ExpectedHash $env:RECORDER_SHA256
           ./scripts/test.ps1 -NoBuild
+          python tests/test_update_packaging.py
+          if ($LASTEXITCODE) { throw 'Package manifest checks failed.' }
+          node --test tests/release-news.test.cjs
+          if ($LASTEXITCODE) { throw 'Release News checks failed.' }
       - name: Build installer and portable package
         shell: pwsh
         run: ./scripts/build-release.ps1
       - name: Verify release integrity
         shell: pwsh
-        run: ./scripts/verify-release.ps1
+        run: |
+          ./scripts/verify-release.ps1
+          [xml]$project = Get-Content src/DesktopTools/DesktopTools.csproj -Raw
+          $version = $project.Project.PropertyGroup.Version
+          $metadata = Get-Content "App releases/$version-preview/release.json" -Raw | ConvertFrom-Json
+          if ($metadata.sourceModified -or $metadata.commit -ne $env:GITHUB_SHA) { throw 'Release source differs from the checked-out commit.' }
+          if ($metadata.recorderSha256 -ne $env:RECORDER_SHA256) { throw 'Packaged recorder differs from the tested build.' }
       - name: Read version
         id: version
         shell: pwsh
@@ -78,7 +106,7 @@ jobs:
             App releases/${{ steps.version.outputs.value }}-preview/SHA256SUMS.txt
             App releases/${{ steps.version.outputs.value }}-preview/release.json
       - name: Publish tagged GitHub release
-        if: github.ref_type == 'tag'
+        if: inputs.publish && github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -96,3 +124,30 @@ jobs:
             --notes-file "docs/releases/$env:VERSION.md" `
             --verify-tag --latest
           if ($LASTEXITCODE -ne 0) { throw 'GitHub release creation failed.' }
+      - name: Verify the four public downloads before preparing News
+        if: inputs.publish && github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $built = "App releases/$env:VERSION-preview"
+          $download = Join-Path $env:RUNNER_TEMP "published-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $names = @("DesktopTools-$env:VERSION-win-x64-setup.exe", "DesktopTools-$env:VERSION-win-x64-portable.zip", 'SHA256SUMS.txt', 'release.json')
+          $patterns = foreach ($name in $names) { '--pattern'; $name }
+          gh release download $env:GITHUB_REF_NAME --dir $download @patterns
+          if ($LASTEXITCODE) { throw 'Release is live, but downloading its assets failed. Check the release before announcing it.' }
+          foreach ($name in $names) {
+            $expected = (Get-FileHash -LiteralPath (Join-Path $built $name)).Hash
+            if ((Get-FileHash -LiteralPath (Join-Path $download $name)).Hash -ne $expected) {
+              throw "Published file differs from the verified build: $name"
+            }
+          }
+          ./scripts/verify-release.ps1 -Directory $download
+
+  release-news:
+    needs: release
+    if: inputs.publish && github.ref == 'refs/tags/v2.0.0'
+    uses: ./.github/workflows/release-news.yml
+    secrets:
+      NEWS_PR_TOKEN: ${{ secrets.NEWS_PR_TOKEN }}

@@ -1,6 +1,6 @@
 # Local background removal
 
-Open **Image tools → Open image → Background → Remove background**. Review the checkerboard preview, enable **Compare** and drag the divider to inspect both sides, then use **Export** to save a copy. Removal selects PNG to retain transparency. Undo restores the previous image; Cancel and closing the window discard unfinished results. JPEG flattens transparency onto white. Existing image size and history limits apply.
+Open **Image editor** from **All tools**. Choose an image or drop one on the import area, then select **Background → Remove background**. Review the checkerboard preview, enable **Compare** and drag the divider to inspect both sides, then use **Export** to save a copy. Removal selects PNG to retain transparency. Undo restores the previous image; Cancel and closing the window discard unfinished results. JPEG flattens transparency onto white. Existing image size and history limits apply.
 
 Images stay on the computer. **Background model** chooses *Built-in* (default) or *High quality (optional download)*. Built-in uses the bundled 4.7 MB U2NetP model through Microsoft ONNX Runtime 1.24.4 (DirectML build) on the CPU, with no network request, GPU requirement, or worker while idle; each operation disposes its native session; concurrent requests are serialized. Cancellation interrupts inference, but model initialization must finish before cancellation is observed.
 

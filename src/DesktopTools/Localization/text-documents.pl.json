@@ -1,0 +1,19 @@
+{
+  "Previous match": "Poprzednie dopasowanie",
+  "Next match": "Następne dopasowanie",
+  "Match case": "Uwzględnij wielkość liter",
+  "Replace all": "Zamień wszystko",
+  "Replacement is too large.": "Wynik zamiany jest zbyt duży.",
+  "Word wrap": "Zawijanie wierszy",
+  "Zoom in": "Powiększ",
+  "Zoom out": "Pomniejsz",
+  "Reset zoom": "Resetuj powiększenie",
+  "Ln {0}, Col {1}": "Wiersz {0}, kol. {1}",
+  "Text editor": "Edytor tekstu",
+  "Find text": "Znajdź tekst",
+  "Text not found.": "Nie znaleziono tekstu.",
+  "Markdown preview": "Podgląd Markdown",
+  "Too large for preview.": "Tekst jest za długi do podglądu.",
+  "Only open files from sources you trust. Continue?": "Otwieraj pliki tylko z zaufanych źródeł. Kontynuować?",
+  "Cannot open file. Use local MD, TXT or LOG, up to 1 MB, UTF-8 or UTF-16 with BOM and consistent line endings.": "Nie można otworzyć pliku. Wybierz lokalny plik MD, TXT lub LOG do 1 MB w UTF-8 lub UTF-16 z BOM i jednolitymi zakończeniami wierszy."
+}

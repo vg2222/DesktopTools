@@ -6,8 +6,6 @@
   "Keep current settings": "保留当前设置",
   "Show my windows": "显示我的窗口",
   "Reset all app data": "重置所有应用数据",
-  "Deletes local settings, profiles and notes after DesktopTools closes. Exported files stay where you saved them.": "在 DesktopTools 关闭后删除本地设置、配置文件和笔记。已导出的文件保留在您保存的位置。",
   "Delete app data": "删除应用数据",
-  "Delete all local DesktopTools settings, profiles and notes? This cannot be undone. Files you exported elsewhere will remain.": "要删除所有本地 DesktopTools 设置、配置文件和笔记吗？此操作无法撤销。您导出到其他位置的文件将保留。",
   "Could not remove all app data: ": "无法删除全部应用数据： "
 }

@@ -9,15 +9,48 @@ namespace DesktopTools.Extras;
 /// <summary>Small, media-only layout primitives shared by the image and video workspaces.</summary>
 internal static class MediaWorkspaceLayout
 {
-    internal static Border Section(string icon, string title, string detail, UIElement content)
+    internal static Border Panel(UIElement content, double padding = 12)
+    {
+        var card = new Border { Child = content, CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1), Padding = new Thickness(padding) };
+        card.SetResourceReference(Border.BackgroundProperty, "Card");
+        card.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        return card;
+    }
+
+    internal static Border Rule()
+    {
+        var rule = new Border { Height = 1, Margin = new Thickness(0, 0, 0, 9) };
+        rule.SetResourceReference(Border.BackgroundProperty, "Divider");
+        return rule;
+    }
+
+    private static readonly DrawingBrush StageDots = CreateStageDots();
+    private static DrawingBrush CreateStageDots()
+    {
+        var dot = new GeometryDrawing(Brushes.Gray, null, new EllipseGeometry(new Point(7, 7), .65, .65));
+        var brush = new DrawingBrush(dot)
+        {
+            Viewbox = new Rect(0, 0, 14, 14), ViewboxUnits = BrushMappingMode.Absolute,
+            Viewport = new Rect(0, 0, 14, 14), ViewportUnits = BrushMappingMode.Absolute,
+            TileMode = TileMode.Tile, Stretch = Stretch.None
+        };
+        brush.Freeze(); return brush;
+    }
+
+    internal static Border Stage(UIElement content)
+    {
+        var layout = new Grid();
+        if (!SystemParameters.HighContrast) layout.Children.Add(new Border { Background = StageDots, Opacity = .38, IsHitTestVisible = false });
+        layout.Children.Add(content);
+        var stage = new Border { Child = layout, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(1) };
+        stage.SetResourceReference(Border.BackgroundProperty, "Surface"); stage.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        return stage;
+    }
+
+    internal static Border Section(string title, string detail, UIElement content)
     {
         var stack = new StackPanel();
-        var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-        var glyph = Ui.Icon(icon, 16); glyph.HorizontalAlignment = HorizontalAlignment.Center; glyph.VerticalAlignment = VerticalAlignment.Center;
-        glyph.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent");
-        var badge = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 11, 0), VerticalAlignment = VerticalAlignment.Top, Child = glyph };
-        badge.SetResourceReference(Border.BackgroundProperty, "Selected");
-        DockPanel.SetDock(badge, Dock.Left); heading.Children.Add(badge);
+        var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 9) };
         var copy = new StackPanel();
         copy.Children.Add(Ui.Text(L.T(title), 14, true));
         if (!string.IsNullOrWhiteSpace(detail))
@@ -27,10 +60,7 @@ internal static class MediaWorkspaceLayout
             copy.Children.Add(description);
         }
         heading.Children.Add(copy); stack.Children.Add(heading); stack.Children.Add(content);
-        var card = Ui.Card(stack, 14); card.CornerRadius = new CornerRadius(12);
-        card.SetResourceReference(Border.BackgroundProperty, "Card");
-        card.SetResourceReference(Border.BorderBrushProperty, "Stroke");
-        return card;
+        return new Border { Child = stack, Padding = new Thickness(6, 8, 6, 8) };
     }
 
     internal static Button Tab(string icon, string label, Action action)
@@ -49,7 +79,7 @@ internal static class MediaWorkspaceLayout
         {
             bool active = tab.Key == selected;
             tab.Value.SetResourceReference(Control.BackgroundProperty, active ? "Selected" : "Field");
-            tab.Value.SetResourceReference(Control.BorderBrushProperty, active ? "Accent" : "Stroke");
+            tab.Value.SetResourceReference(Control.BorderBrushProperty, active ? "AccentOnSurface" : "Stroke");
             tab.Value.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
     }

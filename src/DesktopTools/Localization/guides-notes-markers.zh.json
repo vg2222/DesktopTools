@@ -1,4 +1,10 @@
 {
+  "Recent": "最近",
+  "Select screenshot": "选择截图",
+  "Add selected": "添加所选项",
+  "First step": "第一步",
+  "Last step": "最后一步",
+  "Restore removed step": "恢复已移除的步骤",
   "Add marker": "添加标记",
   "Recording markers": "录制标记",
   "Recording saved, but markers could not be saved for later: ": "录制已保存，但标记无法保存以供之后使用： ",

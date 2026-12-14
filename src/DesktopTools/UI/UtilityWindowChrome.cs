@@ -12,17 +12,23 @@ namespace DesktopTools.UI;
 
 internal static class UtilityWindowChrome
 {
+    internal static void SetFrame(Window window, double captionHeight, Thickness resizeBorder)
+    {
+        var chrome = new WindowChrome
+        {
+            CaptionHeight = captionHeight, ResizeBorderThickness = resizeBorder, UseAeroCaptionButtons = false
+        };
+        RoundedWindowRegion.ConfigureChrome(window, chrome);
+        WindowChrome.SetWindowChrome(window, chrome);
+    }
+
     // Standard tool windows can use DWM acrylic. Ink, selection and floating HUD surfaces
     // keep their layered windows and must not opt into this chrome.
     internal static void EnableBackdrop(Window window)
     {
         Motion.WindowEntrance(window);
         window.WindowStyle = WindowStyle.None; window.AllowsTransparency = false;
-        WindowChrome.SetWindowChrome(window, new WindowChrome
-        {
-            CaptionHeight = 52, ResizeBorderThickness = window.ResizeMode is ResizeMode.NoResize or ResizeMode.CanMinimize ? new Thickness(0) : new Thickness(6, 0, 6, 6),
-            CornerRadius = new CornerRadius(8), GlassFrameThickness = new Thickness(-1), UseAeroCaptionButtons = false
-        });
+        SetFrame(window, 52, window.ResizeMode is ResizeMode.NoResize or ResizeMode.CanMinimize ? new Thickness(0) : new Thickness(6, 0, 6, 6));
         window.SourceInitialized += InitializeBackdrop;
         window.Loaded += LoadedBackdrop;
         window.SizeChanged += (_, _) => ClipContent(window);
@@ -30,25 +36,30 @@ internal static class UtilityWindowChrome
     }
     private static void InitializeBackdrop(object? sender, EventArgs args)
     {
-        var window = (Window)sender!; window.SourceInitialized -= InitializeBackdrop; ApplyBackdrop(window);
-    }
-    private static void LoadedBackdrop(object sender, RoutedEventArgs args)
-    {
-        var window = (Window)sender; window.Loaded -= LoadedBackdrop;
-        // Preserve the selected app color and fill the client area without a footer gap.
+        var window = (Window)sender!; window.SourceInitialized -= InitializeBackdrop;
+        // Establish the final frame and client bounds before WPF measures SizeToContent.
+        DesktopTools.Presentation.WindowDismissal.Attach(window, () => Motion.Enabled);
         if (window.Content is Border surface)
         {
             surface.Margin = new Thickness(0);
             surface.SetResourceReference(Border.BackgroundProperty, "Surface");
+            surface.BorderThickness = new Thickness(0);
+            surface.CornerRadius = new CornerRadius(0);
         }
-        ApplyBackdrop(window); ClipContent(window);
+        ApplyBackdrop(window);
+    }
+    private static void LoadedBackdrop(object sender, RoutedEventArgs args)
+    {
+        var window = (Window)sender; window.Loaded -= LoadedBackdrop;
+        ClipContent(window);
     }
     internal static void ClipContent(Window window)
     {
         if (window.Content is not FrameworkElement content || content.ActualWidth <= 0 || content.ActualHeight <= 0) return;
-        double radius = window.WindowState == WindowState.Maximized ? 0 : 8;
-        if (content is Border border) border.CornerRadius = new CornerRadius(radius);
-        content.Clip = new RectangleGeometry(new Rect(0, 0, content.ActualWidth, content.ActualHeight), radius, radius);
+        // The HWND owns the outer curve. Paint beneath it so antialiasing on a
+        // second, identical WPF curve cannot reveal pale acrylic at the corners.
+        if (content is Border border) border.CornerRadius = new CornerRadius(0);
+        content.Clip = new RectangleGeometry(new Rect(0, 0, content.ActualWidth, content.ActualHeight));
     }
     private static void ApplyBackdrop(Window window)
     {
@@ -59,15 +70,24 @@ internal static class UtilityWindowChrome
 
     internal static Border DialogCard(Window window, FrameworkElement header, UIElement body, FrameworkElement actions, double padding)
     {
+        Motion.WindowEntrance(window, dialog: true);
+        if (!window.AllowsTransparency) window.SetResourceReference(Control.BackgroundProperty, "Surface");
         var layout = new DockPanel();
         DockPanel.SetDock(header, Dock.Top); layout.Children.Add(header);
         DockPanel.SetDock(actions, Dock.Bottom); layout.Children.Add(actions);
         var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         SmoothScroll.Enable(scroll); layout.Children.Add(scroll);
-        var card = Ui.Card(layout, padding); card.Margin = new Thickness(0);
+        // The inset content cannot reach the corners. A second rounded clip
+        // would antialias the rim twice and break its curve on layered dialogs.
+        var card = new Border
+        {
+            Child = layout, Padding = new Thickness(padding),
+            CornerRadius = DesignTokens.PanelRadius, BorderThickness = new Thickness(1)
+        };
         card.SetBinding(FrameworkElement.MaxWidthProperty, new Binding(nameof(Window.MaxWidth)) { Source = window });
         card.SetBinding(FrameworkElement.MaxHeightProperty, new Binding(nameof(Window.MaxHeight)) { Source = window });
-        card.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(Border.BorderBrushProperty, "GlassRim");
+        card.SetResourceReference(Border.BackgroundProperty, window.AllowsTransparency ? "GlassSurface" : "Surface");
+        card.SetResourceReference(Border.BorderBrushProperty, "GlassRim");
         double maxWidth = window.MaxWidth, maxHeight = window.MaxHeight, minWidth = window.MinWidth, minHeight = window.MinHeight;
         MonitorInfo? previous = null; bool fitting = false, closed = false;
         void Fit(Window target, bool reposition)
@@ -109,7 +129,7 @@ internal static class UtilityWindowChrome
     }
 
     public static DockPanel Header(Window window, string text, Action closeAction, string closeLabel, double titleSize = 22,
-        bool allowMinimize = false, bool allowMaximize = false)
+        bool allowMinimize = false, bool allowMaximize = false, string? icon = null, TextBlock? titleBlock = null)
     {
         if (window.AllowsTransparency && !GetHasTopDrag(window))
         {
@@ -148,10 +168,25 @@ internal static class UtilityWindowChrome
             DockPanel.SetDock(minimize, Dock.Right);
             header.Children.Add(minimize);
         }
+        var identity = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+        if (icon != null)
+        {
+            var glyph = Ui.Icon(icon, 16);
+            glyph.HorizontalAlignment = HorizontalAlignment.Center;
+            glyph.VerticalAlignment = VerticalAlignment.Center;
+            glyph.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentOnSurface");
+            var tile = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(8), Child = glyph, Margin = new Thickness(0, 0, 10, 0) };
+            tile.SetResourceReference(Border.BackgroundProperty, "Selected");
+            DockPanel.SetDock(tile, Dock.Left);
+            identity.Children.Add(tile);
+        }
+        var title = titleBlock ?? Ui.Text(text, titleSize, true);
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        identity.Children.Add(title);
         var dragArea = new Border
         {
             Background = Brushes.Transparent, MinHeight = DesignTokens.ControlHeight, Cursor = Cursors.Arrow,
-            Child = Ui.Text(text, titleSize, true)
+            Child = identity
         };
         dragArea.MouseLeftButtonDown += (_, e) =>
         {
@@ -165,6 +200,7 @@ internal static class UtilityWindowChrome
             if (window.IsVisible && Mouse.LeftButton == MouseButtonState.Pressed) window.DragMove();
         };
         header.Children.Add(dragArea);
+        if (window is ToolWorkspaceWindow workspace) workspace.SetWorkspaceHeader(header);
         return header;
     }
 

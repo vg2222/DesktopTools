@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -5,74 +6,208 @@ using System.Windows.Media.Animation;
 
 namespace DesktopTools.UI;
 
-/// <summary>
-/// The "checking" visual: a rainbow rim that runs around the picture and a soft light bar that sweeps over it while text is being analysed.
-/// Place it over the picture (it never takes input). <see cref="Start"/> sizes it in the picture's own coordinates.
-/// </summary>
+internal enum ScanTask { Read, Privacy, Cutout, Translate }
+
+/// <summary>Analysis progress confined to the image perimeter; the pixels stay unobscured.</summary>
 public sealed class ScanOverlay : Grid
 {
-    private readonly Border rim, glow;
-    private readonly System.Windows.Shapes.Rectangle beam;
-    private readonly RotateTransform rimRotation = new(0, .5, .5);
-    private readonly TranslateTransform beamShift = new();
-
-    private static GradientStopCollection Rainbow(byte alpha = 255)
+    private readonly MatrixTransform lead = new(), echo = new();
+    private static readonly Brush Track = GlassSuccessEffect.Freeze(new SolidColorBrush(Color.FromArgb(108, 192, 198, 208)));
+    // The white glint and the darker shoulder stay visible over both paper and photos.
+    private static readonly GradientStopCollection Silver = GlassSuccessEffect.Freeze(new GradientStopCollection
     {
-        Color[] colors = [Color.FromRgb(0xFF, 0x3B, 0x6B), Color.FromRgb(0xFF, 0x9F, 0x1C), Color.FromRgb(0xFF, 0xE0, 0x4A), Color.FromRgb(0x3C, 0xE6, 0x7A),
-                          Color.FromRgb(0x2E, 0xD4, 0xFF), Color.FromRgb(0x5B, 0x6C, 0xFF), Color.FromRgb(0xB1, 0x4B, 0xFF), Color.FromRgb(0xFF, 0x3B, 0x6B)];
-        var stops = new GradientStopCollection();
-        for (int i = 0; i < colors.Length; i++) stops.Add(new GradientStop(Color.FromArgb(alpha, colors[i].R, colors[i].G, colors[i].B), i / (double)(colors.Length - 1)));
-        return stops;
-    }
+        new(Colors.White, 0), new(Color.FromRgb(249, 253, 255), .095),
+        new(Color.FromArgb(245, 215, 226, 238), .22), new(Color.FromArgb(210, 115, 129, 149), .42),
+        new(Color.FromArgb(125, 68, 79, 96), .59), new(Color.FromArgb(40, 100, 114, 132), .78),
+        new(Color.FromArgb(0, 140, 153, 170), 1)
+    });
+    internal static readonly TimeSpan SweepDuration = TimeSpan.FromMilliseconds(3600);
+    private double corner, stroke, phase;
+    private long started;
+    private Grid? resultHost;
+    private int revision;
+    private bool scanning;
 
     public ScanOverlay()
     {
-        var rimBrush = new LinearGradientBrush(Rainbow(), new Point(0, 0), new Point(1, 1)) { RelativeTransform = rimRotation };
-        var glowBrush = new LinearGradientBrush(Rainbow(110), new Point(0, 0), new Point(1, 1)) { RelativeTransform = rimRotation };
-        glow = new Border { BorderBrush = glowBrush, IsHitTestVisible = false };
-        rim = new Border { BorderBrush = rimBrush, IsHitTestVisible = false };
-        var beamFill = new LinearGradientBrush(new GradientStopCollection
+        IsHitTestVisible = false;
+        Visibility = Visibility.Collapsed;
+        Opacity = 0;
+        IsVisibleChanged += (_, _) =>
         {
-            new(Color.FromArgb(0, 255, 255, 255), 0), new(Color.FromArgb(70, 120, 220, 255), .45), new(Color.FromArgb(150, 255, 255, 255), .5),
-            new(Color.FromArgb(70, 255, 150, 230), .55), new(Color.FromArgb(0, 255, 255, 255), 1)
-        }, 90);
-        beam = new System.Windows.Shapes.Rectangle { Fill = beamFill, VerticalAlignment = VerticalAlignment.Top, RenderTransform = beamShift, IsHitTestVisible = false };
-        IsHitTestVisible = false; Visibility = Visibility.Collapsed; Opacity = 0;
-        Children.Add(beam); Children.Add(glow); Children.Add(rim);
+            if (!IsVisible && !scanning && Visibility == Visibility.Visible)
+            {
+                // Reset removes the result visual from our parent. WPF is still
+                // walking that parent's children while it propagates visibility.
+                int current = revision;
+                Dispatcher.InvokeAsync(() => { if (current == revision && !IsVisible) Reset(); });
+            }
+            else UpdateLight();
+        };
+        Unloaded += (_, _) => Reset();
     }
 
-    /// <summary>Show and animate the overlay over a picture of the given size; <paramref name="cornerRadius"/> follows the picture's rounded corners.</summary>
-    public void Start(double width, double height, double cornerRadius)
+    internal void UpdateLight()
     {
-        double shorter = Math.Min(width, height);
-        double rimWidth = Math.Max(3, shorter * 0.004), glowWidth = rimWidth * 3.2, beamHeight = Math.Max(70, height * 0.16);
-        rim.BorderThickness = new Thickness(rimWidth); rim.CornerRadius = new CornerRadius(cornerRadius);
-        glow.BorderThickness = new Thickness(glowWidth); glow.CornerRadius = new CornerRadius(cornerRadius + glowWidth / 2); glow.Margin = new Thickness(0);
-        beam.Height = beamHeight;
-        Clip = new RectangleGeometry(new Rect(0, 0, width, height), cornerRadius, cornerRadius);
-        BeginAnimation(OpacityProperty, null);
-        Visibility = Visibility.Visible;
         if (!Motion.Enabled)
         {
-            Opacity = 1; beamShift.Y = height / 2 - beamHeight / 2; return;   // reduced motion: a still rainbow rim, no movement
+            StopResult();
+            if (scanning)
+            {
+                BeginAnimation(OpacityProperty, null);
+                Opacity = 1;
+            }
+            else if (IsVisible) HideRim();
         }
-        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
-        rimRotation.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(3.2)) { RepeatBehavior = RepeatBehavior.Forever });
-        beamShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-beamHeight, height, TimeSpan.FromSeconds(1.7))
-        { RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+        if (!IsVisible || !Motion.Enabled)
+        {
+            lead.BeginAnimation(MatrixTransform.MatrixProperty, null);
+            echo.BeginAnimation(MatrixTransform.MatrixProperty, null);
+            if (IsVisible) InvalidateVisual();
+        }
+        else if (scanning && !lead.HasAnimatedProperties) InvalidateVisual();
     }
 
-    /// <summary>Fade out and collapse; safe to call when it was never started.</summary>
-    public void Stop()
+    protected override void OnRender(DrawingContext dc)
     {
-        void Hide()
+        base.OnRender(dc);
+        var bounds = new Rect(RenderSize);
+        double shorter = Math.Min(bounds.Width, bounds.Height);
+        if (shorter <= stroke || stroke <= 0) return;
+        double radius = Math.Min(corner, shorter / 2);
+        var rim = bounds;
+        rim.Inflate(-stroke / 2, -stroke / 2);
+        double r = Math.Max(0, radius - stroke / 2);
+        dc.DrawRoundedRectangle(null, new Pen(SystemParameters.HighContrast ? SystemColors.HighlightBrush : Track, stroke), rim, r, r);
+        if (!Motion.Enabled || !IsVisible || (!scanning && !lead.HasAnimatedProperties)) return;
+
+        // A path clock follows real arc length, including the corners. The drawing
+        // and pens stay put. Only the two shared brush transforms travel each frame.
+        var path = PathGeometry.CreateFromGeometry(new RectangleGeometry(rim, r, r));
+        path.Freeze();
+        var elapsed = Stopwatch.GetElapsedTime(started);
+        double reach = Math.Min(shorter * .86, (bounds.Width + bounds.Height) * .265);
+        Highlight(lead, phase, reach, 1);
+        Highlight(echo, phase + .465, reach * .74, .82);
+
+        void Highlight(MatrixTransform light, double offset, double length, double strength)
         {
-            rimRotation.BeginAnimation(RotateTransform.AngleProperty, null); beamShift.BeginAnimation(TranslateTransform.YProperty, null);
-            BeginAnimation(OpacityProperty, null); Opacity = 0; Visibility = Visibility.Collapsed;
+            var clock = new MatrixAnimationUsingPath
+            {
+                PathGeometry = path, Duration = SweepDuration,
+                RepeatBehavior = RepeatBehavior.Forever
+            }.CreateClock();
+            light.ApplyAnimationClock(MatrixTransform.MatrixProperty, clock);
+            // Preserve the phase when WPF rebuilds the drawing on resize.
+            clock.Controller!.SeekAlignedToLastTick(elapsed + SweepDuration * offset, TimeSeekOrigin.BeginTime);
+            void Stroke(double width, double opacity)
+            {
+                if (width >= shorter / 2) return;
+                var brush = new RadialGradientBrush(Silver)
+                {
+                    MappingMode = BrushMappingMode.Absolute, Center = new Point(), GradientOrigin = new Point(),
+                    RadiusX = length, RadiusY = length, Transform = light, Opacity = opacity * strength
+                };
+                var frame = bounds;
+                frame.Inflate(-width / 2, -width / 2);
+                double curve = Math.Max(0, radius - width / 2);
+                dc.DrawRoundedRectangle(null, new Pen(brush, width), frame, curve, curve);
+            }
+            // Overlapping translucent strokes approximate the inward light falloff
+            // without a blur shader, a full-image opacity mask or a bitmap copy.
+            Stroke(stroke * 8, .016);
+            Stroke(stroke * 5.7, .027);
+            Stroke(stroke * 4, .041);
+            Stroke(stroke * 2.8, .066);
+            Stroke(stroke * 1.95, .105);
+            Stroke(stroke * 1.42, .17);
+            Stroke(stroke, 1);
         }
-        if (!Motion.Enabled || Visibility != Visibility.Visible) { Hide(); return; }
-        var fade = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(520)) { BeginTime = TimeSpan.FromMilliseconds(180) };
-        fade.Completed += (_, _) => Hide();
-        BeginAnimation(OpacityProperty, fade);
+    }
+
+    public void Start(double width, double height, double cornerRadius) =>
+        Start(width, height, cornerRadius, ScanTask.Read);
+
+    internal void Start(double width, double height, double cornerRadius, ScanTask task)
+    {
+        double thickness = Math.Clamp(Math.Min(width, height) * .003, 2, 5);
+        StartRim(cornerRadius, thickness, task);
+        Clip = new RectangleGeometry(new Rect(0, 0, width, height), cornerRadius, cornerRadius);
+    }
+
+    // Stretch to the workspace's actual result slot, including on resize or DPI changes.
+    internal void StartRim(double cornerRadius = 9, double thickness = 1.5, ScanTask task = ScanTask.Read)
+    {
+        revision++;
+        StopResult();
+        Clip = null;
+        corner = cornerRadius;
+        stroke = thickness;
+        if (!lead.HasAnimatedProperties)
+        {
+            started = Stopwatch.GetTimestamp();
+            phase = task is ScanTask.Translate or ScanTask.Cutout ? .225 : .04;
+        }
+        scanning = true;
+        Visibility = Visibility.Visible;
+        InvalidateVisual();
+        FadeTo(1, Motion.HoverDuration, Motion.Out);
+    }
+
+    internal void Complete(Grid host, FrameworkElement result)
+    {
+        if (!scanning) return;
+        if (!Motion.Enabled || !IsVisible || !result.IsVisible) { Reset(); return; }
+        resultHost = host;
+        _ = GlassSuccessEffect.PlayOcrAsync(host, result, corner);
+        Fade(Motion.PaletteDuration, Motion.InOut);
+    }
+
+    public void Stop() => Fade(Motion.HoverDuration, Motion.Out);
+
+    private void Fade(TimeSpan duration, IEasingFunction curve)
+    {
+        if (!scanning) return;
+        scanning = false;
+        revision++;
+        FadeTo(0, duration, curve);
+    }
+
+    private void FadeTo(double value, TimeSpan duration, IEasingFunction curve)
+    {
+        double from = Opacity;
+        BeginAnimation(OpacityProperty, null);
+        Opacity = value;
+        if (!Motion.Enabled || !IsVisible || Math.Abs(from - value) < .001)
+        {
+            if (value == 0) HideRim();
+            return;
+        }
+        int current = revision;
+        var fade = Motion.Tween(from, value, duration, curve);
+        if (value == 0) fade.Completed += (_, _) => { if (revision == current) HideRim(); };
+        Motion.StartAtCurrentFrame(this, OpacityProperty, fade);
+    }
+
+    internal void Reset()
+    {
+        StopResult();
+        HideRim();
+    }
+
+    private void StopResult()
+    {
+        if (resultHost != null) GlassSuccessEffect.Stop(resultHost);
+        resultHost = null;
+    }
+
+    private void HideRim()
+    {
+        scanning = false;
+        revision++;
+        BeginAnimation(OpacityProperty, null);
+        Opacity = 0;
+        Visibility = Visibility.Collapsed;
+        UpdateLight();
     }
 }

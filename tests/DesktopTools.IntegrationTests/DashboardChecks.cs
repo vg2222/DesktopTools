@@ -53,8 +53,8 @@ internal static class DashboardChecks
         {
             foreach (var feature in DesktopTools.Core.FeatureAvailability.All) feature.Write(s, false);
             s.Animations = false;
-        }), "Could not migrate legacy tool settings");
-        Check(DesktopTools.Core.FeatureAvailability.All.All(f => f.Read(controller.Settings)), "Legacy disabled tools remained unavailable");
+        }), "Could not turn off tools");
+        Check(DesktopTools.Core.FeatureAvailability.All.All(f => !f.Read(controller.Settings)), "Stored disabled tools were turned back on");
         controller.OpenMain();
         var main = Field<MainWindow>(controller, "main");
         try
@@ -68,12 +68,24 @@ internal static class DashboardChecks
             Check(!Walk(main).OfType<Button>().Single(b => (b.Tag as string) == "launch-pin").IsEnabled,
                 "Pin without a capture became launchable");
             var recorderShortcut = DesktopTools.Core.FeatureShortcutCatalog.All.Single(e => e.Action == "Recorder");
+            controller.UpdateSettings(s => DesktopTools.Core.FeatureShortcutCatalog.SetEnabled(s, recorderShortcut, true));
+            main.Navigate("Feature:record"); main.UpdateLayout();
+            await main.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+            var availability = Walk(main).OfType<CheckBox>().Single(b => Equals(b.Tag, "available-record"));
+            var shortcutSwitch = Walk(main).OfType<CheckBox>().Single(b => Equals(b.Tag, "shortcut-enabled-Recorder"));
+            Check(!shortcutSwitch.IsEnabled && shortcutSwitch.IsChecked == true &&
+                !DesktopTools.Core.FeatureShortcutCatalog.Bindings(controller.Settings).ContainsKey("Recorder"), "A disabled tool should keep its shortcut preference without registering it");
+            var openRecorder = Walk(main).OfType<Button>().Single(b => Equals(b.Tag, "feature-launch-record"));
+            Check(!openRecorder.IsEnabled, "Disabled recorder settings still offered to launch the tool");
+            availability.IsChecked = true;
+            Check(shortcutSwitch.IsEnabled && openRecorder.IsEnabled && controller.Settings.ScreenRecorderEnabled,
+                "Turning the tool back on did not restore its shortcut control: " + controller.Status);
             controller.UpdateSettings(s => DesktopTools.Core.FeatureShortcutCatalog.SetEnabled(s, recorderShortcut, false));
             main.Navigate("Home"); main.UpdateLayout();
             Field<TextBox>(main, "dashboardSearch").Text = L.T("Screen recorder"); main.UpdateLayout();
             Check(Walk(main).OfType<Button>().Single(b => b.IsVisible && (b.Tag as string) == "launch-record").IsEnabled, "Shortcut toggle disabled recorder launch");
             var saved = new DesktopTools.Core.SettingsStore(Path.Combine(Environment.CurrentDirectory, "artifacts", "smoke-settings")).Load();
-            Check(DesktopTools.Core.FeatureAvailability.All.All(f => f.Read(saved)), "Available tools were not persisted");
+            Check(saved.ScreenRecorderEnabled && !saved.DrawingEnabled, "Tool availability was not persisted");
             Check(!DesktopTools.Core.FeatureShortcutCatalog.IsEnabled(saved, recorderShortcut), "Disabled shortcut was not persisted");
             foreach (var (detail, firstSetting) in new[]
             {
@@ -102,7 +114,12 @@ internal static class DashboardChecks
     public static async Task RunAsync()
     {
         using var controller = new AppController(true);
-        Check(controller.UpdateSettings(s => { s.HomeFavorites = ["capture", "draw", "record", "notes"]; s.CaptureEnabled = s.ScreenRecorderEnabled = s.DrawingEnabled = s.FloatingNotesEnabled = true; }),
+        Check(controller.UpdateSettings(s =>
+        {
+            s.HomeFavorites = new DesktopTools.Core.AppSettings().HomeFavorites;
+            s.NavigationLayout = "Left sidebar";
+            s.CaptureEnabled = s.ScreenRecorderEnabled = s.DrawingEnabled = s.FloatingNotesEnabled = true;
+        }),
             "Could not establish dashboard test settings: " + controller.Status);
         controller.OpenMain();
         var main = Field<MainWindow>(controller,"main");
@@ -116,17 +133,49 @@ internal static class DashboardChecks
             Check(DesktopTools.Native.AppCapturePrivacy.ShouldHide(main, privacy) && !DesktopTools.Native.AppCapturePrivacy.ShouldHide(other, privacy), "Main and feature privacy not independent");
             note.Close(); other.Close();
 
+            var field = Field<TextBox>(main, "dashboardSearch");
+            var frame = Field<Border>(main, "deskSearchFrame");
+            var results = Field<StackPanel>(main, "deskSearchResults");
+            void SearchAction(string method) => typeof(MainWindow).GetMethod(method,
+                BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, null);
+            L.Use("en");
+            Motion.AppEnabled = true;
+            Motion.Style = "Smooth";
+            SearchAction("OpenSearch");
+            Check(!Motion.Enabled || frame.Opacity < 1, "The palette skipped its entrance");
+            field.Text = "screen recorder";
+            var first = results.Children[0];
+            field.Text = "screen recorder ";
+            Check(ReferenceEquals(first, results.Children[0]), "Unchanged matches were rebuilt while typing");
+            field.Text = "zzzz-no-match";
+            field.Text = "record";
+            Check(results.Children.Count > 1, "Rapid edits left stale results");
+            SearchAction("CloseSearch");
+            Check(frame.Opacity == 1 && frame.RenderTransform.Value.IsIdentity, "Close left a partial search frame");
+            Motion.Style = "Minimal";
+            SearchAction("OpenSearch");
+            field.Text = "recorder";
+            Check(frame.RenderTransform.Value.IsIdentity && results.RenderTransform.Value.IsIdentity, "Minimal search moved");
+            SearchAction("CloseSearch");
+            Motion.AppEnabled = false;
+            SearchAction("OpenSearch");
+            Check(frame.Opacity == 1 && results.Opacity == 1, "Disabled animations left a dimmed palette");
+            SearchAction("CloseSearch");
+
             foreach(var language in L.Languages)
             foreach(var theme in new[]{"Light","Dark"})
             {
                 L.Use(language); controller.UpdateSettings(s=>{s.Theme=theme;s.Animations=false;});
                 main.Width=1120;main.Height=800;main.Navigate("Home"); await Task.Delay(70);main.UpdateLayout();
                 Check(!Walk(main).OfType<CheckBox>().Any(),"Home remains a settings wall");
-                Check(Walk(main).OfType<Button>().Count(b=>(b.Tag as string)?.StartsWith("launch-")==true)==4,"Default favorites missing");
+                var launches = Walk(main).OfType<Button>().Where(b => b.IsVisible)
+                    .Select(b => b.Tag as string).Where(tag => tag?.StartsWith("launch-") == true || tag?.StartsWith("hub-") == true).ToArray();
+                Check(launches.SequenceEqual(new[] { "launch-capture", "launch-record", "launch-notes", "hub-images", "launch-aid-Stopwatch", "launch-qr" }),
+                    "Home did not show Capture, Record and the default pinned tools in order");
                 var bmp=new RenderTargetBitmap((int)main.ActualWidth,(int)main.ActualHeight,96,96,PixelFormats.Pbgra32);bmp.Render(main);
                 var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));using(var f=File.Create("home-a-"+language+"-"+theme+".png"))png.Save(f);
                 var search=Field<TextBox>(main,"dashboardSearch");search.Text=L.T("Screen recorder");main.UpdateLayout();
-                var result=Walk(main).OfType<Button>().FirstOrDefault(b=>(b.Tag as string)=="launch-record");Check(result!=null,"Localized search missing recorder");
+                var result=Walk(main).OfType<Button>().FirstOrDefault(b=>b.IsVisible && (b.Tag as string)=="launch-record");Check(result!=null,"Localized search missing recorder");
                 search.Text="zzzz-no-match";main.UpdateLayout();Check(Walk(main).OfType<TextBlock>().Any(t=>t.Text==L.T("No tools found")),"No search empty state");
                 Check(Walk(main).OfType<FrameworkElement>().Any(item => item.Tag as string == "search-empty-home" && item.IsVisible), "Home search needs a centered empty state");
                 Walk(main).OfType<Button>().Single(button => button.Tag as string == "search-clear-home").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -134,16 +183,22 @@ internal static class DashboardChecks
                 main.Navigate("Text tools");main.UpdateLayout();Check(Walk(main).OfType<Button>().Any(b=>(b.Tag as string)=="launch-ocr"),"OCR missing in text category");
             }
             L.Use("en"); main.Navigate("Home"); main.UpdateLayout();
-            var mediaFilter = Walk(main).OfType<Button>().SingleOrDefault(b => (b.Tag as string) == "filter-Media tools");
-            Check(mediaFilter != null, "Home category filters missing");
-            mediaFilter!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); main.UpdateLayout();
-            var filtered = Walk(main).OfType<Button>().Where(b => b.IsVisible && (b.Tag as string)?.StartsWith("launch-") == true).ToArray();
-            Check(filtered.Length == 3 && filtered.Any(b => (b.Tag as string) == "launch-images") && filtered.Any(b => (b.Tag as string) == "launch-video"), "Category filter must show images, video and eyedropper: " + string.Join(", ", filtered.Select(b => b.Tag)));
+            var allTools = Walk(main).OfType<Button>().SingleOrDefault(b => b.IsVisible && Equals(b.Tag, "nav-All tools"));
+            Check(allTools != null, "All tools is missing from navigation");
+            allTools!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); main.UpdateLayout();
+            var toolTags = Walk(main).OfType<Button>().Where(b => b.IsVisible).Select(b => b.Tag as string).ToArray();
+            Check(new[] { "launch-images", "launch-video", "launch-color", "launch-qr", "launch-notes" }.All(toolTags.Contains),
+                "All tools is missing media or other category tools");
+            Check(Walk(main).OfType<TextBlock>().Any(label => label.IsVisible && label.Text == L.T("Media tools")),
+                "All tools did not keep its media category heading");
             Field<TextBox>(main, "dashboardSearch").Text = "recorder"; main.UpdateLayout();
-            Check(!Walk(main).OfType<Button>().Any(b => b.IsVisible && (b.Tag as string) == "launch-record"), "Search escaped selected category");
+            Check(Walk(main).OfType<Button>().Any(b => b.IsVisible && Equals(b.Tag, "launch-record")), "Global search must find tools from other tabs");
+            allTools.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Field<TextBox>(main, "dashboardSearch").Text.Length == 0 && Field<string>(main, "currentPage") == "All tools",
+                "Clicking All tools while searching did not return to its catalog");
             main.Navigate("Capture tools");main.UpdateLayout();
             main.Navigate("Utilities"); main.UpdateLayout();
-            Check(!Walk(main).OfType<CheckBox>().Any(b => (b.Tag as string)?.StartsWith("available-") == true), "Feature settings still have availability switches");
+            Check(!Walk(main).OfType<CheckBox>().Any(b => (b.Tag as string)?.StartsWith("available-") == true), "The generic Utilities page contains an individual tool's availability switch");
             Check(Walk(main).OfType<CheckBox>().Any(b => (b.Tag as string) == "shortcut-enabled-Recorder"), "Recorder settings lack shortcut switch");
             Check(controller.Settings.ScreenRecorderEnabled, "Recorder unavailable after migration");
             main.Navigate("Capture tools"); main.UpdateLayout();
@@ -158,13 +213,13 @@ internal static class DashboardChecks
                 !Walk(main).OfType<TextBlock>().Any(t => t.IsVisible && t.Text == "Draw / interact"), "Shortcut tab/search mixed scopes");
             main.Navigate("Capture tools"); main.UpdateLayout();
             var star=Walk(main).OfType<Button>().First(b=>(b.Tag as string)=="favorite-record");star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(!controller.Settings.HomeFavorites.Contains("record"),"Unpin failed");star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(controller.Settings.HomeFavorites.Contains("record"),"Pin failed");
+            Check(controller.Settings.HomeFavorites.Contains("record"),"Pin failed");star.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(!controller.Settings.HomeFavorites.Contains("record"),"Unpin failed");
             controller.UpdateSettings(s=>DesktopTools.Core.FeatureShortcutCatalog.SetEnabled(s, DesktopTools.Core.FeatureShortcutCatalog.All.Single(e=>e.Action=="Recorder"), false));main.Navigate("Home");main.UpdateLayout();Check(Walk(main).OfType<Button>().First(b=>(b.Tag as string)=="launch-record").IsEnabled,"Shortcut disabled feature launch");
-            foreach(var destination in new[]{"Capture tools","Presentation tools","Media tools","Text tools","Desktop utilities","Draw","Capture","Present","Utilities","Profiles","Shortcuts","Settings","About"}){main.Navigate(destination); main.UpdateLayout();}
+            foreach(var destination in new[]{"Capture tools","Presentation tools","Media tools","Text tools","Desktop utilities","Draw","Capture","Present","Utilities","Shortcuts","Settings","About"}){main.Navigate(destination); main.UpdateLayout();}
             foreach (string theme in new[] { "Light", "Dark" })
             {
                 L.Use("ru"); controller.UpdateSettings(s => s.Theme = theme);
-                foreach (string destination in new[] { "Capture tools", "Presentation tools", "Media tools", "Text tools", "Desktop utilities", "Profiles", "Settings", "Shortcuts", "Draw", "Capture", "About" })
+                foreach (string destination in new[] { "Capture tools", "Presentation tools", "Media tools", "Text tools", "Desktop utilities", "Settings", "Shortcuts", "Draw", "Capture", "About" })
                 {
                     main.Navigate(destination); main.UpdateLayout();
                     var rendered = new RenderTargetBitmap((int)main.ActualWidth, (int)main.ActualHeight, 96,96,PixelFormats.Pbgra32); rendered.Render(main);
@@ -200,7 +255,7 @@ internal static class DashboardChecks
             }
             typeof(AppController).GetMethod("ShowCaptureNotice", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(controller, new object?[] { null, null });
             var captureNotice = Field<Window>(controller, "captureNotice"); Check((captureNotice.Tag as string) == "Notifications", "Screenshot notice bypasses feature privacy");
-            Check(captureNotice.Content is Border captureSurface && captureSurface.Margin == new Thickness(0) && captureSurface.CornerRadius.TopLeft == 22, "Screenshot notice surface mismatch"); captureNotice.Close();
+            Check(captureNotice.Content is Border captureSurface && captureSurface.Margin == new Thickness(0, 12, 0, 12) && captureSurface.CornerRadius == new CornerRadius(28), "Screenshot notice surface mismatch"); captureNotice.Close();
             main.Navigate("Settings"); typeof(MainWindow).GetField("settingsTab", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(main,"Privacy"); main.Navigate("Settings"); main.UpdateLayout();
             var privacyFeatures = Walk(main).OfType<Expander>().Single(e => (e.Tag as string) == "privacy-features");
             Check(privacyFeatures.IsExpanded, "Privacy controls should start visible for review");

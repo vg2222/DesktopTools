@@ -7,9 +7,10 @@ public static class CaptureAutoSave
 {
     public const string Mode = "Clipboard and folder";
 
-    /// <summary>The chosen save location, or Pictures\DesktopTools until one is chosen.</summary>
-    public static string ResolveDirectory(string? chosen, string picturesFolder) =>
-        string.IsNullOrWhiteSpace(chosen) ? Path.Combine(picturesFolder, "DesktopTools") : chosen;
+    public static string ResolveDirectory(string? chosen, string picturesFolder, string? screenshotsFolder = null) =>
+        !string.IsNullOrWhiteSpace(chosen) ? chosen :
+        !string.IsNullOrWhiteSpace(screenshotsFolder) ? screenshotsFolder :
+        Path.Combine(picturesFolder, "Screenshots");
 
     /// <summary>
     /// A timestamped PNG name that is not taken. Two captures in the same second get -2, -3 and so on; nothing is ever overwritten.

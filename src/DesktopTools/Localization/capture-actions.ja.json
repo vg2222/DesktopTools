@@ -1,0 +1,16 @@
+{
+  "Move toolbar between top and bottom": "ツールバーの位置を上下に切り替える",
+  "Original image": "元の画像",
+  "Share": "共有",
+  "Marked copy": "注釈付きのコピー",
+  "Copy original PNG path": "元の PNG ファイルのパスをコピー",
+  "Read QR": "QR コードを読み取る",
+  "No QR code found.": "QR コードが見つかりませんでした。",
+  "Check the source and target languages, then choose Translate.": "翻訳元と翻訳先の言語を確認し、「翻訳」を選択してください。",
+  "Copy file": "ファイルをコピー",
+  "Off": "オフ",
+  "{0}s": "{0}秒",
+  "3 s": "3 秒",
+  "Restore default": "既定値に戻す",
+  "Unsaved changes": "未保存の変更"
+}

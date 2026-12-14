@@ -19,6 +19,7 @@ public sealed class CaptureHistoryEntry
     public int PixelWidth { get; }
     public int PixelHeight { get; }
     public BitmapSource Thumbnail { get; }
+    internal string? SuggestedName { get; init; }
     internal long DecodedBytes { get; }
     internal CaptureHistoryEntry(BitmapSource frozen, long decodedBytes)
     {
@@ -54,7 +55,7 @@ public sealed class CaptureHistoryEntry
     }
     private static BitmapSource MakeThumbnail(BitmapSource source)
     {
-        const double maxWidth = 360, maxHeight = 200;
+        const double maxWidth = 672, maxHeight = 378;
         double scale = Math.Min(1, Math.Min(maxWidth / source.PixelWidth, maxHeight / source.PixelHeight));
         if (scale >= 1) return source;
         var thumbnail = new TransformedBitmap(source, new ScaleTransform(scale, scale));
@@ -74,6 +75,7 @@ public sealed class CaptureHistory
     private readonly IReadOnlyList<CaptureHistoryEntry> _view;
     private long _bytes;
     public IReadOnlyList<CaptureHistoryEntry> Entries => _view;
+    internal event Action? Changed;
     /// <summary>When false (tests), compression runs inline instead of on the thread pool.</summary>
     internal bool CompressInBackground { get; init; } = true;
     public CaptureHistory(int maxEntries = 8, long maxBytes = 64L * 1024 * 1024)
@@ -82,7 +84,8 @@ public sealed class CaptureHistory
         if (maxBytes < 1) throw new ArgumentOutOfRangeException(nameof(maxBytes));
         _maxEntries = maxEntries; _maxBytes = maxBytes; _view = _entries.AsReadOnly();
     }
-    public void Add(BitmapSource image)
+    public void Add(BitmapSource image) => Add(image, null);
+    internal void Add(BitmapSource image, string? suggestedName)
     {
         ArgumentNullException.ThrowIfNull(image);
         long size = Size(image);
@@ -94,11 +97,26 @@ public sealed class CaptureHistory
         {
             _bytes -= _entries[^1].DecodedBytes; _entries.RemoveAt(_entries.Count - 1);
         }
-        var entry = new CaptureHistoryEntry(retained, size);
+        var entry = new CaptureHistoryEntry(retained, size) { SuggestedName = suggestedName };
         _entries.Insert(0, entry); _bytes += size;
         if (CompressInBackground) _ = Task.Run(entry.Compress);
         else entry.Compress();
+        Changed?.Invoke();
     }
-    public void Clear() { _entries.Clear(); _bytes = 0; }
+    internal bool Remove(Guid id)
+    {
+        int index = _entries.FindIndex(entry => entry.Id == id);
+        if (index < 0) return false;
+        _bytes -= _entries[index].DecodedBytes;
+        _entries.RemoveAt(index);
+        Changed?.Invoke();
+        return true;
+    }
+    public void Clear()
+    {
+        if (_entries.Count == 0) return;
+        _entries.Clear(); _bytes = 0;
+        Changed?.Invoke();
+    }
     private static long Size(BitmapSource image) => checked((((long)image.PixelWidth * Math.Max(32, image.Format.BitsPerPixel) + 7) / 8) * image.PixelHeight);
 }

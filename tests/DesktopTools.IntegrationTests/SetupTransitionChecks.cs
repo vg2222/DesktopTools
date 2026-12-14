@@ -34,6 +34,19 @@ internal static class SetupTransitionChecks
     private static string PageTitle(StackPanel page) =>
         page.Children.OfType<TextBlock>().First().Text;
 
+    private static async Task CheckFadeAsync(StackPanel page)
+    {
+        await Task.Delay(32);
+        Check(page.RenderTransform.Value.IsIdentity && page.Opacity is > 0 and < 1,
+            "Setup page did not start fading in place");
+        for (int i = 0; i < 75 && (page.Opacity < 1 || page.OpacityMask != null); i++)
+        {
+            await Task.Delay(20);
+            Check(page.RenderTransform.Value.IsIdentity, "Setup transition moved controls");
+        }
+        Check(page.Opacity == 1 && page.OpacityMask == null, "Setup fade did not settle");
+    }
+
     internal static async Task RunAsync()
     {
         using var controller = new AppController(true);
@@ -58,14 +71,10 @@ internal static class SetupTransitionChecks
         Check(controller.Settings.Setup.Step == 1, "Forward navigation did not persist its page");
         if (Motion.Enabled)
         {
-            await Task.Delay(30);
-            Check(pageHost.Children.Count == 2, $"Forward transition did not retain outgoing and incoming pages (children={pageHost.Children.Count}, loaded={forwardPage.IsLoaded}, motion={Motion.Enabled})");
-            Check(forwardPage.RenderTransform is TranslateTransform && ((TranslateTransform)forwardPage.RenderTransform).X > 0,
-                $"Forward page did not enter from the right (offset={((TranslateTransform)forwardPage.RenderTransform).X}, pageClock={forwardPage.HasAnimatedProperties}, transformClock={((TranslateTransform)forwardPage.RenderTransform).HasAnimatedProperties})");
-            Check(forwardPage.HasAnimatedProperties && ((TranslateTransform)forwardPage.RenderTransform).HasAnimatedProperties,
-                "Forward page did not use slide and fade animation clocks");
+            Check(pageHost.Children.Count == 1, "Forward transition retained the previous layout");
+            await CheckFadeAsync(forwardPage);
         }
-        await Task.Delay(260);
+        for (int i = 0; i < 75 && pageHost.Children.Count != 1; i++) await Task.Delay(20);
         surface.UpdateLayout();
         Check(pageHost.Children.Count == 1 && PageTitle(forwardPage).Length > 0,
             "Forward transition did not settle on one page");
@@ -75,22 +84,19 @@ internal static class SetupTransitionChecks
         Check(controller.Settings.Setup.Step == 0, "Back navigation did not persist its page");
         if (Motion.Enabled)
         {
-            await Task.Delay(30);
-            Check(backwardPage.RenderTransform is TranslateTransform backwardOffset && backwardOffset.X < 0,
-                "Back page did not enter from the left");
+            await CheckFadeAsync(backwardPage);
         }
-        await Task.Delay(260);
+        for (int i = 0; i < 75 && pageHost.Children.Count != 1; i++) await Task.Delay(20);
 
         string theme = controller.Settings.Theme == "Dark" ? "Light" : "Dark";
         var samePage = Field<StackPanel>(setup, "content");
-        Walk(pageHost).OfType<Button>().Single(button => button.Content as string == DesktopTools.Localization.L.T(theme))
+        Walk(pageHost).OfType<Button>().Single(button => Equals(button.Tag, "setup-theme-" + theme))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(controller.Settings.Theme == theme, "Same-page appearance change did not persist");
         Check(ReferenceEquals(samePage, Field<StackPanel>(setup, "content")) && pageHost.Children.Count == 1,
             "Same-page appearance change created a page transition");
-        Check(!samePage.HasAnimatedProperties &&
-              samePage.RenderTransform is TranslateTransform samePageOffset && !samePageOffset.HasAnimatedProperties,
-            "Same-page appearance rebuild retained page animation clocks");
+        Check(samePage.RenderTransform.Value.IsIdentity && samePage.Opacity == 1 && samePage.OpacityMask == null,
+            "Same-page appearance change replayed the entrance");
 
         Click(surface, "setup-next");
         Click(surface, "setup-next");
@@ -99,12 +105,14 @@ internal static class SetupTransitionChecks
         var latestPage = Field<StackPanel>(setup, "content");
         // Wait for the latest animation to finish instead of a fixed delay (its clock can start a frame late),
         // then give any stale transition time to fire so the assertions below still catch it.
-        for (int i = 0; i < 100 && pageHost.Children.Count != 1; i++) await Task.Delay(20);
+        for (int i = 0; i < 100 && (pageHost.Children.Count != 1 || latestPage.Opacity < 1 || latestPage.OpacityMask != null); i++) await Task.Delay(20);
         await Task.Delay(300);
         surface.UpdateLayout();
         Check(controller.Settings.Setup.Step == 2, "Rapid navigation lost the latest requested page");
         Check(pageHost.Children.Count == 1 && ReferenceEquals(pageHost.Children[0], latestPage),
             "A stale transition replaced or retained the latest page");
+        Check(latestPage.RenderTransform.Value.IsIdentity && latestPage.Opacity == 1 && latestPage.OpacityMask == null,
+            "Rapid navigation left the latest page shifted or dimmed");
         Check(PageTitle(latestPage) == DesktopTools.Localization.L.T("Your keyboard, your shortcuts"),
             "Rapid navigation rendered stale setup content");
 
@@ -116,8 +124,7 @@ internal static class SetupTransitionChecks
         Check(pageHost.Children.Count == 1 && ReferenceEquals(pageHost.Children[0], reducedPage),
             "Reduced motion retained an outgoing setup page");
         Check(!reducedPage.HasAnimatedProperties &&
-              reducedPage.RenderTransform is TranslateTransform reducedOffset &&
-              !reducedOffset.HasAnimatedProperties && Math.Abs(reducedOffset.X) < .001 &&
+              reducedPage.RenderTransform.Value.IsIdentity &&
               Math.Abs(reducedPage.Opacity - 1) < .001,
             "Reduced motion retained page animation state");
 

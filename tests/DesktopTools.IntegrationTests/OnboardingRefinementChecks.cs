@@ -51,18 +51,31 @@ internal static class OnboardingRefinementChecks
             main.UpdateLayout();
             Check(!setup.IsVisible && new WindowInteropHelper(setup).Handle == 0, "Setup created a separate native window");
             Check(Walk(main).OfType<Grid>().Any(g => Equals(g.Tag, "app-modal")), "Setup is not inside the main window");
-            Check(Walk(main).OfType<TextBlock>().Any(t => t.Text == "Live preview"), "Appearance preview missing");
+            var previews = Walk(main).OfType<Button>().Where(b => b.IsVisible && b.ActualWidth > 0).Select(b => b.Tag as string).ToHashSet();
+            Check(new[] { "System", "Light", "Dark" }.All(name => previews.Contains("setup-theme-" + name))
+                && AppSettings.CaptureDeskPalettes.All(name => previews.Contains("setup-palette-" + name)), "Appearance previews missing");
             Render(main, Path.Combine(original, "onboarding-appearance.png"));
             Click(main, "setup-next"); Click(main, "setup-next"); main.UpdateLayout();
             var switches = Walk(main).OfType<CheckBox>().Where(b => (b.Tag as string)?.StartsWith("shortcut-enabled-") == true).ToArray();
             Check(switches.Length == FeatureShortcutCatalog.All.Count, "Setup omitted shortcut switches");
             foreach (var entry in FeatureShortcutCatalog.All)
                 Check(FeatureShortcutCatalog.IsEnabled(controller.Settings, entry) == !entry.Optional, "Incorrect initial shortcut state: " + entry.Action);
-            foreach (var item in switches)
+            var categories = Walk(main).OfType<RadioButton>().Where(b => (b.Tag as string)?.StartsWith("setup-category-") == true).ToArray();
+            var visited = new System.Collections.Generic.HashSet<CheckBox>();
+            foreach (var category in categories)
             {
-                var thumb = (FrameworkElement)item.Template.FindName("Thumb", item);
-                Check(((TranslateTransform)thumb.RenderTransform).X == (item.IsChecked == true ? 20 : 0), "Switch thumb does not match its state");
+                category.IsChecked = true;
+                main.UpdateLayout();
+                foreach (var item in switches.Where(item => item.IsVisible))
+                {
+                    visited.Add(item);
+                    var thumb = (FrameworkElement)item.Template.FindName("Thumb", item);
+                    Check(((TranslateTransform)thumb.RenderTransform).X == (item.IsChecked == true ? 20 : 0), "Switch thumb does not match its state");
+                }
             }
+            Check(visited.Count == switches.Length, "Not all shortcut switches are reachable from the setup categories");
+            categories[0].IsChecked = true;
+            main.UpdateLayout();
             var recorder = FeatureShortcutCatalog.All.Single(e => e.Action == "Recorder");
             var toggle = switches.Single(b => Equals(b.Tag, "shortcut-enabled-Recorder"));
             controller.UpdateSettings(s => s.ScreenRecorderEnabled = true);
@@ -98,7 +111,7 @@ internal static class OnboardingRefinementChecks
             timer.Start(); controller.RecordFeatureShortcut(recorder);
             if (modalError != null) throw modalError;
             Check(nested && Walk(main).OfType<Grid>().Count(g => Equals(g.Tag, "app-modal")) == 1, "Nested modal did not restore setup");
-            Click(main, "setup-next"); Click(main, "setup-next");
+            Click(main, "setup-next"); Click(main, "setup-next"); Click(main, "setup-next");
             Check(controller.Settings.Setup.Status == SetupStatus.Completed, "Setup completion not saved");
             Check(!Walk(main).OfType<Grid>().Any(g => Equals(g.Tag, "app-modal")), "Finished setup retained overlay");
             Check(((Grid)main.Content).Children.OfType<FrameworkElement>().All(e => e.IsEnabled && e.Effect == null), "Setup retained disabled/blurred app");
@@ -131,7 +144,7 @@ internal static class OnboardingRefinementChecks
             }
             var qr = new QrCodeWindow(_ => { }); qr.Show(); await Task.Delay(50);
             Render(qr, Path.Combine(original, "qr-refined-empty.png"));
-            Walk(qr).OfType<TextBox>().Single().Text = "https://example.com";
+            Walk(qr).OfType<TextBox>().Single(field => field.AcceptsReturn).Text = "https://example.com";
             var deadline = DateTime.UtcNow.AddSeconds(3);
             while (!Walk(qr).OfType<Image>().Any(i => i.Source != null) && DateTime.UtcNow < deadline) await Task.Delay(40);
             Check(Walk(qr).OfType<Image>().Any(i => i.Source != null), "QR live preview did not generate");

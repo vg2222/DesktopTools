@@ -10,7 +10,7 @@ using DesktopTools.UI;
 namespace DesktopTools.Extras;
 
 /// <summary>The collection shares note objects with floating editors and owns no storage.</summary>
-internal sealed class NotesWindow : Window
+internal sealed class NotesWindow : ToolWorkspaceWindow
 {
     private readonly IReadOnlyList<FloatingNote> notes;
     private readonly TextBox search = new() { Name = "NotesSearch", MinWidth = 80 };
@@ -25,30 +25,37 @@ internal sealed class NotesWindow : Window
     private readonly MenuItem delete;
     private readonly DockPanel footer;
     private FloatingNote? selected;
+    private readonly Action createNote;
+    private readonly Func<bool> flushNotes;
 
     internal NotesWindow(IReadOnlyList<FloatingNote> notes, Action create, Action<FloatingNote> remove,
         Action<FloatingNote> openFloating, Func<bool> flush, bool topmost)
     {
         this.notes = notes;
+        this.flushNotes = flush;
+        createNote = () => { search.Clear(); create(); };
         Title = L.T("Floating notes"); Tag = "Floating notes";
         Width = 920; Height = 620; MinWidth = 700; MinHeight = 430;
         WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent;
-        ResizeMode = ResizeMode.CanResizeWithGrip; ShowInTaskbar = true;
+        ResizeMode = ResizeMode.CanResize; ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen; Topmost = topmost;
         var layout = new DockPanel();
-        var header = UtilityWindowChrome.Header(this, L.T("Notes"), Close, L.T("Close"), 20, allowMinimize: true);
+        var header = UtilityWindowChrome.Header(this, L.T("Notes"), Close, L.T("Close"), 20, allowMinimize: true, icon: "Notes");
         DockPanel.SetDock(header, Dock.Top); layout.Children.Add(header);
         var subtitle = Ui.Text(L.T("Your notes, saved automatically on this device."), 12, muted: true);
         subtitle.Margin = new Thickness(0, 0, 0, 18); DockPanel.SetDock(subtitle, Dock.Top); layout.Children.Add(subtitle);
         var columns = new Grid();
-        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
-        columns.ColumnDefinitions.Add(new ColumnDefinition());
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.33, GridUnitType.Star), MinWidth = 205, MaxWidth = 300 });
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.67, GridUnitType.Star) });
         var left = new DockPanel { Margin = new Thickness(0, 0, 18, 0) };
         var controls = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
-        void Create() { search.Clear(); create(); }
-        var add = Ui.Button(L.T("New note"), Create, true); add.Content = Ui.IconLabel("Plus", L.T("New note"), primary: true);
+        var add = Ui.Button(L.T("New note"), createNote, true); add.Content = Ui.IconLabel("Plus", L.T("New note"), primary: true);
         add.Name = "NewNote"; add.Margin = new Thickness(0, 0, 0, 10); add.HorizontalContentAlignment = HorizontalAlignment.Center;
         controls.Children.Add(add); AutomationProperties.SetName(search, L.T("Search notes"));
+        var documents = Ui.Button(L.T("Text editor"), () => new TextDocumentWindow { Topmost = WorkspaceOwner.Topmost }.Show());
+        documents.Name = "OpenTextEditor";
+        documents.Margin = new Thickness(0, 0, 0, 10);
+        controls.Children.Add(documents);
         var searchField = new Grid(); searchField.Children.Add(search);
         var hint = Ui.Text(L.T("Search notes"), 12, muted: true); hint.Margin = new Thickness(12, 0, 0, 0); hint.IsHitTestVisible = false;
         search.TextChanged += (_, _) => hint.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -56,7 +63,10 @@ internal sealed class NotesWindow : Window
         DockPanel.SetDock(controls, Dock.Top); left.Children.Add(controls);
         listStatus.Margin = new Thickness(4, 10, 0, 0); DockPanel.SetDock(listStatus, Dock.Bottom); left.Children.Add(listStatus);
         left.Children.Add(new ScrollViewer { Content = entries, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        columns.Children.Add(left);
+        var listPanel = Ui.Card(left, 12);
+        listPanel.Margin = new Thickness(0, 0, 12, 0);
+        left.Margin = new Thickness(0);
+        columns.Children.Add(listPanel);
         var right = new Grid(); Grid.SetColumn(right, 1); columns.Children.Add(right);
         var content = new DockPanel();
         var toolbar = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
@@ -80,28 +90,39 @@ internal sealed class NotesWindow : Window
         empty.Children.Add(Ui.Text(L.T("A place for your next thought"), 22, true));
         var detail = Ui.Text(L.T("Create a note and start typing. Changes save automatically. Keep any note on your desktop with Open as floating note."), 13, muted: true);
         detail.Margin = new Thickness(0, 12, 0, 20); empty.Children.Add(detail);
-        var first = Ui.Button(L.T("Create a note"), Create, true); first.HorizontalAlignment = HorizontalAlignment.Left; empty.Children.Add(first); right.Children.Add(empty);
+        var first = Ui.Button(L.T("Create a note"), createNote, true); first.HorizontalAlignment = HorizontalAlignment.Left; empty.Children.Add(first); right.Children.Add(empty);
         layout.Children.Add(columns);
         var card = Ui.Card(layout, 22); card.Margin = new Thickness(0); card.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(Border.BorderBrushProperty, "GlassRim"); Content = card;
         search.TextChanged += (_, _) => RefreshList();
-        PreviewKeyDown += (_, e) =>
-        {
-            if (Keyboard.Modifiers != ModifierKeys.Control) return;
-            if (e.Key == Key.N) { Create(); e.Handled = true; }
-            else if (e.Key == Key.F) { search.Focus(); search.SelectAll(); e.Handled = true; }
-            else if (e.Key == Key.S) { flush(); e.Handled = true; }
-        };
+        PreviewKeyDown += (_, e) => OnWorkspaceKeyDown(e);
         Closing += (_, e) => { if (!flush()) e.Cancel = true; };
         Closed += (_, _) => { menu.IsOpen = false; editor.Dispose(); };
         Refresh(); Motion.WindowEntrance(this);
     }
-    internal void Select(FloatingNote note) { selected = note; Refresh(); editor.BodyEditor.Focus(); }
+
+    protected override void OnWorkspaceKeyDown(KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control) return;
+        if (e.Key == Key.N) { createNote(); e.Handled = true; }
+        else if (e.Key == Key.F) { search.Focus(); search.SelectAll(); e.Handled = true; }
+        else if (e.Key == Key.S) { flushNotes(); e.Handled = true; }
+    }
+    internal void Select(FloatingNote note)
+    {
+        bool changed = selected != note;
+        selected = note;
+        Refresh();
+        editor.BodyEditor.Focus();
+        if (changed && sheet.IsVisible) Motion.Transition(sheet);
+    }
     internal void SetSaved(bool saved, bool failed = false)
     {
         // Saving is automatic; only show the footer when something needs attention.
         status.Text = failed ? L.T("Could not save your changes") : "";
         retry.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
+        bool reveal = failed && !footer.IsVisible;
         footer.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
+        if (reveal && footer.IsVisible) Motion.Transition(footer);
     }
     internal void Refresh()
     {

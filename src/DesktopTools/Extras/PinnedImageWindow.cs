@@ -34,7 +34,7 @@ public sealed class PinnedImageWindow : Window
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true;
         Background = Brushes.Transparent; BorderThickness = new Thickness(0); ShowActivated = false;
         Motion.WindowEntrance(this);
-        var monitor = MonitorService.GetCurrent();
+        var monitor = MonitorService.GetCurrentOrPrimary();
         double maxWidth = monitor.WorkingArea.Width / monitor.ScaleX * .85, maxHeight = monitor.WorkingArea.Height / monitor.ScaleY * .85;
         double width = Math.Min(image.PixelWidth / monitor.ScaleX, Math.Min(maxWidth, maxHeight * _ratio));
         Width = Math.Max(1, width); Height = Width / _ratio;

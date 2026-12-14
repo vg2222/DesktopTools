@@ -13,6 +13,7 @@ public sealed class FloatingNotesService : IDisposable
     private readonly Dictionary<Guid, Window> windows = new();
     private readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(650) };
     private NotesWindow? manager;
+    internal Action<NotesWindow> PresentManager { get; set; } = DesktopTools.Native.NativeWindowService.ShowForeground;
     private bool disposed;
     private bool dirty;
     private bool saveFailed;
@@ -40,10 +41,10 @@ public sealed class FloatingNotesService : IDisposable
     public void Show()
     {
         if (disposed) return;
-        if (manager != null) { DesktopTools.Native.NativeWindowService.ShowForeground(manager); return; }
+        if (manager != null) { PresentManager(manager); return; }
         manager = new NotesWindow(notes, Create, Delete, Open, TryFlush, DefaultTopmost);
         manager.Closed += (_, _) => { manager = null; Flush(); };
-        manager.SetSaved(!dirty, saveFailed); DesktopTools.Native.NativeWindowService.ShowForeground(manager);
+        manager.SetSaved(!dirty, saveFailed); PresentManager(manager);
     }
     private void Create()
     {
@@ -58,7 +59,7 @@ public sealed class FloatingNotesService : IDisposable
     }
     private void Delete(FloatingNote note)
     {
-        if (manager == null || !ConfirmationDialog.Ask(manager, L.T("Delete note"), L.T("Delete this note permanently?"), L.T("Delete note"))) return;
+        if (manager == null || !ConfirmationDialog.Ask(manager.WorkspaceOwner, L.T("Delete note"), L.T("Delete this note permanently?"), L.T("Delete note"))) return;
         if (windows.TryGetValue(note.Id, out var window)) ((FloatingNoteWindow)window).CloseForRemoval();
         note.PropertyChanged -= NoteChanged;
         notes.Remove(note); Changed(); Flush(); Refresh();

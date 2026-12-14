@@ -1,0 +1,16 @@
+{
+  "Navigation": "Gezinme",
+  "Navigation layout": "Gezinme düzeni",
+  "Left sidebar": "Sol kenar çubuğu",
+  "Top bar": "Üst çubuk",
+  "Choose up to eight tools to pin on Home.": "Ana sayfaya en fazla sekiz araç sabitleyin.",
+  "No pinned tools": "Sabitlenmiş araç yok",
+  "Enable the tool to use its shortcut.": "Kısayolu kullanmak için aracı etkinleştirin.",
+  "Saved notifications are available offline.": "Kaydedilen bildirimler çevrimdışı kullanılabilir.",
+  "Checking notifications…": "Bildirimler denetleniyor…",
+  "Notifications are up to date.": "Bildirimler güncel.",
+  "Could not check for notifications. Showing saved announcements.": "Bildirimler denetlenemedi. Kaydedilen duyurular gösteriliyor.",
+  "Open notifications": "Bildirimleri aç",
+  "Check for notifications automatically": "Bildirimleri otomatik denetle",
+  "Check for notifications": "Bildirimleri denetle"
+}

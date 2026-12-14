@@ -40,8 +40,17 @@
 /src/DesktopTools/Assets/Translation/**/*.download
 
 # Existing published media stays tracked; new working exports stay local
-/assets/
+/assets/*
+!/assets/readme/
+/assets/readme/*
+!/assets/readme/markdown.png
+!/assets/readme/markdown-source.png
 /docs/screenshots/gallery/
 
 # Local planning notes stay off GitHub
 /docs/superpowers/
+/DESIGN.md
+/plans/
+/.claude/
+/CLAUDE.md
+/CLAUDE.local.md

@@ -58,26 +58,68 @@ internal sealed partial class AppController : IDisposable
         if (!utilityWindows.TryGetValue(key, out var window)) { window = create(); utilityWindows[key] = window; window.Closed += (_, _) => utilityWindows.Remove(key); }
         NativeWindowService.ShowForeground(window);
     }
+    private T OpenWorkspace<T>(string key, string title, Func<T> create) where T : ToolWorkspaceWindow
+    {
+        if (!utilityWindows.TryGetValue(key, out var existing))
+        {
+            existing = create();
+            utilityWindows.Add(key, existing);
+            existing.Closed += (_, _) => utilityWindows.Remove(key);
+        }
+        var tool = (T)existing;
+        PresentWorkspace(key, title, tool);
+        return tool;
+    }
+
+    private void PresentWorkspace(string key, string title, ToolWorkspaceWindow tool)
+    {
+        if (State == OverlayState.Draw) Interact(false);
+        var host = EnsureMainWindow();
+        host.ShowToolWorkspace(key, title, tool);
+        NativeWindowService.ShowForeground(host);
+    }
     public void OpenTeleprompter() { if (Settings.TeleprompterEnabled) OpenUtility("Teleprompter", () => new TeleprompterWindow(Settings, UpdateSettings)); }
     private void ToggleTeleprompter()
     {
         if (!Settings.TeleprompterEnabled) return;
         if (utilityWindows.TryGetValue("Teleprompter", out var window)) ((TeleprompterWindow)window).TogglePlayback(); else OpenTeleprompter();
     }
-    public void OpenQrCodes() { if (Settings.QrCodesEnabled) OpenUtility("QR", () => new QrCodeWindow(Report)); }
+    public void OpenQrCodes() { if (Settings.QrCodesEnabled) OpenWorkspace("QR", "QR Generator", () => new QrCodeWindow(Report)); }
     public void OpenScreenRecorder()
         => OpenScreenRecorder(null);
     internal void OpenScreenRecorder(Func<Window, string?>? chooseOutput)
     {
         if (!Settings.ScreenRecorderEnabled) return;
-        try { OpenUtility("Recorder", () => new ScreenRecorderWindow(this, chooseOutput)); }
+        try { OpenWorkspace("Recorder", "Screen recorder", () => new ScreenRecorderWindow(this, chooseOutput)); }
         catch (Exception ex) { Report(L.T("Recorder unavailable. Install Microsoft Visual C++ x64 Runtime and the Windows Media Feature Pack if required. ") + ex.Message); }
     }
+    private bool preparingQuit;
+    private IDisposable? exitSuppression;
+    internal bool IsExiting => exitSuppression != null || disposed;
+
     private async Task QuitAsync()
     {
-        try { await PrepareForShutdownAsync(); }
-        catch (Exception ex) { Report(ex.Message, NotificationKind.Error); return; }
-        Application.Current.Shutdown();
+        if (preparingQuit || IsExiting) return;
+        using var documents = TextDocumentWindow.ReviewShutdown();
+        if (documents == null) return;
+        preparingQuit = true;
+        try
+        {
+            await PrepareForShutdownAsync();
+            await AiRuntime.ReleaseForExitAsync();
+        }
+        catch (Exception ex)
+        {
+            preparingQuit = false;
+            Report(ex.Message, NotificationKind.Error);
+            return;
+        }
+        if (disposed) return;
+        // Shutdown closes WPF windows before OnExit. Keep dismissal disabled
+        // through that pass, including the main window's close-to-tray handler.
+        exitSuppression = DesktopTools.Presentation.WindowDismissal.Suppress();
+        if (tray != null) tray.Visible = false;
+        documents.Shutdown();
     }
     private async Task PrepareForShutdownAsync()
     {
@@ -88,7 +130,7 @@ internal sealed partial class AppController : IDisposable
     }
     internal RecordingMarkerStore RecordingMarkers { get; }
     internal TranscriptStore Transcripts { get; }
-    public void OpenVideoEditor() { if (Settings.VideoEditorEnabled) OpenUtility("Video", () => new VideoEditorWindow(Report, RecordingMarkers.Load, Transcripts, this) { WindowState = WindowState.Maximized }); }
+    public void OpenVideoEditor() { if (Settings.VideoEditorEnabled) OpenWorkspace("Video", "Video Editor", () => new VideoEditorWindow(Report, RecordingMarkers.Load, Transcripts, this)); }
     /// <summary>Opens the video editor on a recording with its Transcript tab showing. Nothing is transcribed until the user asks.</summary>
     internal async void OpenVideoEditorForTranscript(string path)
     {
@@ -118,7 +160,7 @@ internal sealed partial class AppController : IDisposable
     internal TextToolsWindow? OpenTextTools()
     {
         if (!Settings.TranslationEnabled && !Settings.ScreenTextEnabled) return null;
-        OpenUtility("Text", () => new TextToolsWindow(this)); return (TextToolsWindow)utilityWindows["Text"];
+        return OpenWorkspace("Text", "Text Tools", () => new TextToolsWindow(this));
     }
     private int textRequestVersion;
     internal void OpenTextToolsForTranslation(string text) { textRequestVersion++; OpenTextTools()?.SetSource(text); }
@@ -131,9 +173,9 @@ internal sealed partial class AppController : IDisposable
         string? text = await SelectedTextService.ReadAsync(foreground);
         if (!disposed && !IsBusy && version == textRequestVersion && Settings.TranslationEnabled) OpenTextTools()?.SetSource(text ?? "");
     }
-    public void OpenImageTools() { if (Settings.ImageToolsEnabled) OpenUtility("Images", () => new ImageToolsWindow(Report, getAutoRedact: () => Settings.AutoRedact, translate: Settings.TranslationEnabled ? OpenTextToolsForTranslation : null,
-            getBackgroundModel: () => Settings.BackgroundModel, setBackgroundModel: value => UpdateSettings(s => s.BackgroundModel = value)) { WindowState = WindowState.Maximized }); }
-    public void OpenStepGuide() { if (Settings.CaptureEnabled) OpenUtility("StepGuide", () => new StepGuideWindow(() => LastCapture, () => CaptureHistory.Entries, Settings.SaveDirectory, Report, () => Settings.AutoRedact)); }
+    public void OpenImageTools() { if (Settings.ImageToolsEnabled) OpenWorkspace("Images", "Image Editor", () => new ImageToolsWindow(Report, getAutoRedact: () => Settings.AutoRedact, translate: Settings.TranslationEnabled ? OpenTextToolsForTranslation : null,
+            getBackgroundModel: () => Settings.BackgroundModel, setBackgroundModel: value => UpdateSettings(s => s.BackgroundModel = value))); }
+    public void OpenStepGuide() { if (Settings.CaptureEnabled) OpenWorkspace("StepGuide", "Step-by-step guide", () => new StepGuideWindow(() => LastCapture, () => CaptureHistory.Entries, Settings.SaveDirectory, Report, () => Settings.AutoRedact)); }
     public void ToggleWindowPin()
     {
         if (!Settings.WindowPinEnabled) return;
@@ -144,7 +186,7 @@ internal sealed partial class AppController : IDisposable
     {
         if (IsBusy || !Settings.EyedropperEnabled) return;
         IsBusy = true; pickingColor = true; using var cancellation = new CancellationTokenSource(); captureCancellation = cancellation; UpdateEscape();
-        try { var color = await ScreenEyedropperWindow.PickSampleAsync(cancellation.Token); if (color != null && !disposed) { if (utilityWindows.TryGetValue("Sample", out var previous)) previous.Close(); OpenUtility("Sample", () => new SampledColorWindow(color.Color, Report, color.Pixels, () => _ = PickScreenColorAsync())); } }
+        try { var color = await ScreenEyedropperWindow.PickSampleAsync(cancellation.Token); if (color != null && !disposed) { if (utilityWindows.TryGetValue("Sample", out var previous)) previous.Close(); OpenWorkspace("Sample", "Sampled color", () => new SampledColorWindow(color.Color, Report, color.Pixels, () => _ = PickScreenColorAsync())); } }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Report(L.T("Could not sample screen color: ") + ex.Message); }
         finally { captureCancellation = null; pickingColor = false; IsBusy = false; UpdateEscape(); }
@@ -156,20 +198,29 @@ internal sealed partial class AppController : IDisposable
     public void OpenFileShelf()
     {
         if (!Settings.FileShelfEnabled) return;
-        fileShelf ??= new FileShelfWindow(Report);
-        fileShelf.Topmost = Settings.FileShelfTopmost; NativeWindowService.ShowForeground(fileShelf);
+        fileShelf ??= new FileShelfWindow(Report, ToggleFileShelfPresentation);
+        if (fileShelf.IsVisible) fileShelf.Hide();
+        PresentWorkspace("Files", "File shelf", fileShelf);
+    }
+    private void ToggleFileShelfPresentation(FileShelfWindow shelf)
+    {
+        if (!shelf.IsHosted) { OpenFileShelf(); return; }
+        main?.UndockWorkspace("Files", shelf);
+        shelf.Topmost = Settings.FileShelfTopmost;
+        NativeWindowService.ShowForeground(shelf);
     }
     public void OpenFloatingNotes()
     {
         if (!Settings.FloatingNotesEnabled) return;
         floatingNotes ??= new FloatingNotesService(smoke ? Path.Combine(Environment.CurrentDirectory, "artifacts", "smoke-notes") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopTools", "notes"), Report);
+        floatingNotes.PresentManager = notes => PresentWorkspace("Notes", "Notes", notes);
         floatingNotes.DefaultTopmost = Settings.NotesTopmost; floatingNotes.Show();
     }
     public void OpenAudioControls()
     {
         if (!Settings.AudioControlsEnabled) return;
         if (audioControls == null) { audioControls = new AudioControlsWindow(Report); audioControls.Closed += (_, _) => audioControls = null; }
-        NativeWindowService.ShowForeground(audioControls);
+        PresentWorkspace("Audio", "Audio controls", audioControls);
     }
     private readonly OverlayStateMachine machine = new();
     private readonly Forms.NotifyIcon? tray;
@@ -196,17 +247,15 @@ internal sealed partial class AppController : IDisposable
     public AppSettings Settings { get; private set; }
     public AnnotationDocument Document { get; } = new();
     public string Tool { get; private set; }
-    public string? ActiveProfile { get; private set; }
     public PaletteWindow? Palette { get; private set; }
     public OverlayState State => machine.State;
     private bool busy;
-    public bool IsBusy { get => busy || automation?.IsActive == true; private set => busy = value; }
+    public bool IsBusy { get => busy; private set => busy = value; }
     public BitmapSource? LastCapture { get; private set; }
     public event Action? SettingsChanged;
     public event Action<string>? StatusChanged;
     public string Status { get; private set; } = "";
     public bool Dark => Settings.Theme == "Dark" || (Settings.Theme == "System" && !SystemUsesLight());
-    public ProfileStore Profiles { get; } = new();
     private static bool trimHandlerRegistered;
     private static void RegisterTrimOnClose()
     {
@@ -246,7 +295,7 @@ internal sealed partial class AppController : IDisposable
             tray = new Forms.NotifyIcon { Icon = trayIcon ?? System.Drawing.SystemIcons.Application, Text = "DesktopTools", Visible = true };
             tray.MouseClick += (_, e) =>
             {
-                if (e.Button == Forms.MouseButtons.Left) { trayMenu?.SetCurrentValue(System.Windows.Controls.Primitives.Popup.IsOpenProperty, false); OpenMain(); }
+                if (e.Button == Forms.MouseButtons.Left) { if (trayMenu != null) trayMenu.IsOpen = false; OpenMain(); }
                 else if (e.Button == Forms.MouseButtons.Right)
                 {
                     trayMenu ??= new TrayMenuPopup(OpenMain, OpenScreenRecorder, PinLast, () => OpenQuickWheel(), () => _ = QuitAsync(), UnlockPinnedImages, ClosePinnedImages, () => HasLockedPins);
@@ -260,7 +309,6 @@ internal sealed partial class AppController : IDisposable
             }
             SystemEvents.DisplaySettingsChanged += DisplayChanged;
             SystemEvents.UserPreferenceChanged += PreferenceChanged;
-            InitializeAutomation();
         }
     }
     private static Dictionary<string, string> Bindings(AppSettings s) => FeatureShortcutCatalog.Bindings(s);
@@ -276,7 +324,7 @@ internal sealed partial class AppController : IDisposable
     }
     private void HandleHotkey(string action)
     {
-        if (IsBusy || main?.HasModal == true) return;
+        if (IsBusy || main?.HasModal == true || setupWindow is { FirstRun: true, IsVisible: true }) return;
         switch (action) { case "Translate": _ = TranslateSelectionAsync(); break; case "ScreenText": _ = CaptureAsync(textOnly: true); break; case "QuickWheel": OpenQuickWheel(true); break; case "Teleprompter": ToggleTeleprompter(); break; case "PinWindow": ToggleWindowPin(); break; case "Eyedropper": _ = PickScreenColorAsync(); break; case "Draw": ToggleDraw(); break; case "Capture": _ = CaptureAsync(); break; case "HidePalette": TogglePalette(); break; case "Laser": TogglePresentation("Laser"); break; case "Spotlight": TogglePresentation("Spotlight"); break; case "Freeze": _ = FreezeAsync(); break; default: HandleFeatureHotkey(action); break; }
     }
     public bool UpdateSettings(Action<AppSettings> update)
@@ -288,10 +336,6 @@ internal sealed partial class AppController : IDisposable
     {
         try
         {
-            // Legacy availability fields are retained for profile compatibility only.
-            // Normalize before validation and side effects so old profiles cannot
-            // accidentally close a tool or suppress a shortcut conflict.
-            foreach (var feature in FeatureAvailability.All) feature.Write(candidate, true);
             if (!candidate.FloatingNotesEnabled && floatingNotes != null && !floatingNotes.TryFlush()) return false;
             foreach (var (key, enabled) in new[] { ("Images", candidate.ImageToolsEnabled), ("Video", candidate.VideoEditorEnabled) })
                 if (!enabled && utilityWindows.TryGetValue(key, out var editor) && !SaveBeforeDisableDialog.Prepare(editor)) return false;
@@ -349,13 +393,29 @@ internal sealed partial class AppController : IDisposable
             bool textFeatureDisabled = (Settings.TranslationEnabled && !candidate.TranslationEnabled) || (Settings.ScreenTextEnabled && !candidate.ScreenTextEnabled);
             bool monitorChanged = candidate.MonitorMode != Settings.MonitorMode;
             bool themeChanged = candidate.Theme != Settings.Theme || candidate.Transparency != Settings.Transparency || candidate.ThemePreset != Settings.ThemePreset || candidate.PrimaryColor != Settings.PrimaryColor || candidate.BackgroundColor != Settings.BackgroundColor || candidate.UseCustomBackground != Settings.UseCustomBackground || candidate.Animations != Settings.Animations;
+            bool cornersChanged = candidate.CornerStyle != Settings.CornerStyle;
+            bool deskPaletteChanged = candidate.CaptureDeskPalette != Settings.CaptureDeskPalette;
             bool exclusionChanged = candidate.HideControlsFromCapture != Settings.HideControlsFromCapture || candidate.HideMainWindowFromCapture != Settings.HideMainWindowFromCapture || !candidate.VisibleCaptureFeatures.SequenceEqual(Settings.VisibleCaptureFeatures) || !candidate.HiddenCaptureTools.SequenceEqual(Settings.HiddenCaptureTools) || !candidate.CaptureVisibilityOverrides.OrderBy(p => p.Key).SequenceEqual(Settings.CaptureVisibilityOverrides.OrderBy(p => p.Key));
             bool presentationChanged = candidate.LaserColor != Settings.LaserColor || candidate.LaserSize != Settings.LaserSize || candidate.LaserFadeSeconds != Settings.LaserFadeSeconds || candidate.SpotlightRadius != Settings.SpotlightRadius || candidate.SpotlightDim != Settings.SpotlightDim || candidate.LaserMonitorMode != Settings.LaserMonitorMode || candidate.SpotlightMonitorMode != Settings.SpotlightMonitorMode;
             Settings = candidate;
+            if (cornersChanged)
+                foreach (Window window in Application.Current.Windows)
+                {
+                    if (window is MainWindow or SetupWindow) ContourBorder.SetProfile(window, Settings.CornerStyle);
+                    if (window is MainWindow or SetupWindow { FirstRun: true })
+                    {
+                        RoundedWindowRegion.SetProfile(window, Settings.CornerStyle);
+                        // Only the Windows profile can use the native acrylic mask.
+                        // A simultaneous theme update reapplies the backdrop below.
+                        if (!themeChanged && !deskPaletteChanged && new System.Windows.Interop.WindowInteropHelper(window).Handle != IntPtr.Zero)
+                            NativeWindowService.ApplyBackdrop(window, Dark, Settings.Transparency);
+                    }
+                }
             if (!Settings.QuickWheelEnabled) quickWheel?.Close();
             if (!Settings.EyedropperEnabled && pickingColor) captureCancellation?.Cancel();
             if (!Settings.TeleprompterEnabled && utilityWindows.Remove("Teleprompter", out var prompter)) prompter.Close();
             if (!Settings.QrCodesEnabled && utilityWindows.TryGetValue("QR", out var qr)) qr.Close();
+            if (!Settings.CaptureEnabled && utilityWindows.TryGetValue("StepGuide", out var guide)) guide.Close();
             if (!Settings.ScreenRecorderEnabled && utilityWindows.TryGetValue("Recorder", out var recorderWindow)) recorderWindow.Close();
             if (!Settings.VideoEditorEnabled && utilityWindows.TryGetValue("Video", out var videoTool)) videoTool.Close();
             if (!Settings.ImageToolsEnabled && utilityWindows.TryGetValue("Images", out var imageTool)) imageTool.Close();
@@ -364,7 +424,9 @@ internal sealed partial class AppController : IDisposable
             if (!Settings.FloatingNotesEnabled) { floatingNotes?.Dispose(); floatingNotes = null; }
             else if (floatingNotes != null) floatingNotes.DefaultTopmost = Settings.NotesTopmost;
             if (!Settings.AudioControlsEnabled) audioControls?.Close();
-            ApplyHudSettings(); if (themeChanged) ApplyTheme();
+            Motion.AppEnabled = Settings.Animations;
+            Motion.Style = Settings.AnimationStyle;
+            ApplyHudSettings(); if (themeChanged || deskPaletteChanged) ApplyTheme();
             if (exclusionChanged) { Palette?.ApplyExclusion(); foreach (Window window in Application.Current.Windows) AppCapturePrivacy.Apply(window, Settings); }
             if (!Settings.DrawingEnabled || monitorChanged) RemoveOverlay();
             if (monitorChanged) StopPresentation();
@@ -381,10 +443,6 @@ internal sealed partial class AppController : IDisposable
             if (Palette != null) Palette.Refresh(); return true;
         }
         catch (Exception ex) { Report(L.T("Settings could not be saved: ") + ex.Message); return false; }
-    }
-    public void ApplyProfile(string name)
-    {
-        try { if (ReplaceSettings(ProfileStore.ApplyTo(Settings, Profiles.Load(name)))) { ActiveProfile = name; SetTool(Settings.DefaultTool); Report(L.F($"Applied {name} profile.")); } } catch (Exception ex) { Report(ex.Message, NotificationKind.Error); }
     }
     private void ApplyHudSettings()
     {
@@ -425,6 +483,12 @@ internal sealed partial class AppController : IDisposable
                 return smoke || unavailableShortcuts.Count > 0 || hotkeys.TryValidate(Bindings(candidate), out error) ? null : error;
             }) { Owner = main };
             dialog.SourceInitialized += (_, _) => NativeWindowService.TryExcludeFromCapture(dialog, Settings.HideControlsFromCapture, out _);
+            if (setupWindow is { FirstRun: true, IsVisible: true } firstRun)
+            {
+                dialog.Owner = firstRun;
+                dialog.ShowDialog();
+                return;
+            }
             if (main == null) OpenMain();
             dialog.Embedded = true;
             main!.ShowEmbeddedDialog(dialog, wait: true);
@@ -446,6 +510,7 @@ internal sealed partial class AppController : IDisposable
     }
     public void OpenMain()
     {
+        if (ShowActiveFirstRunSetup()) return;
         if (State == OverlayState.Draw) Interact(false);
         NativeWindowService.ShowForeground(EnsureMainWindow());
         if (!smoke && !Settings.SharingWelcomeSeen)
@@ -478,15 +543,50 @@ internal sealed partial class AppController : IDisposable
         if (new[] { "warning:", "conflict", "unavailable", "busy", "recovered", "already exists", "capture a screenshot first" }.Any(text.Contains)) return NotificationKind.Warning;
         return NotificationKind.Info;
     }
+    private List<(string Message, NotificationKind Kind)>? startupNotices = [];
+
+    private void ReleaseStartupNotices()
+    {
+        var pending = startupNotices;
+        startupNotices = null;
+        if (pending is not { Count: > 0 }) return;
+        Report(string.Join("\n", pending.Select(item => item.Message).Distinct()), pending.Max(item => item.Kind));
+    }
+
     public void Report(string message, NotificationKind kind, double? seconds = null)
     {
         Status = message; StatusChanged?.Invoke(message);
         if (smoke || string.IsNullOrWhiteSpace(message) || message == L.T("Screenshot copied to clipboard.")) return;
+        if (startupNotices != null)
+        {
+            if (startupNotices.Count < 16) startupNotices.Add((message, kind));
+            return;
+        }
+        // Embedded feedback shares the main window's capture policy. Keep file
+        // paths and arbitrary tool output in the separate notification window.
+        if (seconds == null && kind == NotificationKind.Info && IsWorkspaceFeedback(message) &&
+            TryWorkspaceFeedback(message)) return;
+        if (seconds == null && statusNotice is NotificationWindow current &&
+            current.TryRepeat(message, kind, Settings.NotificationSeconds)) return;
         statusNotice?.Close();
+        main?.DismissFeedback();
         var notice = new NotificationWindow(message, kind, main, Settings.MessageNotificationStyle, seconds: seconds ?? Settings.NotificationSeconds);
         notice.Closed += (_, _) => { if (statusNotice == notice) statusNotice = null; };
         statusNotice = notice; notice.Show();
     }
+    internal static bool IsWorkspaceFeedback(string message) => L.Source(message) is
+        "Notification preview" or "Text copied." or "Image copied to the clipboard." or "Color copied."
+        or "PNG saved." or "Pinned screenshots unlocked." or "Window pinned above other windows." or "Window unpinned."
+        or "Report copied. Your user name, computer name, paths, e-mail and IP addresses were replaced.";
+
+    private bool TryWorkspaceFeedback(string message)
+    {
+        if (IsBusy || main is not { IsActive: true, IsVisible: true, HasModal: false, WindowState: not WindowState.Minimized })
+            return false;
+        main.ShowFeedback(message, Settings.NotificationSeconds);
+        return true;
+    }
+
     public void DuplicateSelected() => overlay?.DuplicateSelected();
     public void SetTool(string tool) { overlay?.CommitText(); Tool = tool; Palette?.Refresh(); }
     public void PickColor() => PickColorValue(false);
@@ -556,6 +656,7 @@ internal sealed partial class AppController : IDisposable
         if (quickWheel != null) { quickWheel.Close(); return; }
         if (controlDialog != null) { controlDialog.Close(); return; }
         if (Hud.IsBlackoutVisible) { Hud.ToggleBlackout(); return; }
+        if (selector?.DismissTimer() == true) return;
         if (captureCancellation != null) { captureCancellation.Cancel(); selector?.Close(); return; }
         if (selector != null) { selector.Close(); return; }
         if (overlay?.HasPending == true) { overlay.CancelPending(); return; }
@@ -592,10 +693,12 @@ internal sealed partial class AppController : IDisposable
         else ShowPalette();
     }
     public void ForwardKey(object sender, System.Windows.Input.KeyEventArgs e) => overlay?.KeyPressed(sender, e);
-    public async Task CaptureAsync(bool repeat = false, bool textOnly = false)
+    public async Task CaptureAsync(bool repeat = false, bool textOnly = false, TextToolsWindow? textWorkspace = null)
     {
         if (IsBusy || (textOnly ? !Settings.ScreenTextEnabled : !Settings.CaptureEnabled)) return;
-        BitmapSource? textImage = null; bool autoReviewOpened = false; scanningText = textOnly; if (textOnly) textRequestVersion++;
+        captureNotice?.Close();
+        BitmapSource? textImage = null, qrImage = null; bool translateCapture = false;
+        bool autoReviewOpened = false; scanningText = textOnly; if (textOnly) textRequestVersion++;
         nint captureForeground = State == OverlayState.Draw ? previousForeground : NativeWindowService.GetForegroundWindowHandle();
         IsBusy = true; using var cancellation = new CancellationTokenSource(); captureCancellation = cancellation;
         overlay?.CommitText(); overlay?.CancelPending(); StopPresentation(); machine.BeginCapture(); Palette?.Hide(); UpdateEscape();
@@ -624,6 +727,9 @@ internal sealed partial class AppController : IDisposable
                 }
             }
             Rect? rect;
+            var action = RegionAction.Screenshot;
+            int delay = textOnly ? 0 : Settings.CaptureDelaySeconds;
+            var selectionDisplays = MonitorService.GetAll();
             if (repeat)
             {
                 if (lastRegion is not { } previous || !SameMonitor(previous.Monitor, monitor)) { Report(L.T("Select a new region first. The capture display or layout has changed.")); return; }
@@ -632,15 +738,42 @@ internal sealed partial class AppController : IDisposable
             else
             {
                 selector = new SelectionWindow(monitor, textOnly, selectionFrame, smartCapture, selectionWindows);
-                selector.Show(); selector.Activate(); rect = await selector.Result; selector = null;
+                if (!textOnly) selector.EnableActions(Settings);
+                var selection = selector;
+                selection.Show(); selection.Activate(); rect = await selection.Result; selector = null;
+                action = selection.ActionMode;
+                delay = selection.DelaySeconds;
             }
             if (rect == null) return;
-            for (int seconds = textOnly ? 0 : Settings.CaptureDelaySeconds; seconds > 0; seconds--)
+            NotificationWindow? countdown = null;
+            for (int seconds = delay; seconds > 0; seconds--)
             {
-                Report(L.F($"Capturing in {seconds}… Press Esc to cancel."));
+                var message = L.F($"Capturing in {seconds}… Press Esc to cancel.");
+                if (seconds == delay)
+                {
+                    Report(message, NotificationKind.Info, delay + 2);
+                    countdown = statusNotice as NotificationWindow;
+                }
+                else
+                {
+                    Status = message;
+                    StatusChanged?.Invoke(message);
+                }
+                if (countdown is { IsVisible: true } && ReferenceEquals(statusNotice, countdown))
+                    countdown.UpdateMessage(message, (delay - seconds + 1d) / delay);
                 await Task.Delay(1000, cancellation.Token);
             }
             cancellation.Token.ThrowIfCancellationRequested();
+            if (delay > 0)
+            {
+                if (ReferenceEquals(statusNotice, countdown)) countdown?.Close();
+                if (!selectionDisplays.SequenceEqual(MonitorService.GetAll()))
+                {
+                    Report(L.T("Select a new region first. The capture display or layout has changed."));
+                    return;
+                }
+                selectionFrame = matchingFrozenFrame = null;
+            }
             BitmapSource desktop;
             if (selectionFrame != null) desktop = selectionFrame;
             else using (new HiddenWindowsScope()) { await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render); await Task.Delay(45, cancellation.Token); NativeWindowService.SynchronizeDesktop(); desktop = matchingFrozenFrame ?? CaptureService.Capture(monitor); }
@@ -648,9 +781,16 @@ internal sealed partial class AppController : IDisposable
             var r = rect.Value;
             var pixels = RegionPixelBounds(r, monitor, desktop.PixelWidth, desktop.PixelHeight);
             int x = pixels.X, y = pixels.Y, right = pixels.X + pixels.Width, bottom = pixels.Y + pixels.Height;
-            if (textOnly) { textImage = new CroppedBitmap(desktop, new Int32Rect(x, y, right - x, bottom - y)); textImage.Freeze(); return; }
+            if (textOnly || action != RegionAction.Screenshot)
+            {
+                var crop = new CroppedBitmap(desktop, pixels); crop.Freeze();
+                if (action == RegionAction.Qr) qrImage = crop;
+                else { textImage = crop; translateCapture = action == RegionAction.Translate; }
+                return;
+            }
             var inkMonitor = overlay?.Monitor;
-            bool includeInk = Settings.IncludeAnnotations && inkMonitor != null && (sameSession || monitor.Id == "VirtualDesktop");
+            bool includeInk = Settings.IncludeAnnotations && machine.CaptureHasVisibleInk &&
+                inkMonitor != null && (sameSession || monitor.Id == "VirtualDesktop");
             var offset = inkMonitor == null ? new Vector() : inkMonitor.Bounds.TopLeft - monitor.Bounds.TopLeft;
             var capturedImage = CaptureComposition.Composite(desktop, includeInk ? Document.Items : [], inkMonitor?.ScaleX ?? 1, inkMonitor?.ScaleY ?? 1, offset, new Int32Rect(x, y, right - x, bottom - y));
             lastRegion = (monitor, r); autoReviewOpened = Settings.AutoRedact.Enabled;
@@ -667,11 +807,23 @@ internal sealed partial class AppController : IDisposable
             if (State == OverlayState.Draw) Palette?.Show();
             else if (!disposed && !autoReviewOpened) NativeWindowService.RestoreForeground(captureForeground);
             scanningText = false;
+            if (!disposed && !cancellation.IsCancellationRequested && qrImage != null)
+                await QrResultsWindow.ReadAsync(qrImage, Report);
             if (!disposed && !cancellation.IsCancellationRequested && textImage != null && Settings.ScreenTextEnabled)
             {
                 var shown = textImage;
-                if (utilityWindows.TryGetValue("ScreenText", out var previous)) previous.Close();
-                OpenUtility("ScreenText", () => new ScreenTextWindow(shown, Report, Settings.TranslationEnabled ? OpenTextToolsForTranslation : null));
+                if (translateCapture && OpenTextTools() is { } tools) await tools.RecognizeAndTranslateAsync(shown);
+                else if (textWorkspace != null) await textWorkspace.RecognizeScreenAsync(shown);
+                else
+                {
+                    if (utilityWindows.TryGetValue("ScreenText", out var previous)) previous.Close();
+                    OpenWorkspace("ScreenText", "Extract text", () => new ScreenTextWindow(shown, Report,
+                        Settings.TranslationEnabled ? OpenTextToolsForTranslation : null,
+                        Settings.TranslationEnabled ? (image, layout) =>
+                        {
+                            if (OpenTextTools() is { } target) _ = target.TranslateLayoutAsync(image, layout);
+                        } : null));
+                }
             }
         }
     }
@@ -690,8 +842,14 @@ internal sealed partial class AppController : IDisposable
         int bottom = Math.Clamp((int)Math.Ceiling(ExactEdge(region.Bottom * monitor.ScaleY)), y + 1, pixelHeight);
         return new Int32Rect(x, y, right - x, bottom - y);
     }
-    public void OpenRecentCapture(BitmapSource image) { LastCapture = image; RedactLast(); }
-    public async Task CopyAsync(BitmapSource image) => await TryCopyAsync(image);
+    internal void OpenRecentCapture(CaptureHistoryEntry entry) => EditScreenshot(() => entry.Image, entry.Id);
+    public async Task CopyAsync(BitmapSource image)
+    {
+        // Automatic captures already have an actionable preview. A user clicking
+        // Copy in a workspace instead needs a short confirmation in that window.
+        if (await TryCopyAsync(image) && !disposed)
+            TryWorkspaceFeedback(L.T("Screenshot copied to clipboard."));
+    }
     internal async Task<bool> TryCopyAsync(BitmapSource image, CancellationToken cancellationToken = default,
         Action<DataObject>? writeClipboard = null)
     {
@@ -756,15 +914,67 @@ internal sealed partial class AppController : IDisposable
     private void ShowCaptureNotice(string? title = null, string? savedPath = null)
     {
         captureNotice?.Close();
-        // A screenshot that is already on disk offers its folder instead of a second save.
-        (string, Action) fileAction = savedPath == null ? ("Save PNG", SaveLast) : ("Show in folder", () => RevealInFolder(savedPath));
-        var notice = new NotificationWindow(title ?? L.T("Screenshot ready"), NotificationKind.Info, main,
-            Settings.ScreenshotNotificationStyle, LastCapture,
-            [("Edit", RedactLast), fileAction, ("Pin", PinLast)], Settings.NotificationSeconds);
+        var image = LastCapture;
+        var menu = new ContextMenu();
+        NotificationWindow? notice = null;
+        void Edit() { if (image != null) EditScreenshot(() => image, null, image); }
+        void Pin() => PinImage(image);
+        string? EnsureSaved()
+        {
+            if (ExistingCapturePath(savedPath) is { } path) return path;
+            if (image == null) return null;
+            string? selected = null;
+            if (!TrySaveImage(image, EnsureMainWindow(), (dialog, owner) =>
+                {
+                    if (dialog.ShowDialog(owner) != true) return false;
+                    selected = dialog.FileName;
+                    return true;
+                }, window: WindowFor(image))) return null;
+            savedPath = ExistingCapturePath(selected);
+            if (savedPath != null && notice?.IsVisible == true)
+                notice.UpdateMessage(title ?? L.T("Screenshot ready"), actions: NotificationSurface.ScreenshotActions(Edit, FileAction, Pin, true));
+            return savedPath;
+        }
+        void Add(string label, string icon, Func<Task> run)
+        {
+            var item = new MenuItem { Header = label, Icon = Ui.Icon(icon, 15) };
+            item.Click += async (_, _) =>
+            {
+                if (notice == null || notice.HoldOpen) return;
+                notice.HoldOpen = true;
+                try { await run(); }
+                catch (Exception ex) { Report(label + " · " + ex.Message, NotificationKind.Warning); }
+                finally { notice.HoldOpen = false; }
+            };
+            menu.Items.Add(item);
+        }
+        if (image != null)
+        {
+            Add(L.T("Copy image"), "Image", () => CopyAsync(image));
+            Add(L.T("Copy original PNG path"), "Copy", async () =>
+            {
+                if (EnsureSaved() is not { } path) return;
+                var result = await ClipboardService.SetTextAsync(path);
+                Report(result.Success ? L.T("Text copied.") : L.T("Could not copy text: ") + result.Error);
+            });
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CaptureShareMenu.Create(image, EnsureSaved, () => CopyAsync(image), error => Report(error, NotificationKind.Warning)));
+        }
+        void FileAction()
+        {
+            if (savedPath != null) RevealInFolder(savedPath);
+            else EnsureSaved();
+        }
+        notice = new NotificationWindow(title ?? L.T("Screenshot ready"), NotificationKind.Info, main,
+            Settings.ScreenshotNotificationStyle, image,
+            NotificationSurface.ScreenshotActions(Edit, FileAction, Pin, savedPath != null), Settings.NotificationSeconds,
+            overflow: image == null ? null : menu);
         captureNotice = notice;
         notice.Closed += (_, _) => { if (captureNotice == notice) captureNotice = null; };
         notice.Show();
     }
+    internal static string? ExistingCapturePath(string? path) =>
+        path != null && Path.IsPathFullyQualified(path) && File.Exists(path) ? Path.GetFullPath(path) : null;
     private void RevealInFolder(string path)
     {
         try
@@ -797,16 +1007,45 @@ internal sealed partial class AppController : IDisposable
         notice.Closed += (_, _) => { if (statusNotice == notice) statusNotice = null; };
         statusNotice = notice; notice.Show();
     }
-    public void PinLast() { if (!FeatureAvailability.IsAvailable(Settings, "pin")) return; if (LastCapture == null) { Report(L.T("Capture a screenshot first.")); return; } var window = new PinnedImageWindow(LastCapture, Report); pinnedImages.Add(window); window.Locked += _ => ShowPinLockedNotice(); window.Closed += (_, _) => pinnedImages.Remove(window); window.SourceInitialized += (_, _) => NativeWindowService.ApplyBackdrop(window, Dark, Settings.Transparency); NativeWindowService.ShowForeground(window); }
+    public void PinLast() => PinImage(LastCapture);
+    private void PinImage(BitmapSource? image)
+    {
+        if (!FeatureAvailability.IsAvailable(Settings, "pin")) return;
+        if (image == null) { Report(L.T("Capture a screenshot first.")); return; }
+        var window = new PinnedImageWindow(image, Report);
+        pinnedImages.Add(window);
+        window.Locked += _ => ShowPinLockedNotice();
+        window.Closed += (_, _) => pinnedImages.Remove(window);
+        window.SourceInitialized += (_, _) => NativeWindowService.ApplyBackdrop(window, Dark, Settings.Transparency);
+        NativeWindowService.ShowForeground(window);
+    }
     public void RedactLast()
     {
         if (LastCapture == null) { Report(L.T("Capture a screenshot first.")); return; }
-        ScreenshotEditorWindow? window = null;
-        window = new ScreenshotEditorWindow(LastCapture, _ => { }, Report, autoRedact: Settings.AutoRedact,
-            exportAsync: (image, action) => ExportReviewedImageAsync(image, action, window!, cancellationToken: window!.ExportCancellationToken),
-            translate: Settings.TranslationEnabled ? OpenTextToolsForTranslation : null);
-        window.SourceInitialized += (_, _) => NativeWindowService.ApplyBackdrop(window, Dark, Settings.Transparency); NativeWindowService.ShowForeground(window);
+        var image = LastCapture;
+        EditScreenshot(() => image, null, image);
     }
+    private void EditScreenshot(Func<BitmapSource> readSource, Guid? captureId, BitmapSource? existingImage = null)
+    {
+        if (utilityWindows.TryGetValue("Screenshot", out var existing) && existing is ScreenshotEditorWindow oldEditor)
+        {
+            PresentWorkspace("Screenshot", "Edit screenshot", oldEditor);
+            if (captureId.HasValue ? captureId == screenshotEditingCaptureId : ReferenceEquals(screenshotEditingSource, existingImage)) return;
+            if (oldEditor.View.HasWorkingEdits && !ConfirmationDialog.Ask(oldEditor.WorkspaceOwner,
+                L.T("Replace pending edits?"), L.T("Opening a different screenshot closes the copy you are editing."), L.T("Open screenshot"))) return;
+            oldEditor.Close();
+        }
+        ScreenshotEditorWindow? window = null;
+        var source = readSource();
+        screenshotEditingCaptureId = captureId;
+        screenshotEditingSource = source;
+        OpenWorkspace("Screenshot", "Edit screenshot", () => window = new ScreenshotEditorWindow(source, _ => { }, Report, autoRedact: Settings.AutoRedact,
+            exportAsync: (image, action) => ExportReviewedImageAsync(image, action, window!.WorkspaceOwner, cancellationToken: window.ExportCancellationToken),
+            translate: Settings.TranslationEnabled ? OpenTextToolsForTranslation : null));
+        window!.Closed += (_, _) => { screenshotEditingCaptureId = null; screenshotEditingSource = null; };
+    }
+    private Guid? screenshotEditingCaptureId;
+    private BitmapSource? screenshotEditingSource;
     public void TogglePresentation(string mode)
     {
         if (IsBusy || (mode == "Laser" ? !Settings.LaserEnabled : !Settings.SpotlightEnabled)) return;
@@ -869,35 +1108,11 @@ internal sealed partial class AppController : IDisposable
     }
     public void ApplyTheme()
     {
-        bool dark = Dark; Motion.AppEnabled = Settings.Animations;
-        string accentHex = Settings.ThemePreset switch { "Ocean" => "#007EAA", "Forest" => "#218557", "Violet" => "#8854D0", "Custom" => Settings.PrimaryColor, _ => "#C2378F" };
-        if (Settings.ThemePreset != "Custom") Settings.PrimaryColor = accentHex;
-        Color accent = (Color)ColorConverter.ConvertFromString(accentHex); accent.A = 255;
-        Application.Current.Resources["Accent"] = new SolidColorBrush(accent);
-        Application.Current.Resources["AccentText"] = new SolidColorBrush(.2126 * accent.R + .7152 * accent.G + .0722 * accent.B > 160 ? Colors.Black : Colors.White);
-        foreach (var (key, light, night) in new[] { ("Surface", "#F3F5FA", "#0C0D0F"), ("Shell", "#B3F3F5FA", "#D0121316"), ("Card", "#EEFFFFFF", "#FF202226"), ("Text", "#19202D", "#F3F5FA"), ("Muted", "#626D7E", "#A5ACB9"), ("Stroke", "#1C293A55", "#FF35383F"), ("Divider", "#D2D9E5", "#FF454A54"), ("Hover", "#E8EDF6", "#FF2C3038"), ("Selected", "#F8E1EF", "#FF4A2540"), ("Field", "#FAFBFE", "#FF292C32") }) Application.Current.Resources[key] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark ? night : light));
-        if (Settings.UseCustomBackground)
-        {
-            Color background = (Color)ColorConverter.ConvertFromString(Settings.BackgroundColor); background.A = 255;
-            bool light = .2126 * background.R + .7152 * background.G + .0722 * background.B > 145;
-            Color Mix(Color a, Color b, double amount) => Color.FromRgb((byte)(a.R*(1-amount)+b.R*amount), (byte)(a.G*(1-amount)+b.G*amount), (byte)(a.B*(1-amount)+b.B*amount));
-            Application.Current.Resources["Surface"] = new SolidColorBrush(background);
-            Application.Current.Resources["Shell"] = new SolidColorBrush(background);
-            foreach (string key in new[] { "Card", "Field", "Hover" }) Application.Current.Resources[key] = new SolidColorBrush(Mix(background, light ? Colors.White : Colors.Black, .18));
-            Application.Current.Resources["Divider"] = new SolidColorBrush(Mix(background, light ? Colors.Black : Colors.White, light ? .13 : .17));
-            Application.Current.Resources["Text"] = new SolidColorBrush(light ? Color.FromRgb(25,32,45) : Colors.White);
-            Application.Current.Resources["Muted"] = new SolidColorBrush(light ? Color.FromRgb(65,72,85) : Color.FromRgb(205,210,220));
-        }
-        var surface = ((SolidColorBrush)Application.Current.Resources["Surface"]).Color;
-        Application.Current.Resources["Selected"] = new SolidColorBrush(Color.FromRgb((byte)(surface.R*.82+accent.R*.18), (byte)(surface.G*.82+accent.G*.18), (byte)(surface.B*.82+accent.B*.18)));
-        if (SystemParameters.HighContrast)
-        {
-            foreach (string key in new[] { "Surface", "Shell", "Card", "Field", "Selected", "Hover" }) Application.Current.Resources[key] = new SolidColorBrush(SystemColors.WindowColor);
-            foreach (string key in new[] { "Text", "Muted" }) Application.Current.Resources[key] = new SolidColorBrush(SystemColors.WindowTextColor);
-            Application.Current.Resources["Stroke"] = new SolidColorBrush(SystemColors.WindowTextColor);
-            Application.Current.Resources["Divider"] = new SolidColorBrush(SystemColors.WindowTextColor);
-        }
-        DesignTokens.ApplySurfaces(Application.Current.Resources, Settings.Transparency);
+        bool dark = Dark; Motion.AppEnabled = Settings.Animations; Motion.Style = Settings.AnimationStyle;
+        var theme = WorkspaceTheme.Resolve(Settings, dark);
+        theme.Apply(Application.Current.Resources, Settings.Transparency,
+            Application.Current.Windows.OfType<Window>().Any(w => w.IsVisible));
+        main?.ApplyCaptureDeskPalette();
         // Embedded dialogs have no HWND. Their brushes update through resources on the main window.
         foreach (Window w in Application.Current.Windows) { if (!w.AllowsTransparency && new System.Windows.Interop.WindowInteropHelper(w).Handle != IntPtr.Zero) NativeWindowService.ApplyBackdrop(w, dark, Settings.Transparency && !SystemParameters.HighContrast); }
     }
@@ -914,7 +1129,7 @@ internal sealed partial class AppController : IDisposable
                 var image = new RenderTargetBitmap((int)main.ActualWidth, (int)main.ActualHeight, 96, 96, PixelFormats.Pbgra32); image.Render(main);
                 using var stream = File.Create(Path.Combine(folder, $"home-{theme.ToLowerInvariant()}.png")); var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image)); encoder.Save(stream);
             }
-            foreach (var page in new[] { "Draw", "Capture", "Present", "Profiles", "Shortcuts", "Settings", "About" }) { main!.Navigate(page); main.UpdateLayout(); }
+            foreach (var page in new[] { "Draw", "Capture", "Present", "Shortcuts", "Settings", "About" }) { main!.Navigate(page); main.UpdateLayout(); }
             File.WriteAllText(Path.Combine(folder, "result.txt"), "PASS: main window constructed, both themes rendered, all pages constructed. Native interaction/sharing not tested.");
             Application.Current.Shutdown();
         }
@@ -922,12 +1137,15 @@ internal sealed partial class AppController : IDisposable
     }
     public void Dispose()
     {
+        if (disposed) return;
+        disposed = true;
+        using var immediateExit = exitSuppression ?? DesktopTools.Presentation.WindowDismissal.Suppress();
         CloseScreenshotReviews();
-        using var immediateExit = DesktopTools.Presentation.WindowDismissal.Suppress();
-        if (disposed) return; disposed = true; SystemEvents.DisplaySettingsChanged -= DisplayChanged; SystemEvents.UserPreferenceChanged -= PreferenceChanged;
-        automation?.Dispose();
-        AiRuntime.ReleaseAll(); MemoryTrimmer.Shutdown();
+        SystemEvents.DisplaySettingsChanged -= DisplayChanged;
+        SystemEvents.UserPreferenceChanged -= PreferenceChanged;
+        if (exitSuppression == null) AiRuntime.ReleaseAll();
+        MemoryTrimmer.Shutdown();
         StopUpdateChecks();
-        trayMenu?.SetCurrentValue(System.Windows.Controls.Primitives.Popup.IsOpenProperty, false); setupWindow?.Close(); quickWheel?.Close(); captureCancellation?.Cancel(); windowPins.Dispose(); foreach (var utility in utilityWindows.Values.ToArray()) utility.Close(); fileShelf?.Shutdown(); floatingNotes?.Dispose(); audioControls?.Close(); Hud.Dispose(); selector?.Close(); StopPresentation(); RemoveOverlay(); CaptureHistory.Clear(); captureNotice?.Close(); statusNotice?.Close(); tray?.Dispose(); trayIcon?.Dispose(); hotkeys.Dispose(); escape.Dispose();
+        trayMenu?.Close(); setupWindow?.Close(); quickWheel?.Close(); captureCancellation?.Cancel(); windowPins.Dispose(); foreach (var utility in utilityWindows.Values.ToArray()) utility.Close(); fileShelf?.Shutdown(); floatingNotes?.Dispose(); audioControls?.Close(); Hud.Dispose(); selector?.Close(); StopPresentation(); RemoveOverlay(); CaptureHistory.Clear(); captureNotice?.Close(); statusNotice?.Close(); tray?.Dispose(); trayIcon?.Dispose(); hotkeys.Dispose(); escape.Dispose();
     }
 }

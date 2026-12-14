@@ -154,12 +154,12 @@ internal static class GitHubGalleryExtras
         await Task.Delay(60);
         try
         {
-            await capture(window, "17-translation-dark");
+            await capture(window.WorkspaceOwner, "17-translation-dark");
             if (englishOcr != null)
             {
                 await window.RecognizeScreenAsync(CreateOcrFixture());
                 await Task.Delay(60);
-                await capture(window, "18-text-from-screenshot-dark");
+                await capture(window.WorkspaceOwner, "18-text-from-screenshot-dark");
             }
         }
         finally

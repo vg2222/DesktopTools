@@ -2,7 +2,7 @@
 param(
     [string]$NativeRepositoryPath = (Join-Path $PSScriptRoot '../artifacts/ScreenRecorderLib'),
     [string]$MSBuildPath,
-    [string]$PlatformToolset = 'v143',
+    [string]$PlatformToolset,
     [string]$TargetFrameworkRootPath,
     [string]$ImportLibraryDirectory
 )
@@ -35,6 +35,10 @@ if (-not $MSBuildPath) {
     }
 }
 if (-not $MSBuildPath -or -not (Test-Path -LiteralPath $MSBuildPath)) { throw 'Install Visual C++/CLI, ATL and .NET Framework 4.8 targeting tools, or supply -MSBuildPath.' }
+if (!$PlatformToolset) {
+    $msbuildRoot = Split-Path (Split-Path (Split-Path $MSBuildPath -Parent) -Parent) -Parent
+    $PlatformToolset = if (Test-Path (Join-Path $msbuildRoot 'Microsoft/VC/v180/Platforms/x64/PlatformToolsets/v145')) { 'v145' } else { 'v143' }
+}
 $arguments = @('ScreenRecorderLib/ScreenRecorderLib.vcxproj', '/m', '/p:Configuration=Release', '/p:Platform=x64', "/p:PlatformToolset=$PlatformToolset", '/v:minimal')
 if ($TargetFrameworkRootPath) { $arguments += "/p:TargetFrameworkRootPath=$TargetFrameworkRootPath" }
 $originalCL = $env:CL; $originalTrailingCL = $env:_CL_; $originalLink = $env:LINK
@@ -50,7 +54,8 @@ try {
     & $MSBuildPath @arguments
     if ($LASTEXITCODE -ne 0) { throw "Native recorder build failed ($LASTEXITCODE)." }
     $binary = Join-Path $NativeRepositoryPath 'ScreenRecorderLib/bin/x64/Release/ScreenRecorderLib.dll'
-    Get-FileHash -LiteralPath $binary -Algorithm SHA256
+    $hash = & (Join-Path $PSScriptRoot 'verify-recorder-backend.ps1') -Path $binary
+    Write-Output "Recorder SHA-256: $hash"
     Write-Output "Recorder backend: $binary"
     Write-Output 'Use dotnet build with -p:RecorderBackendPath=<absolute DLL path> to test this backend. Installed files are not replaced by this script.'
 } finally {

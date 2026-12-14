@@ -26,8 +26,7 @@ internal static class DialogLayoutChecks
         {
             new ConfirmationDialog(L.T("Delete note"), message, L.T("Delete")),
             new SaveBeforeDisableDialog(() => Task.FromException<bool>(new InvalidOperationException(message))),
-            new RecordingQualityWindow(new AppSettings(), (_, _, _) => false),
-            new FeatureSetupWindow("recorder", new AppSettings(), _ => false)
+            new RecordingQualityWindow(new AppSettings(), (_, _, _) => false)
         };
         try
         {
@@ -48,9 +47,14 @@ internal static class DialogLayoutChecks
                 if (window is SaveBeforeDisableDialog)
                     Descendants(window).OfType<Button>().Single(b => b.Name == "SaveBeforeDisable").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Settle(); window.UpdateLayout();
-                var layout = (DockPanel)((Border)window.Content).Child;
+                var card = window.Content as Border ?? Descendants(window).OfType<Border>().Single(b => b.Name == "FocusDialogCard");
+                var layout = (DockPanel)card.Child;
                 var header = (FrameworkElement)layout.Children[0]; var actions = (FrameworkElement)layout.Children[1];
                 var scroll = layout.Children.OfType<ScrollViewer>().Single();
+                var actionButtons = Descendants(actions).OfType<Button>().ToArray();
+                var last = actionButtons.Last();
+                Check(Math.Abs(last.TranslatePoint(new Point(last.ActualWidth, 0), actions).X - actions.ActualWidth) < 1.1,
+                    "Dialog actions lost right alignment");
                 Check(window.ActualWidth <= 381 && window.ActualHeight <= 301 && scroll.ScrollableHeight > 0, "Short dialog did not constrain its content");
                 Point headerBefore = header.TranslatePoint(new Point(), window), actionsBefore = actions.TranslatePoint(new Point(), window);
                 Check(headerBefore.Y >= 8 && actionsBefore.Y + actions.ActualHeight <= window.ActualHeight - 8, "Dialog chrome lost its inner padding");

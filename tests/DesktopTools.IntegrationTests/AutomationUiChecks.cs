@@ -27,7 +27,7 @@ internal static class AutomationUiChecks
         controller.UpdateSettings(s=>{s.Theme="Dark";s.UseCustomBackground=true;s.BackgroundColor="#101827";s.Transparency=true;s.Animations=false;});
         try{
             var expectedCustom=Color.FromRgb(16,24,39);
-            if(Application.Current.Resources["Shell"] is not SolidColorBrush shell||shell.Color!=expectedCustom)failures.Add("Custom shell color differs from the previous appearance");
+            if(Application.Current.Resources["Surface"] is not SolidColorBrush shell||shell.Color!=expectedCustom)failures.Add("Custom surface color differs from the user preference");
             L.Use("ru");
             var window=new AutomationWindow(service);window.Show();await Task.Delay(100);window.UpdateLayout();Save(window,"automation-ui-polished.png");
             if(window.Content is not Border surface||surface.Background is not SolidColorBrush solid||solid.Color!=expectedCustom)failures.Add("Automation background changes the selected color");
@@ -89,9 +89,9 @@ internal static class AutomationUiChecks
     private static async Task BackgroundColors(AppController controller,AutomationService service)
     {
         foreach(string theme in new[]{"Light","Dark"})foreach(bool custom in new[]{false,true})foreach(bool transparent in new[]{false,true}){
-            controller.UpdateSettings(s=>{s.Theme=theme;s.UseCustomBackground=custom;s.BackgroundColor="#101827";s.Transparency=transparent;s.Animations=false;});
-            Color expected=(Color)ColorConverter.ConvertFromString(custom?"#101827":theme=="Dark"?"#0C0D0F":"#F3F5FA");
-            Color expectedShell=custom?expected:(Color)ColorConverter.ConvertFromString(theme=="Dark"?"#D0121316":"#B3F3F5FA");
+            controller.UpdateSettings(s=>{s.Theme=theme;s.CaptureDeskPalette="Original";s.UseCustomBackground=custom;s.BackgroundColor="#101827";s.Transparency=transparent;s.Animations=false;});
+            Color expected=(Color)ColorConverter.ConvertFromString(custom?"#101827":theme=="Dark"?"#111112":"#EFF1F5");
+            Color expectedShell=(Color)ColorConverter.ConvertFromString(custom?"#161E2C":theme=="Dark"?"#171718":"#F5F6F8");
             if(Application.Current.Resources["Shell"] is not SolidColorBrush shell||shell.Color!=expectedShell)throw new Exception("Original shell palette changed");
             var window=new AutomationWindow(service);window.Show();await Task.Delay(40);window.UpdateLayout();
             try{

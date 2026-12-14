@@ -32,7 +32,8 @@ internal sealed partial class AppController
 
     internal void StartUpdateChecks()
     {
-        if (smoke) return;
+        if (smoke || setupWindow != null || updateTimer.IsEnabled) return;
+        ReleaseStartupNotices();
         InitializeNews();
         updateTimer.Tick += async (_, _) =>
         {
@@ -100,16 +101,20 @@ internal sealed partial class AppController
         updateNotice?.Close();
         bool emergency = SafeSecurityReleaseAvailable && !IsSecuritySnoozed(ActiveSecurityAlert);
         var alert = ActiveSecurityAlert;
-        string message = emergency && alert != null ? L.T("Security update available") + " · " + AvailableUpdate?.Version + "\n" + alert.LocalMessage : UpdateStatus;
+        string message = UpdateOfferMessage(emergency, alert?.LocalMessage);
         var actions = emergency && alert != null
             ? new (string Label, Action Run)[] { ("Update", () => _ = BeginBackgroundUpdateAsync()), ("View details", () => OpenNewsLink(alert)), ("Remind me later", SnoozeSecurityNotice) }
-            : new (string Label, Action Run)[] { ("Update", () => _ = BeginBackgroundUpdateAsync()), ("Release notes", OpenUpdateNotes), ("Dismiss", () => updateNotice?.Close()) };
-        var notice = new NotificationWindow(message, emergency ? NotificationKind.Warning : NotificationKind.Info, main, Settings.MessageNotificationStyle,
-            actions: actions, seconds: Settings.NotificationSeconds);
+            : new (string Label, Action Run)[] { ("Update", () => _ = BeginBackgroundUpdateAsync()), ("Release notes", OpenUpdateNotes) };
+        var notice = new NotificationWindow(message, emergency ? NotificationKind.Security : NotificationKind.Info, main, Settings.MessageNotificationStyle,
+            actions: actions, seconds: Settings.NotificationSeconds, updateVersion: AvailableUpdate?.Version,
+            presentNews: emergency && alert != null ? NewsContent.Presenter(alert, uri => OpenUpdateLink(uri)) : null);
         notice.HoldOpen = emergency;
         notice.ClickAction = () => _ = BeginBackgroundUpdateAsync();
         updateNotice = notice; notice.Closed += (_, _) => { if (ReferenceEquals(updateNotice, notice)) { updateNotice = null; updatePromptOpen = false; } }; notice.Show();
     }
+    private string UpdateOfferMessage(bool emergency, string? detail) =>
+        emergency && detail != null ? L.T("Security update available") + " · " + AvailableUpdate?.Version + "\n" + detail
+        : L.T(SafeSecurityReleaseAvailable ? "Security update available" : "Update available");
     internal void OpenUpdateNotes()
     {
         if (AvailableUpdate == null) return;
@@ -131,7 +136,7 @@ internal sealed partial class AppController
             installed = IsRunningInstalledCopy();
             string warning = installed
                 ? "DesktopTools will download the update, close and restart. Unsaved edits and current drawings will be lost. Saved notes and settings will be kept."
-                : "This portable copy will close after downloading. Setup will open so you can install DesktopTools. Unsaved edits and current drawings will be lost; saved notes and settings will be kept.";
+                : "DesktopTools will update in this folder and restart as a portable app. Unsaved edits and drawings will be lost. Saved notes and settings will be kept.";
             if (updateNotice == null) ShowUpdateNotice();
             updatePromptOpen = true;
             updateNotice!.HoldOpen = true;
@@ -151,11 +156,12 @@ internal sealed partial class AppController
         updateNotice.HoldOpen = emergency;
         updateNotice.ClickAction = () => _ = BeginBackgroundUpdateAsync();
         var alert = ActiveSecurityAlert;
-        updateNotice.UpdateMessage(emergency && alert != null ? L.T("Security update available") + " · " + AvailableUpdate?.Version + "\n" + alert.LocalMessage : UpdateStatus,
-            kind: emergency ? NotificationKind.Warning : NotificationKind.Info,
+        updateNotice.UpdateMessage(UpdateOfferMessage(emergency, alert?.LocalMessage),
+            kind: emergency ? NotificationKind.Security : NotificationKind.Info,
             actions: emergency && alert != null
                 ? [("Update", () => _ = BeginBackgroundUpdateAsync()), ("View details", () => OpenNewsLink(alert)), ("Remind me later", SnoozeSecurityNotice)]
-                : [("Update", () => _ = BeginBackgroundUpdateAsync()), ("Release notes", OpenUpdateNotes), ("Dismiss", () => updateNotice?.Close())]);
+                : [("Update", () => _ = BeginBackgroundUpdateAsync()), ("Release notes", OpenUpdateNotes)],
+            presentNews: emergency && alert != null ? NewsContent.Presenter(alert, uri => OpenUpdateLink(uri)) : null);
     }
     private async Task ConfirmBackgroundUpdateAsync(bool installed)
     {
@@ -178,10 +184,27 @@ internal sealed partial class AppController
                 UpdateDownloadProgress = value; UpdateStatus = L.T("Downloading update…") + " " + Math.Round(value * 100) + "%";
                 updateNotice?.UpdateMessage(UpdateStatus, value); UpdateChanged?.Invoke();
             });
+            if (!installed)
+            {
+                try { await Task.Run(() => PortablePackage.Validate(AppContext.BaseDirectory), updateLifetime.Token); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    throw new InvalidOperationException(L.T(PortablePackage.ManualUpdate), ex);
+                }
+                if (disposed) return;
+            }
             string installer = await UpdateClient.DownloadInstallerAsync(release, UpdateDirectory, progress, updateLifetime.Token);
             if (disposed) return;
             // Do not close a capture selection/dialog or interrupt a native recording during finalization.
             if (IsBusy) throw new InvalidOperationException(L.T("Finish the current capture or dialog, then try updating again."));
+            using var documents = Extras.TextDocumentWindow.ReviewShutdown();
+            if (documents == null)
+            {
+                UpdateStatus = L.T(SafeSecurityReleaseAvailable ? "Security update available" : "Update available") + " · " + release.Version;
+                UpdateDownloadProgress = 0;
+                updateNotice?.Close();
+                return;
+            }
             UpdateStatus = L.T("Preparing background installation…"); updateNotice?.UpdateMessage(UpdateStatus, 1); UpdateChanged?.Invoke();
             await PrepareForShutdownAsync();
             var start = new ProcessStartInfo(installer) { UseShellExecute = false, CreateNoWindow = true };
@@ -189,7 +212,7 @@ internal sealed partial class AppController
             // Keep the app alive until that validation succeeds; the installer then waits for this app to exit.
             string readyName = "Local\\DesktopTools.Update." + Guid.NewGuid().ToString("N");
             using var handoffReady = new EventWaitHandle(false, EventResetMode.ManualReset, readyName);
-            start.ArgumentList.Add(installed ? "--background-update" : "--portable-update");
+            start.ArgumentList.Add(installed ? "--background-update" : "--portable-refresh");
             start.ArgumentList.Add("--wait-for-exit"); start.ArgumentList.Add(Environment.ProcessId.ToString());
             start.ArgumentList.Add("--ready-event"); start.ArgumentList.Add(readyName);
             using var process = Process.Start(start) ?? throw new InvalidOperationException(L.T("Could not start the update installer."));
@@ -199,7 +222,7 @@ internal sealed partial class AppController
                 if (process.HasExited || DateTime.UtcNow >= deadline) throw new InvalidOperationException(L.T("Setup could not prepare the update. DesktopTools is still running."));
                 await Task.Delay(100, updateLifetime.Token);
             }
-            Application.Current.Shutdown();
+            documents.Shutdown();
         }
         catch (OperationCanceledException) when (disposed) { }
         catch (Exception ex) { if (!disposed) ShowUpdateFailure(ex.Message, minimized: false); }
@@ -230,7 +253,7 @@ internal sealed partial class AppController
         }
         updateNotice.HoldOpen = false;
         updateNotice.UpdateMessage(UpdateStatus, kind: NotificationKind.Error, seconds: 30,
-            actions: [("Open DesktopTools", OpenMain), ("Dismiss", () => updateNotice?.Close())]);
+            actions: [("Open DesktopTools", OpenMain)]);
         try { if (!smoke) System.Media.SystemSounds.Exclamation.Play(); } catch (InvalidOperationException) { }
         if (main != null) UserActivity.Flash(new WindowInteropHelper(main).Handle);
         UpdateChanged?.Invoke();

@@ -1,0 +1,16 @@
+{
+  "Navigation": "Navigation",
+  "Navigation layout": "Navigationslayout",
+  "Left sidebar": "Linke Seitenleiste",
+  "Top bar": "Obere Leiste",
+  "Choose up to eight tools to pin on Home.": "Wähle bis zu acht Werkzeuge für die Startseite.",
+  "No pinned tools": "Keine angehefteten Werkzeuge",
+  "Enable the tool to use its shortcut.": "Aktiviere das Werkzeug, um sein Tastenkürzel zu verwenden.",
+  "Saved notifications are available offline.": "Gespeicherte Benachrichtigungen sind offline verfügbar.",
+  "Checking notifications…": "Benachrichtigungen werden geprüft…",
+  "Notifications are up to date.": "Die Benachrichtigungen sind aktuell.",
+  "Could not check for notifications. Showing saved announcements.": "Die Benachrichtigungen konnten nicht abgerufen werden. Gespeicherte Meldungen werden angezeigt.",
+  "Open notifications": "Benachrichtigungen öffnen",
+  "Check for notifications automatically": "Automatisch nach Benachrichtigungen suchen",
+  "Check for notifications": "Nach Benachrichtigungen suchen"
+}
