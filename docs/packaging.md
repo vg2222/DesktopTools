@@ -1,6 +1,6 @@
 # Package-manager files
 
-`packaging/` contains versioned winget manifests and separate Scoop and Chocolatey definitions. The latest checked-in manifests target 1.3.0. Public catalogs may list a different version. Keep these files until the stable 2.0.0 assets and checksums are public. Local previews and workflow artifacts cannot supply the final download URLs or checksums. They install the **portable ZIP**: the graphical installer has no silent mode, which winget and Chocolatey require. The app is unsigned, so Windows SmartScreen may ask for confirmation on first start.
+`packaging/` contains versioned winget manifests and separate Scoop and Chocolatey definitions. The latest checked-in manifests target 2.0.0. Public catalogs may list a different version. Local previews and workflow artifacts cannot supply the final download URLs or checksums. They install the **portable ZIP**: the graphical installer has no silent mode, which winget and Chocolatey require. The app is unsigned, so Windows SmartScreen may ask for confirmation on first start.
 
 After verifying the installer and portable ZIP against the **published** release, regenerate the manifests from its `SHA256SUMS.txt`. Enter the published version without a leading `v`.
 
