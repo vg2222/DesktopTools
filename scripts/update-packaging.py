@@ -44,14 +44,14 @@ root = Path(__file__).resolve().parents[1] / "packaging"
 w = root / "winget" / "manifests" / "v" / "vg2222" / "DesktopTools" / version
 w.mkdir(parents=True, exist_ok=True)
 ident = "vg2222.DesktopTools"
-(w / f"{ident}.yaml").write_text(f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
+(w / f"{ident}.yaml").write_text(f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.12.0.schema.json
 PackageIdentifier: {ident}
 PackageVersion: {version}
 DefaultLocale: en-US
 ManifestType: version
-ManifestVersion: 1.6.0
+ManifestVersion: 1.12.0
 """, encoding="utf-8", newline="\n")
-(w / f"{ident}.installer.yaml").write_text(f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+(w / f"{ident}.installer.yaml").write_text(f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
 PackageIdentifier: {ident}
 PackageVersion: {version}
 InstallerLocale: en-US
@@ -69,9 +69,9 @@ Installers:
   InstallerUrl: {base}/{zip_name}
   InstallerSha256: {sha}
 ManifestType: installer
-ManifestVersion: 1.6.0
+ManifestVersion: 1.12.0
 """, encoding="utf-8", newline="\n")
-(w / f"{ident}.locale.en-US.yaml").write_text(f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+(w / f"{ident}.locale.en-US.yaml").write_text(f"""# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.12.0.schema.json
 PackageIdentifier: {ident}
 PackageVersion: {version}
 PackageLocale: en-US
@@ -97,7 +97,7 @@ Tags:
 - teleprompter
 ReleaseNotesUrl: https://github.com/{REPO}/releases/tag/v{version}
 ManifestType: defaultLocale
-ManifestVersion: 1.6.0
+ManifestVersion: 1.12.0
 """, encoding="utf-8", newline="\n")
 
 # --- Scoop (bucket manifest; autoupdate keeps it current once the bucket is published)
