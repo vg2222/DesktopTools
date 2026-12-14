@@ -358,23 +358,37 @@ internal static partial class TranscriptChecks
                 // A line's time moves the playhead there.
                 await Until(() => Field<bool>(window, "mediaOpened"), "The fixture did not open for playback");
                 window.UpdateLayout();
-                var times = Tree(panel).OfType<System.Windows.Controls.Button>().Where(b => Equals(b.Tag, "transcript-time")).ToArray();
-                Check(times.Length == 3, "Time buttons shown: " + times.Length);
-                Click(times[1]);
+                var list = Field<System.Windows.Controls.ItemsControl>(panel, "list");
+                var scroll = Tree(list).OfType<System.Windows.Controls.ScrollViewer>().First();
+                // The recycling panel only creates the rows in and near the viewport.
+                // Visit every row and find controls by item, not by visual tree order.
+                async Task<T> RowControl<T>(int index, string tag) where T : System.Windows.FrameworkElement
+                {
+                    var item = list.Items[index];
+                    scroll.ScrollToVerticalOffset(index);
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    list.UpdateLayout();
+                    T? Find() => Tree(list).OfType<T>().FirstOrDefault(c => ReferenceEquals(c.DataContext, item) && Equals(c.Tag, tag));
+                    await Until(() => Find() != null, $"Missing {tag} on transcript line {index + 1}");
+                    return Find()!;
+                }
+                Check(list.Items.Count == lines.Length, "Wrong number of transcript rows");
+                for (int i = 0; i < lines.Length; i++)
+                    await RowControl<System.Windows.Controls.Button>(i, "transcript-time");
+                Click(await RowControl<System.Windows.Controls.Button>(1, "transcript-time"));
                 var media = Field<System.Windows.Controls.MediaElement>(window, "media");
                 await Until(() => Math.Abs(media.Position.TotalSeconds - 1.5) <= .05, "Seek to line 2 ended at " + media.Position, 3000);
 
                 // Search shows only matching lines.
                 var search = Field<System.Windows.Controls.TextBox>(panel, "search");
                 search.Text = "fox";
-                var list = Field<System.Windows.Controls.ItemsControl>(panel, "list");
                 Check(list.Items.Count == 1, "Search for fox shows " + list.Items.Count + " lines");
                 search.Text = "";
                 Check(list.Items.Count == 3, "Clearing the search did not show every line");
 
                 // Edits are kept in app data after a short pause; the caption file next to the video stays the user's.
                 window.UpdateLayout();
-                var first = Tree(panel).OfType<System.Windows.Controls.TextBox>().First(b => Equals(b.Tag, "transcript-text"));
+                var first = await RowControl<System.Windows.Controls.TextBox>(0, "transcript-text");
                 first.Text = "The quick red fox";
                 await Task.Delay(1000);
                 Check(store.Load(video)?.Lines[0].Text == "The quick red fox", "The edit was not saved: " + store.Load(video)?.Lines[0].Text);
