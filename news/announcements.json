@@ -2,6 +2,59 @@
   "schemaVersion": 1,
   "items": [
     {
+      "id": "desktoptools-2-0-0",
+      "kind": "news",
+      "title": {
+        "en": "DesktopTools 2.0 is here",
+        "ru": "Вышла новая версия DesktopTools 2.0",
+        "de": "DesktopTools 2.0 ist da",
+        "fr": "DesktopTools 2.0 est disponible",
+        "es": "Ya está disponible DesktopTools 2.0",
+        "uk": "Вийшла нова версія DesktopTools 2.0",
+        "zh": "DesktopTools 2.0 已发布",
+        "pt": "O DesktopTools 2.0 chegou",
+        "ja": "DesktopTools 2.0 を公開しました",
+        "pl": "DesktopTools 2.0 jest już dostępny",
+        "tr": "DesktopTools 2.0 yayımlandı",
+        "it": "DesktopTools 2.0 è disponibile"
+      },
+      "message": {
+        "en": "\nFind tools with Ctrl+K, edit Markdown and record from Home. To update, open Settings → Updates.",
+        "ru": "\nПоиск по Ctrl+K, редактор Markdown и запись экрана. Чтобы обновиться, откройте «Настройки» → «Обновления».",
+        "de": "\nMit Strg+K Tools finden, Markdown bearbeiten und den Bildschirm aufnehmen. Update unter Einstellungen → Updates.",
+        "fr": "\nTrouvez vos outils avec Ctrl+K, éditez du Markdown et filmez votre écran. Mise à jour dans Paramètres → Mises à jour.",
+        "es": "\nBusca herramientas con Ctrl+K, edita Markdown y graba la pantalla. Actualiza en Ajustes → Actualizaciones.",
+        "uk": "\nШукайте інструменти через Ctrl+K, редагуйте Markdown і записуйте екран. Оновіть у меню «Налаштування» → «Оновлення».",
+        "zh": "\n按 Ctrl+K 查找工具，编辑 Markdown，从主页启动录屏。前往“设置”→“更新”即可升级。",
+        "pt": "\nBusque ferramentas com Ctrl+K, edite Markdown e grave a tela. Atualize em Configurações → Atualizações.",
+        "ja": "\nCtrl+K でツールを検索し、Markdown を編集したり、ホームから画面を録画したりできます。「設定」→「更新」からアップデートできます。",
+        "pl": "\nZnajdź narzędzia skrótem Ctrl+K, edytuj Markdown i nagrywaj ekran. Zaktualizuj w menu Ustawienia → Aktualizacje.",
+        "tr": "\nCtrl+K ile araçları bulun, Markdown düzenleyin ve ekranı kaydedin. Ayarlar → Güncellemeler bölümünden güncelleyin.",
+        "it": "\nCerca strumenti con Ctrl+K, modifica Markdown e registra lo schermo. Aggiorna da Impostazioni → Aggiornamenti."
+      },
+      "url": "https://github.com/vg2222/DesktopTools/releases/tag/v2.0.0",
+      "buttons": [
+        {
+          "label": {
+            "en": "Release notes",
+            "ru": "Что нового",
+            "de": "Versionshinweise",
+            "fr": "Notes de version",
+            "es": "Notas de la versión",
+            "uk": "Що нового",
+            "zh": "发行说明",
+            "pt": "Notas da versão",
+            "ja": "リリースノート",
+            "pl": "Informacje o wydaniu",
+            "tr": "Sürüm notları",
+            "it": "Note di rilascio"
+          },
+          "url": "https://github.com/vg2222/DesktopTools/releases/tag/v2.0.0"
+        }
+      ],
+      "publishedUtc": "2026-12-14T14:13:43Z"
+    },
+    {
       "id": "star-desktoptools-2026-09",
       "kind": "news",
       "publishedUtc": "2026-09-28T22:00:00Z",
