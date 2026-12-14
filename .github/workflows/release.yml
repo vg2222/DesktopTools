@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   release:
-    # VS 2022 with the v143 C++/CLI and ATL components used by ScreenRecorderLib.
+    # Use the installed Visual Studio toolset so C++/CLI and ATL match the runner image.
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -59,7 +59,7 @@ jobs:
       - name: Compile the pinned recorder with both DesktopTools patches
         shell: pwsh
         run: |
-          ./scripts/build-recorder-backend.ps1 -PlatformToolset v143
+          ./scripts/build-recorder-backend.ps1
           $dll = (Get-Item 'artifacts/ScreenRecorderLib/ScreenRecorderLib/bin/x64/Release/ScreenRecorderLib.dll').FullName
           "RecorderBackendPath=$dll" >> $env:GITHUB_ENV
           "RECORDER_SHA256=$((Get-FileHash -LiteralPath $dll).Hash)" >> $env:GITHUB_ENV
