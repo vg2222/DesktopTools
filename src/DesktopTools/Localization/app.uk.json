@@ -25,7 +25,6 @@
   "Shortcut conflict: {0} is already used by drawing action {1}.": "Конфлікт комбінацій: {0} уже використовується для дії малювання «{1}».",
   "Shortcut conflict. Previous bindings kept.": "Конфлікт комбінацій. Попередні комбінації збережено.",
   "Settings could not be saved: ": "Не вдалося зберегти налаштування: ",
-  "Applied {0} profile.": "Застосовано профіль «{0}».",
   "Could not restore shortcuts.": "Не вдалося відновити комбінації клавіш.",
   "Screenshot copied to clipboard.": "Знімок екрана скопійовано в буфер обміну.",
   "Could not start drawing: ": "Не вдалося почати малювання: ",

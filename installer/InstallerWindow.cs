@@ -19,21 +19,23 @@ namespace DesktopTools.Installer;
 
 internal sealed partial class InstallerWindow : Window
 {
-    private static readonly Brush BackgroundBrush = Brush("#0C0B12");
-    private static readonly Brush RailBrush = new LinearGradientBrush(Color("#161226"), Color("#0E0C16"), 90);
-    private static readonly Brush CardBrush = Brush("#15131F");
-    private static readonly Brush StrokeBrush = Brush("#17FFFFFF");
-    private static readonly Brush TextBrush = Brush("#F4F3FB");
-    private static readonly Brush MutedBrush = Brush("#A3A0B8");
-    private static readonly Brush AccentBrush = Brush("#C2378F");
-    private static readonly Brush AccentHoverBrush = Brush("#D54BA2");
-    private static readonly Brush AccentSoftBrush = Brush("#F2A8D6");
-    private static readonly Brush FaintBrush = Brush("#6F6C84");
-    private static readonly Brush AccentGradientBrush = new LinearGradientBrush(Color("#DB4FA6"), Color("#A42478"), new Point(0, 0), new Point(1, 1));
+    private static readonly Brush BackgroundBrush = Brush("#141414");
+    private static readonly Brush RailBrush = new LinearGradientBrush(Color("#222224"), Color("#141414"), 90);
+    private static readonly Brush CardBrush = Brush("#242426");
+    private static readonly Brush StrokeBrush = Brush("#22FFFFFF");
+    private static readonly Brush TextBrush = Brush("#F3F4F6");
+    private static readonly Brush MutedBrush = Brush("#B8B8BE");
+    private static readonly Brush AccentBrush = Brush("#F5F5F6");
+    private static readonly Brush AccentHoverBrush = Brush("#FFFFFF");
+    private static readonly Brush AccentSoftBrush = Brush("#D8D8DE");
+    private static readonly Brush AccentInkBrush = Brush("#111112");
+    private static readonly Brush FaintBrush = Brush("#A2A2AA");
+    private static readonly Brush AccentGradientBrush = new LinearGradientBrush(Color("#F4F4F6"), Color("#D8D9DE"), new Point(0, 0), new Point(0, 1));
     private readonly bool uninstall;
     private readonly bool automaticUpdate;
     private readonly Program.SetupMode setupMode;
     private TextBlock headline = null!;
+    private TextBlock taskLead = null!;
     private TextBlock status = null!;
     private TextBlock statusHint = null!;
     private Border progressTrack = null!;
@@ -207,6 +209,30 @@ internal sealed partial class InstallerWindow : Window
         catch (Exception ex) { MessageBox.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error); }
     }
 
+    private void ShowCompletion(bool deleteManagedData, string? languageWarning)
+    {
+        SetProgress(100);
+        headline.Text = L.T(uninstall ? "DesktopTools removed" : "You're all set");
+        taskLead.Visibility = Visibility.Collapsed;
+        // The description normally supplies the space above the location card.
+        headline.Margin = new Thickness(0, 0, 0, 18);
+        if (browse is not null) browse.Visibility = Visibility.Collapsed;
+        if (keepData?.Parent is FrameworkElement choices) choices.Visibility = Visibility.Collapsed;
+        if (animatedContent is ScrollViewer scroll) scroll.ScrollToTop();
+        AnimateStateChange(headline);
+        SetStatus(uninstall ? "Removal complete" : "Installation complete");
+        statusHint.Text = L.T(uninstall ? (deleteManagedData ? "DesktopTools-managed data was deleted. Original external media was preserved." : "Your settings and notes were kept.")
+            : runtimeCheck() ? "DesktopTools is ready to use." : "App installed. Complete the Microsoft runtime step above to enable screen recording.");
+        if (languageWarning is not null) statusHint.Text += "\n" + languageWarning;
+        finished = true; cancel.Visibility = Visibility.Collapsed; launch.Visibility = Visibility.Collapsed;
+        primary.Content = L.T("Close");
+        primary.Visibility = Visibility.Visible;
+        if (advancedOptions is not null) advancedOptions.Visibility = Visibility.Collapsed;
+        if (downgradeOptions is not null) downgradeOptions.Visibility = Visibility.Collapsed;
+        if (githubUpdate is not null) githubUpdate.Visibility = Visibility.Collapsed;
+        if (moreOptions is not null) moreOptions.Visibility = Visibility.Collapsed;
+    }
+
     private async Task ExecuteAsync(bool forceLocal = false, bool allowDowngrade = false)
     {
         if (busy || closed) return;
@@ -241,20 +267,7 @@ internal sealed partial class InstallerWindow : Window
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 { languageWarning = L.T("The app was installed, but its initial language could not be saved: ") + ex.Message; }
             }
-            SetProgress(100);
-            headline.Text = L.T(uninstall ? "DesktopTools removed" : "You're all set");
-            AnimateStateChange(headline);
-            SetStatus(uninstall ? "Removal complete" : "Installation complete");
-            statusHint.Text = L.T(uninstall ? (deleteManagedData ? "DesktopTools-managed data was deleted. Original external media was preserved." : "Your settings and notes were kept.")
-                : runtimeCheck() ? "DesktopTools is ready to use." : "App installed. Complete the Microsoft runtime step above to enable screen recording.");
-            if (languageWarning is not null) statusHint.Text += "\n" + languageWarning;
-            finished = true; cancel.Visibility = Visibility.Collapsed; launch.Visibility = Visibility.Collapsed;
-            primary.Content = L.T("Close");
-            primary.Visibility = Visibility.Visible;
-            if (advancedOptions is not null) advancedOptions.Visibility = Visibility.Collapsed;
-            if (downgradeOptions is not null) downgradeOptions.Visibility = Visibility.Collapsed;
-            if (githubUpdate is not null) githubUpdate.Visibility = Visibility.Collapsed;
-            if (moreOptions is not null) moreOptions.Visibility = Visibility.Collapsed;
+            ShowCompletion(deleteManagedData, languageWarning);
             if (!uninstall && launch.IsChecked == true)
             {
                 try
@@ -294,8 +307,7 @@ internal sealed partial class InstallerWindow : Window
                 advancedOptions.Visibility = advancedOptions.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
                 if (advancedOptions.Visibility == Visibility.Visible)
                 {
-                    AnimateEntrance(advancedOptions, 0, 8);
-                    Dispatcher.BeginInvoke(new Action(() => advancedOptions.BringIntoView()), System.Windows.Threading.DispatcherPriority.Loaded);
+                    AnimateStateChange(advancedOptions);
                 }
             }
         });
@@ -310,8 +322,7 @@ internal sealed partial class InstallerWindow : Window
                 downgradeOptions.Visibility = downgradeOptions.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
                 if (downgradeOptions.Visibility == Visibility.Visible)
                 {
-                    AnimateEntrance(downgradeOptions, 0, 8);
-                    Dispatcher.BeginInvoke(new Action(() => downgrade?.BringIntoView()), System.Windows.Threading.DispatcherPriority.Loaded);
+                    AnimateStateChange(downgradeOptions);
                 }
             }
         });
@@ -321,14 +332,15 @@ internal sealed partial class InstallerWindow : Window
     {
         var link = Button("Advanced options", false, action, double.NaN);
         link.Tag = "installer-advanced";
-        link.Height = 43;
+        link.MinHeight = 34;
+        link.Height = double.NaN;
         link.HorizontalAlignment = HorizontalAlignment.Stretch;
         link.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         var row = new Grid { Margin = new Thickness(12, 0, 11, 0) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.Children.Add(FluentIcon("settings", Brush("#D6CCFF"), 16));
+        row.Children.Add(FluentIcon("settings", AccentBrush, 16));
         var label = Text("Advanced options", 12, FontWeights.SemiBold, TextBrush);
         Grid.SetColumn(label, 1); row.Children.Add(label);
         var arrow = FluentIcon("chevron_right", MutedBrush, 14);
@@ -345,6 +357,9 @@ internal sealed partial class InstallerWindow : Window
         if (languageMenu is not null) languageMenu.IsOpen = false;
         if (languageChoice is not null) languageChoice.IsEnabled = false;
         primary.IsEnabled = cancel.IsEnabled = false;
+        launch.IsEnabled = false;
+        if (keepData != null) keepData.IsEnabled = false;
+        if (deleteData != null) deleteData.IsEnabled = false;
         if (browse is not null) browse.IsEnabled = false;
         if (repair is not null) repair.IsEnabled = false;
         if (remove is not null) remove.IsEnabled = false;
@@ -363,6 +378,9 @@ internal sealed partial class InstallerWindow : Window
     {
         if (languageChoice is not null) languageChoice.IsEnabled = !finished;
         cancel.IsEnabled = !finished;
+        launch.IsEnabled = !finished;
+        if (keepData != null) keepData.IsEnabled = !finished;
+        if (deleteData != null) deleteData.IsEnabled = !finished;
         primary.IsEnabled = finished || setupMode != Program.SetupMode.OlderSetup || latestRelease is not null;
         if (browse is not null) browse.IsEnabled = !finished;
         if (repair is not null) repair.IsEnabled = !finished && setupMode != Program.SetupMode.OlderSetup;
@@ -405,17 +423,15 @@ internal sealed partial class InstallerWindow : Window
 
     private void UpdateProgress()
     {
-        double targetWidth = Math.Max(0, progressTrack.ActualWidth * progressValue / 100d);
-        if (!SystemParameters.ClientAreaAnimation || !IsLoaded)
+        var fill = (ScaleTransform)progressFill.RenderTransform;
+        double target = progressValue / 100d;
+        double current = fill.ScaleX;
+        fill.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        fill.ScaleX = target;
+        if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast || !IsLoaded || target <= current) return;
+        fill.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation
         {
-            progressFill.BeginAnimation(WidthProperty, null);
-            progressFill.Width = targetWidth;
-            return;
-        }
-
-        progressFill.BeginAnimation(WidthProperty, new DoubleAnimation
-        {
-            To = targetWidth,
+            From = current, To = target, FillBehavior = FillBehavior.Stop,
             Duration = TimeSpan.FromMilliseconds(180),
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         }, HandoffBehavior.SnapshotAndReplace);
@@ -431,53 +447,46 @@ internal sealed partial class InstallerWindow : Window
     private void AnimateLayout()
     {
         if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
-        if (animatedRail is not null) AnimateEntrance(animatedRail, 0, 8);
-        if (animatedCaption is not null) AnimateEntrance(animatedCaption, 35, 6);
-        if (animatedContent is not null) AnimateEntrance(animatedContent, 65, 12);
-        if (animatedFooter is not null) AnimateEntrance(animatedFooter, 100, 8);
-    }
-
-    private static void AnimateEntrance(FrameworkElement element, int delay, double distance)
-    {
-        if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
-        var transform = new TranslateTransform(0, distance);
-        element.RenderTransform = transform;
-        element.Opacity = 0;
-        element.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(210))
-        { BeginTime = TimeSpan.FromMilliseconds(delay), EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
-        transform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(distance, 0, TimeSpan.FromMilliseconds(250))
-        {
-            BeginTime = TimeSpan.FromMilliseconds(delay),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        });
+        if (Content is FrameworkElement root) AnimateStateChange(root);
     }
 
     private static void AnimateStateChange(FrameworkElement element)
     {
-        if (!SystemParameters.ClientAreaAnimation) return;
-        element.BeginAnimation(OpacityProperty, new DoubleAnimation(0.55, 1, TimeSpan.FromMilliseconds(150))
+        if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
+        if (element.Opacity < .999) return;
+        element.BeginAnimation(OpacityProperty, new DoubleAnimation(.38, 1, TimeSpan.FromMilliseconds(230))
         {
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            FillBehavior = FillBehavior.Stop,
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut }
         }, HandoffBehavior.SnapshotAndReplace);
     }
 
     private static TextBlock Text(string value, double size, FontWeight weight, Brush color, Thickness? margin = null)
         => new() { Text = L.T(value), FontSize = size, FontWeight = weight, Foreground = color, TextWrapping = TextWrapping.Wrap, Margin = margin ?? new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
 
+    private static readonly Style ButtonFocus = (Style)System.Windows.Markup.XamlReader.Parse("""
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Control">
+          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Control">
+            <Border CornerRadius="14" Margin="-2" BorderBrush="#A8ABB4" BorderThickness="1" IsHitTestVisible="False"/>
+          </ControlTemplate></Setter.Value></Setter>
+        </Style>
+        """);
+
     private static Button Button(string label, bool accent, Action action, double width)
     {
         var button = new Button
         {
-            Content = L.T(label), Width = width, Height = 40, FontSize = 13, FontWeight = FontWeights.SemiBold,
-            Foreground = accent ? Brushes.White : TextBrush,
+            Content = L.T(label), Width = width, Height = 38, FontSize = 13, FontWeight = FontWeights.SemiBold,
+            FocusVisualStyle = ButtonFocus,
+            Foreground = accent ? AccentInkBrush : TextBrush,
             Background = accent ? AccentGradientBrush : CardBrush,
-            BorderBrush = accent ? Brushes.Transparent : StrokeBrush,
+            BorderBrush = Brushes.Transparent,
             BorderThickness = new Thickness(0), Cursor = Cursors.Hand
         };
         var border = new FrameworkElementFactory(typeof(Border));
         border.Name = "ButtonSurface";
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(12));
-        border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        border.SetValue(Border.BorderThicknessProperty, new Thickness(0));
         border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding(nameof(System.Windows.Controls.Button.BorderBrush)) { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
         border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding(nameof(System.Windows.Controls.Button.Background)) { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
@@ -486,9 +495,28 @@ internal sealed partial class InstallerWindow : Window
         presenter.SetBinding(FrameworkElement.MarginProperty, new System.Windows.Data.Binding(nameof(System.Windows.Controls.Button.Padding)) { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
         border.AppendChild(presenter);
         var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
-        var focus = new Trigger { Property = IsKeyboardFocusWithinProperty, Value = true };
-        focus.Setters.Add(new Setter(Border.BorderBrushProperty, AccentHoverBrush, "ButtonSurface"));
-        template.Triggers.Add(focus);
+        var pressScale = new ScaleTransform();
+        button.RenderTransformOrigin = new Point(.5, .5);
+        button.RenderTransform = pressScale;
+        button.IsMouseCaptureWithinChanged += (_, _) => PressFeedback();
+        button.IsKeyboardFocusWithinChanged += (_, _) => PressFeedback();
+        button.PreviewKeyDown += (_, e) => { if (e.Key == Key.Space) PressFeedback(true); };
+        button.PreviewKeyUp += (_, e) => { if (e.Key == Key.Space) PressFeedback(); };
+        void PressFeedback(bool space = false)
+        {
+            bool animate = SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+            bool down = space || button.IsMouseCaptureWithin;
+            double target = animate && down ? .97 : 1;
+            foreach (var axis in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
+            {
+                double current = (double)pressScale.GetValue(axis);
+                pressScale.BeginAnimation(axis, null);
+                pressScale.SetValue(axis, target);
+                if (animate && Math.Abs(target - current) > .001)
+                    pressScale.BeginAnimation(axis, new DoubleAnimation(current, target, TimeSpan.FromMilliseconds(down ? 100 : 160))
+                    { FillBehavior = FillBehavior.Stop, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            }
+        }
         var disabled = new Trigger { Property = IsEnabledProperty, Value = false };
         disabled.Setters.Add(new Setter(OpacityProperty, 0.45));
         template.Triggers.Add(disabled);
@@ -501,26 +529,32 @@ internal sealed partial class InstallerWindow : Window
             var current = button.Background as SolidColorBrush;
             var animated = new SolidColorBrush(current?.Color ?? color);
             button.Background = animated;
-            if (!SystemParameters.ClientAreaAnimation) animated.Color = color;
+            if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) animated.Color = color;
             else animated.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(color, TimeSpan.FromMilliseconds(140)));
         }
         if (accent)
         {
-            var glow = new System.Windows.Media.Effects.DropShadowEffect { Color = Color("#C2378F"), BlurRadius = 24, ShadowDepth = 0, Opacity = .22 };
+            var glow = new System.Windows.Media.Effects.DropShadowEffect { Color = Color("#FFFFFF"), BlurRadius = 18, ShadowDepth = 0, Opacity = .12 };
             if (!SystemParameters.HighContrast) button.Effect = glow;
             void Glow(double target)
             {
                 if (!SystemParameters.ClientAreaAnimation) glow.Opacity = target;
                 else glow.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.OpacityProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(160)));
             }
-            button.MouseEnter += (_, _) => { if (button.IsEnabled) Glow(.8); };
-            button.MouseLeave += (_, _) => Glow(.45);
-            button.IsEnabledChanged += (_, _) => glow.Opacity = button.IsEnabled ? .45 : 0;
+            button.MouseEnter += (_, _) => { if (button.IsEnabled) Glow(.28); };
+            button.MouseLeave += (_, _) => Glow(.12);
+            button.IsEnabledChanged += (_, _) => glow.Opacity = button.IsEnabled ? .12 : 0;
         }
         else
         {
-            button.MouseEnter += (_, _) => { if (button.IsEnabled && button.Background is SolidColorBrush) Transition(Brush("#221F2E")); };
-            button.MouseLeave += (_, _) => { if (button.Background is SolidColorBrush current && current.Color.A > 0) Transition(CardBrush); };
+            Brush? resting = null;
+            button.MouseEnter += (_, _) =>
+            {
+                if (!button.IsEnabled || button.Background is not SolidColorBrush) return;
+                resting = button.Background;
+                Transition(Brush("#343438"));
+            };
+            button.MouseLeave += (_, _) => { if (resting != null) Transition(resting); resting = null; };
         }
         return button;
     }
@@ -539,8 +573,9 @@ internal sealed class BackgroundUpdateWindow : Window
 
     internal BackgroundUpdateWindow()
     {
-        Width = 420;
-        Height = 112;
+        Width = 448;
+        SizeToContent = SizeToContent.Height;
+        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
@@ -559,10 +594,10 @@ internal sealed class BackgroundUpdateWindow : Window
         };
         var surface = new Border
         {
-            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F0E17")),
-            BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2A2638")),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#141416")),
+            BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#2A2A2E")),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(18),
             Padding = new Thickness(18, 14, 18, 14)
         };
         var stack = new StackPanel();
@@ -576,10 +611,10 @@ internal sealed class BackgroundUpdateWindow : Window
         });
         title.Children.Add(new TextBlock { Text = "Updating DesktopTools", Foreground = Brushes.White, FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         stack.Children.Add(title);
-        status = new TextBlock { Text = "Preparing installation…", Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#A3A0B8")), FontSize = 11, Margin = new Thickness(0, 5, 0, 10) };
+        status = new TextBlock { Text = L.T("Preparing installation…"), TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#B8B8BE")), FontSize = 12, Margin = new Thickness(0, 7, 0, 12) };
         stack.Children.Add(status);
-        track = new Border { Height = 5, Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#26232F")), CornerRadius = new CornerRadius(3), ClipToBounds = true };
-        fill = new Border { Width = 0, Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#C2378F")), CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left };
+        track = new Border { Height = 4, Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#26262A")), CornerRadius = new CornerRadius(2), ClipToBounds = true };
+        fill = new Border { Width = 0, Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E4E6EC")), CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left };
         track.Child = fill;
         stack.Children.Add(track);
         surface.Child = stack;

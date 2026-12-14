@@ -20,9 +20,11 @@ internal static class FoundationChecks
         // Button names below are English; a machine with another Windows UI language must not change the result.
         controller.UpdateSettings(s => { s.Language = "en"; s.Animations = false; s.Transparency = false; });
         DesktopTools.Localization.L.Use("en");
-        // AppController normalizes the legacy per-feature Enabled settings back to true, so make the aids
-        // unavailable at the service boundary itself, which is what a direct service call would hit.
-        controller.Hud.IsAvailable = _ => false;
+        controller.UpdateSettings(s =>
+        {
+            foreach (var feature in DesktopTools.Core.FeatureAvailability.All.Where(f => f.Id.StartsWith("aid-", StringComparison.Ordinal)))
+                feature.Write(s, false);
+        });
         controller.Hud.ToggleClickIndicators(); controller.Hud.ToggleKeystrokes(); controller.Hud.ToggleTimer();
         controller.Hud.ToggleCountdown(); controller.Hud.ToggleRuler(); controller.Hud.ToggleBlackout();
         Check(!controller.Hud.IsClickIndicatorsEnabled && !controller.Hud.IsKeystrokesEnabled && !controller.Hud.IsTimerVisible &&
@@ -41,9 +43,9 @@ internal static class FoundationChecks
         {
             var typeface = new Typeface(font, FontStyles.Normal, weight, FontStretches.Normal);
             Check(typeface.TryGetGlyphTypeface(out var glyph), "UI font did not resolve");
-            Check(glyph.FamilyNames.Values.Any(name => name.StartsWith("Inter", StringComparison.Ordinal)), "UI silently fell back to an installed font");
+            Check(glyph.FamilyNames.Values.Any(name => name.StartsWith("Segoe UI", StringComparison.Ordinal) || name.StartsWith("Inter", StringComparison.Ordinal)), "UI font did not resolve to a supported face");
             foreach (char character in "DesktopTools Привет Ёж Français Español Deutsch")
-                Check(glyph.CharacterToGlyphMap.ContainsKey(character), "Bundled font is missing " + character);
+                Check(glyph.CharacterToGlyphMap.ContainsKey(character), "UI font is missing " + character);
         }
 
         // A styled checkbox outside Ui.Toggle must still show its real state.
@@ -97,8 +99,7 @@ internal static class FoundationChecks
                 var panel = new Border { Opacity = .93, RenderTransform = new TranslateTransform(0, 1.25) };
                 window.Content = panel; window.UpdateLayout();
                 var movement = (TranslateTransform)panel.RenderTransform;
-                movement.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(1.25, 0, TimeSpan.FromSeconds(2)));
-                panel.BeginAnimation(UIElement.OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(.93, 1, TimeSpan.FromSeconds(2)));
+                Motion.Transition(panel);
                 await Task.Delay(40);
                 double beforeY = movement.Y, beforeOpacity = panel.Opacity;
                 Motion.Transition(panel);
@@ -107,7 +108,7 @@ internal static class FoundationChecks
                     $"Interrupted entrance jumps back: Y {beforeY} -> {movement.Y}, opacity {beforeOpacity} -> {panel.Opacity}");
                 Motion.AppEnabled = false;
                 Motion.Transition(panel);
-                Check(movement.Y == 0 && panel.Opacity == 1 && !movement.HasAnimatedProperties,
+                Check(movement.Y == 1.25 && panel.Opacity == .93 && !panel.HasAnimatedProperties && !movement.HasAnimatedProperties,
                     "Reduced motion did not settle an interrupted entrance");
             }
         }

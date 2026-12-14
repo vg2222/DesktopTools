@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using DesktopTools;
 using DesktopTools.Core;
@@ -23,6 +26,7 @@ internal static class MaintenanceLifecycleChecks
         {
             ("Automation polling follows armed automatic triggers", AutomationPollingAsync),
             ("Queued controller callbacks stop at disposal", QueuedCallbacksAsync),
+            ("Busy inference does not stall exit", BusyInferenceAsync),
             ("Shutdown preparation awaits the owned recorder session", ShutdownPreparationAsync)
         })
         {
@@ -91,6 +95,127 @@ internal static class MaintenanceLifecycleChecks
         await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
         Check(controller.Status == before && statusEvents == 0, "Queued display callback reported after disposal");
         Check(ReferenceEquals(accent, Application.Current.Resources["Accent"]), "Queued preference callback reapplied theme after disposal");
+    }
+
+    private static Button? FindButton(DependencyObject root, string name)
+    {
+        if (root is Button button && button.Name == name) return button;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            if (FindButton(VisualTreeHelper.GetChild(root, i), name) is { } match) return match;
+        return null;
+    }
+
+    private static async Task CheckDraftsAsync(AppController controller, MethodInfo quit)
+    {
+        var first = new TextDocumentWindow();
+        var second = new TextDocumentWindow();
+        string path = Path.GetFullPath("draft.txt");
+        File.WriteAllText(path, "original");
+        first.Show(); first.Open(path); second.Show();
+        var a = Field<TextBox>(first, "editor");
+        var b = Field<TextBox>(second, "editor");
+        a.Text = "first draft"; b.Text = "second draft";
+        var choices = new Queue<string>();
+        var handled = new HashSet<AutomationSaveChangesWindow>();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        timer.Tick += (_, _) =>
+        {
+            var prompt = Application.Current.Windows.OfType<AutomationSaveChangesWindow>().FirstOrDefault(w => w.IsVisible);
+            if (prompt == null || !handled.Add(prompt)) return;
+            if (!choices.TryDequeue(out string? name)) { prompt.Close(); return; }
+            if (name == "SaveNamedDocument")
+                name = prompt.Owner == first ? "SaveAutomationChanges" : "DiscardAutomationSave";
+            var button = FindButton(prompt, name);
+            if (button == null) { prompt.Close(); throw new InvalidOperationException("Missing " + name); }
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
+        timer.Start();
+        try
+        {
+            choices.Enqueue("DiscardAutomationSave");
+            choices.Enqueue("CancelAutomationSave");
+            await (Task)quit.Invoke(controller, null)!;
+            Check(choices.Count == 0 && !controller.IsExiting && first.IsEnabled && second.IsEnabled &&
+                first.IsVisible && second.IsVisible && a.Text == "first draft" && b.Text == "second draft" &&
+                File.ReadAllText(path) == "original", "Cancelling quit lost or locked a draft");
+            string language = controller.Settings.Language;
+            choices.Enqueue("CancelAutomationSave");
+            Check(!await controller.ChangeLanguageAsync(language == "de" ? "en" : "de") && choices.Count == 0 &&
+                !controller.RestartForLanguage && controller.Settings.Language == language, "Cancelled restart changed language");
+            choices.Enqueue("SaveNamedDocument");
+            choices.Enqueue("SaveNamedDocument");
+            using (var review = TextDocumentWindow.ReviewShutdown())
+            {
+                Check(review != null && choices.Count == 0 && File.ReadAllText(path) == "first draft" &&
+                    !first.IsEnabled && !second.IsEnabled,
+                    $"Save/discard failed: accepted={review != null}, pending={choices.Count}, saved={File.ReadAllText(path) == "first draft"}, enabled={first.IsEnabled}/{second.IsEnabled}");
+            }
+            Check(first.IsEnabled && second.IsEnabled && b.Text == "second draft", "Failed restart left drafts locked");
+            Console.WriteLine("PASS cancelled tray quit, language restart, multi-document save, discard and recovery");
+        }
+        finally
+        {
+            timer.Stop();
+            a.Text = File.ReadAllText(path); b.Clear();
+            first.Close(); second.Close();
+        }
+    }
+
+    // Dedicated process because this exercises real Application.Shutdown and OnExit.
+    internal static int RunTrayExit(Application app)
+    {
+        Environment.CurrentDirectory = Directory.CreateDirectory("tray-exit-" + Guid.NewGuid().ToString("N")).FullName;
+        using var controller = new AppController(true);
+        var gate = (System.Threading.SemaphoreSlim)typeof(AiRuntime)
+            .GetField("gate", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var timer = new System.Diagnostics.Stopwatch();
+        app.Exit += (_, _) => controller.Dispose();
+        app.Startup += async (_, _) =>
+        {
+            controller.UpdateSettings(s => { s.TrayHintShown = false; s.Animations = true; });
+            controller.OpenMain();
+            await Task.Delay(350);
+            var quit = typeof(AppController).GetMethod("QuitAsync", PrivateInstance)!;
+            await CheckDraftsAsync(controller, quit);
+            await gate.WaitAsync();
+            await ModelPacks.InstallGate.WaitAsync();
+            try
+            {
+                var first = (Task)quit.Invoke(controller, null)!;
+                var repeat = (Task)quit.Invoke(controller, null)!;
+                Check(!first.IsCompleted && repeat.IsCompletedSuccessfully, "Quit was reentered while preparing");
+                await app.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+            }
+            finally
+            {
+                timer.Start();
+                ModelPacks.InstallGate.Release();
+            }
+        };
+        int result = app.Run();
+        timer.Stop();
+        gate.Release();
+        Console.WriteLine($"Tray exit after preparation: {timer.ElapsedMilliseconds} ms");
+        Check(controller.IsExiting && !controller.Settings.TrayHintShown && timer.ElapsedMilliseconds < 1500,
+            "Quit blocked on inference or ran the close-to-tray hint");
+        return result;
+    }
+
+    private static async Task BusyInferenceAsync()
+    {
+        var gate = (System.Threading.SemaphoreSlim)typeof(AiRuntime)
+            .GetField("gate", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        await gate.WaitAsync();
+        try
+        {
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            var release = AiRuntime.ReleaseForExitAsync();
+            Check(release.IsCompletedSuccessfully && elapsed.ElapsedMilliseconds < 250,
+                "Exit waited synchronously for an in-flight model");
+            Check(gate.CurrentCount == 0, "Exit released another caller's model lock");
+        }
+        finally { gate.Release(); }
+        await AiRuntime.ReleaseForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
     }
 
     private static async Task ShutdownPreparationAsync()

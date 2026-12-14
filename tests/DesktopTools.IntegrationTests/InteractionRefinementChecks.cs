@@ -58,7 +58,7 @@ internal static class InteractionRefinementChecks
             Check(!AppCapturePrivacy.ShouldHidePopup(drawingOwner, controller.Settings), "Drawing popup ignores visibility override");
             controller.UpdateSettings(s => s.CaptureVisibilityOverrides["Drawing palette"] = true);
             drawingPicker.Close(); drawingOwner.Close();
-            for (int i = 0; i < 3; i++) Click(main, "setup-next"); main.UpdateLayout();
+            for (int i = 0; i < 4; i++) Click(main, "setup-next"); main.UpdateLayout();
             Check(Walk(main).OfType<CheckBox>().Count(c => (c.Tag as string)?.StartsWith("setup-privacy-") == true) == AppCapturePrivacy.FeatureGroups.Length + AppCapturePrivacy.IndividualTools.Length, "Setup privacy choices missing");
             var recorderChoice = Walk(main).OfType<CheckBox>().Single(c => Equals(c.Tag, "setup-privacy-Screen recorder")); recorderChoice.IsChecked = false;
             Check(!AppCapturePrivacy.ShouldHideFeature("Screen recorder", controller.Settings), "Setup choice did not apply"); recorderChoice.IsChecked = true;

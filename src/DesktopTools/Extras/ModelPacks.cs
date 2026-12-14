@@ -143,7 +143,7 @@ internal static class ModelPacks
     {
         CancellationTokenSource old;
         lock (stopLock) { old = stopAll; stopAll = new CancellationTokenSource(); }
-        old.Cancel();
+        await old.CancelAsync();
         if (!await InstallGate.WaitAsync(timeout)) return false;
         InstallGate.Release();
         return true;

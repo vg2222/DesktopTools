@@ -31,13 +31,54 @@ internal static class Program
         Environment.CurrentDirectory = output;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/DesktopTools;component/UI/Theme.xaml", UriKind.Relative) });
+        if (args is ["--tray-exit-only"]) return MaintenanceLifecycleChecks.RunTrayExit(app);
+        if (args is ["--preview-setup"] or ["--preview-setup-finish"] or ["--review-setup-finish"])
+        {
+            // Use the real setup flow, with a private smoke settings store and no Home startup.
+            bool fullPreview = args[0] == "--preview-setup";
+            Environment.CurrentDirectory = Directory.CreateDirectory(
+                Path.Combine(output, $"setup-preview-{Guid.NewGuid():N}")).FullName;
+            using var preview = new AppController(true);
+            if (!preview.UpdateSettings(s =>
+            {
+                s.Setup.Status = SetupStatus.InProgress;
+                s.Setup.Step = fullPreview ? 0 : 4;
+                s.SetupExperienceVersion = AppController.CurrentSetupExperience;
+                s.Animations = true;
+                s.Theme = "Dark";
+            })) return 1;
+            var window = new SetupWindow(preview, firstRun: true)
+            {
+                PreviewFinish = true,
+                Title = fullPreview ? "DesktopTools · Setup preview" : "DesktopTools · Setup animation preview"
+            };
+            app.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            app.MainWindow = window;
+            if (args[0] == "--review-setup-finish")
+                window.ContentRendered += async (_, _) =>
+                {
+                    try
+                    {
+                        await FinishPreviewChecks.RunAsync(window, preview, root);
+                        app.Shutdown(0);
+                    }
+                    catch (Exception ex) { Console.Error.WriteLine(ex); app.Shutdown(1); }
+                };
+            return app.Run(window);
+        }
         // Optional: DESKTOPTOOLS_CHECK_MONITOR=DISPLAY1 keeps harness windows on that monitor (see CheckMonitor).
         if (Environment.GetEnvironmentVariable("DESKTOPTOOLS_CHECK_MONITOR") is { Length: > 0 } wanted) CheckMonitor.Enable(wanted);
         app.Startup += async (_, _) =>
         {
             try
             {
-                if (args.Contains("--record-fixture-only")) await Test("Owned full-display recording fixture", RecordingMemoryChecks.FixtureAsync);
+                if (args.Contains("--image-review")) await Test("Local screenshot review", () => ImageReviewChecks.RunAsync(args.Skip(1).ToArray()));
+                else if (args.Contains("--overlay-lines-only")) await Test("On-image text actions", () => { TextImageOverlayChecks.Run(); return Task.CompletedTask; });
+                else if (args.Contains("--markdown-shell-only")) await Test("Markdown and upgrade setup", MarkdownShellChecks.RunAsync);
+                else if (args.Contains("--topbar-onboarding-only")) await Test("Top bar post-onboarding stability", TopBarOnboardingChecks.RunAsync);
+                else if (args.Contains("--ai-motion-only")) await Test("AI processing and completion frames", AiMotionChecks.RunAsync);
+                else if (args.Contains("--motion-frames")) await Test("Synthetic rendered animation frames", MotionFrames.RunAsync);
+                else if (args.Contains("--record-fixture-only")) await Test("Owned full-display recording fixture", RecordingMemoryChecks.FixtureAsync);
                 else if (args.Contains("--record-memory-metrics-only")) await Test("Saved recording memory plateau", RecordingMemoryChecks.VerifySavedAsync);
                 else if (args.Contains("--record-memory-only")) await Test("Full-display recording retains bounded memory", RecordingMemoryChecks.RunAsync);
                 else if (args.Contains("--maintenance-recording-only")) await Test("Owned-window sustained recording measurement", MaintenancePerformanceChecks.RecordingMeasurementAsync);
@@ -79,33 +120,37 @@ internal static class Program
                 else if (args.Contains("--record-primary-display-only")) await Test("Primary display recording with regular source painting", RecordingThroughputChecks.RunPrimaryDisplayAsync);
                 else if (args.Contains("--record-throughput-only")) await Test("Numbered recording frames and sustained capture", RecordingThroughputChecks.RunAsync);
                 else if (args.Contains("--record-state-only")) await Test("Recorder clock, source changes and pending-start cancellation", RecordingStateChecks.RunAsync);
-                else if (args.Contains("--record-encoding-only")) await Test("Hardware-requested and software recording, preferences and profiles", RecordingChecks.EncodingAsync);
+                else if (args.Contains("--record-encoding-only")) await Test("Hardware-requested and software recording and preferences", RecordingChecks.EncodingAsync);
                 else if (args.Contains("--dialog-layout-only")) await Test("Short dialog scrolling, fixed actions and monitor limits", DialogLayoutChecks.RunAsync);
                 else if (args.Contains("--recorder-tray-layout-only")) await Test("Recorder and tray layout", RecorderTrayLayoutChecks.RunAsync);
                 else if (args.Contains("--menu-only")) await Test("Menu interaction, scrolling and popup privacy", MenuInteractionChecks.RunAsync);
                 else if (args.Contains("--media-backdrop-only")) await Test("Video, translation and OCR native backdrop and opaque fallback", UtilityBackdropChecks.RunMediaAsync);
                 else if (args.Contains("--utility-backdrop-only")) await Test("Utility native backdrop and opaque fallback", UtilityBackdropChecks.RunAsync);
-                else if (args.Contains("--guide-placement-only")) await Test("Guide placement at screen corners and scaled negative origins", GuidePlacementChecks.RunAsync);
                 else if (args.Contains("--selection-shots")) await Test("Region selection overlay renders", SelectionShots.RunAsync);
             else if (args.Contains("--region-freeze-only")) await Test("Region freeze uses the selection still", RegionFreezeChecks.RunAsync);
                 else if (args.Contains("--smart-region-only")) await Test("Smart region click, drag and capture-mode routing", RegionFreezeChecks.RunSmartAsync);
+                else if (args.Contains("--capture-toolbar-only")) await Test("Selector hover and manual toolbar placement", CaptureActionChecks.CheckToolbarAsync);
+                else if (args.Contains("--capture-actions-only")) await Test("Region actions and offline QR recognition", CaptureActionChecks.RunAsync);
+                else if (args.Contains("--display-fixtures-only")) await Test("Live display crops and action placement", DisplayFixtureChecks.RunAsync);
+                else if (args.Contains("--language-detection-only")) await Test("Offline source language detection", LanguageDetectionChecks.RunAsync);
                 else if (args.Contains("--memory-soak")) await Test("Memory soak: repeated captures and tools at screen size", () => MemorySoakChecks.RunAsync(Results.Add, args));
                 else if (args.Contains("--capture-lifecycle-only")) await Test("One hundred native capture/edit/export/close cycles", () => CaptureLifecycleChecks.RunAsync(Results.Add));
                 else if (args.Contains("--input-only")) await Test("Cross-process native input", async () => { using var controller = new AppController(true); await NativeInputChecks.RunAsync(controller, Results.Add); });
                 else if (args.Contains("--blackout-escape-only")) await Test("Escape dismisses blackout without stopping independent aids", BlackoutEscapeChecks.RunAsync);
-                else if (args.Contains("--automatic-guide-only")) await Test("Automatic setup entry, tour resume and disabled targets", AutomaticGuideChecks.RunAsync);
-                else if (args.Contains("--help-only")) await Test("Help search, repeat setup, existing tool tour and embedded licenses", HelpChecks.RunAsync);
+                else if (args.Contains("--about-only")) await Test("About, support links and embedded licenses", AboutChecks.RunAsync);
                 else if (args.Contains("--inline-format-only")) await Test("Inline text formatting, rendering, commit and cancel", InlineFormattingChecks.RunAsync);
-                else if (args.Contains("--feature-guides-only")) await Test("Real feature guide targets, progression, restart and cleanup", FeatureGuideChecks.RunAsync);
                 else if (args.Contains("--image-export-only")) await Test("Image export preview, dimensions, formats, cancellation and original safety", ImageExportChecks.RunAsync);
                 else if (args.Contains("--record-source-only")) await Test("Recording source search, native preview, selection and cancellation", RecordingSourceChecks.RunAsync);
                 else if (args.Contains("--record-quality-only")) await Test("Recording quality drafts, localized layouts and HUD lifecycle", RecordingQualityChecks.RunAsync);
                 else if (args.Contains("--reference-media-only")) await Test("Reference media layouts and automatic QR lifecycle", ReferenceMediaChecks.RunAsync);
+                else if (args.Contains("--workspace-only")) await Test("Embedded workspaces, Home navigation and retained tool state", () => WorkspaceChecks.RunAsync(root));
                 else if (args.Contains("--image-handles-only")) await Test("Image crop handles, letterbox, ratio and undo", ImageHandlesChecks.RunAsync);
                 else if (args.Contains("--prompter-only")) await Test("Prompter studio, presentation and persistence", PrompterStudioChecks.RunAsync);
                 else if (args.Contains("--collection-utilities-only")) await Test("Shelf originals and audio mixer lifecycle", CollectionUtilitiesChecks.RunAsync);
+                else if (args.Contains("--file-shelf-only")) await Test("File Shelf association icons, fallback and original safety", CollectionUtilitiesChecks.RunShelfAsync);
                 else if (args.Contains("--notes-only")) await Test("Notes collection search, synchronization and persistence", NotesCollectionChecks.RunAsync);
                 else if (args.Contains("--step-guide-only")) await Test("Numbered screenshot guide export and original safety", StepGuideChecks.RunAsync);
+                else if (args.Contains("--media-drop-only")) await Test("Media drop formats, validation and original safety", MediaDropChecks.RunAsync);
                 else if (args.Contains("--setup-transitions-only")) await Test("Setup forward, back, rapid and reduced-motion transitions", SetupTransitionChecks.RunAsync);
                 else if (args.Contains("--setup-only")) await Test("Setup resume, completion, skip and preference preservation", SetupChecks.RunAsync);
                 else if (args.Contains("--chrome-pointer-order-only")) await Test("Isolated Chrome pointer drags and explicit pin", ChromeWindowOrderChecks.RunPointerAsync);
@@ -119,14 +164,17 @@ internal static class Program
                 else if (args.Contains("--save-notification-only")) await Test("Screenshot save survives notification expiry", ScreenshotSaveChecks.RunAsync);
                 else if (args.Contains("--reset-restart-only")) await Test("Reset data and restart handoff", DataResetChecks.RunAsync);
                 else if (args.Contains("--window-dismissal-only")) await Test("Window, notification and modal dismissal lifecycle", WindowDismissalChecks.RunAsync);
+                else if (args.Contains("--notification-review-only")) await Test("Notification typography and translated layout", NotificationLifecycleChecks.ReviewAsync);
                 else if (args.Contains("--notifications-only")) await Test("Notification anchor and replacement lifecycle", NotificationLifecycleChecks.RunAsync);
                 else if (args.Contains("--foundation-only")) await Test("Bundled typography and shared controls", FoundationChecks.RunAsync);
+                else if (args.Contains("--corner-profiles-only")) await Test("Custom window corners over a synthetic backdrop", RoundedWindowChecks.ProfilesAsync);
                 else if (args.Contains("--rounded-windows-only")) await Test("Native rounded windows without DWM rounding", RoundedWindowChecks.RunAsync);
                 else if (args.Contains("--enable-tools-only")) await Test("Available tools and independent shortcut persistence", DashboardChecks.EnableToolsAsync);
                 else if (args.Contains("--feature-settings-only")) await Test("Every dashboard tool opens only its own settings", DashboardChecks.FeatureSettingsAsync);
                 else if (args.Contains("--diagnostics-search-only")) await Test("Dependency diagnostics and searchable feature settings", DiagnosticSearchChecks.RunAsync);
                 else if (args.Contains("--page-transition-only")) await Test("Category page transitions and reduced motion", PageTransitionChecks.RunAsync);
-                else if (args.Contains("--capture-desk-only")) await Test("Capture Desk history, palettes and responsive shell", CaptureDeskChecks.RunAsync);
+                else if (args.Contains("--capture-desk-layout-only")) await Test("Capture Desk navigation, favorites, history and responsive shell", () => CaptureDeskChecks.RunAsync(verifyNative: false));
+                else if (args.Contains("--capture-desk-only")) await Test("Capture Desk history, palettes, responsive shell and native capture launch", () => CaptureDeskChecks.RunAsync());
                 else if (args.Contains("--dashboard-only")) await Test("Dashboard navigation, search, favorites and themes", DashboardChecks.RunAsync);
                 else if (args.Contains("--recorder-only")) await Test("Screen recording lifecycle and MP4 output", RecordingChecks.RunAsync);
                 else if (args.Contains("--text-tools-only")) await Test("Text tools animation, translation, OCR and cancellation", TextToolsChecks.RunAsync);
@@ -162,6 +210,7 @@ internal static class Program
                 else if (args.Contains("--effects-only")) await Test("Stationary spotlight and uniform laser", () => { EffectChecks.Run(); return Task.CompletedTask; });
                 else if (args.Contains("--localization-only")) await Test("All supported languages, both themes, stable choices and notification severity", LocalizationChecks.RunAsync);
                 else if (args.Contains("--eyedropper-only")) await Test("Eyedropper cancellation releases every monitor window", EyedropperCheck);
+                else if (args.Contains("--floating-controls-only")) await Test("Stopwatch launch, idle and keyboard reveal and Countdown drag affordance", PresentationSessionChecks.FloatingControlsAsync);
                 else if (args.Contains("--visual-only")) await Test("Interface layouts, rounded controls and notification surfaces", VisualChecks.RunAsync);
                 else if (args.Contains("--presentation-only")) await Test("Native presentation initialization and lifecycle", PresentationSessionChecks.RunAsync);
                 else if (args.Contains("--monitor-only")) await Test("Monitor launch and cross-target cancellation", MonitorLaunchChecks.RunAsync);
@@ -200,10 +249,41 @@ internal static class Program
     private static async Task EyedropperCheck()
     {
         using var cancellation = new System.Threading.CancellationTokenSource();
-        var sampling = ScreenEyedropperWindow.PickAsync(cancellation.Token);
-        await Task.Delay(220);
-        Check(Application.Current.Windows.Cast<Window>().OfType<ScreenEyedropperWindow>().Any(), "Sampler did not open");
-        cancellation.Cancel();
+        var sampling = ScreenEyedropperWindow.PickSampleAsync(cancellation.Token, monitor =>
+        {
+            int width = (int)monitor.Bounds.Width, height = (int)monitor.Bounds.Height;
+            var pixels = new byte[width * height * 4];
+            Array.Fill(pixels, (byte)255);
+            var frame = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+            frame.Freeze();
+            return frame;
+        });
+        int monitorCount = MonitorService.GetAll().Count;
+        ScreenEyedropperWindow[] pickers = [];
+        try
+        {
+            for (int attempt = 0; attempt < 100 && !sampling.IsCompleted; attempt++)
+            {
+                pickers = Application.Current.Windows.Cast<Window>().OfType<ScreenEyedropperWindow>().ToArray();
+                if (pickers.Length == monitorCount) break;
+                await Task.Delay(20);
+            }
+            Check(pickers.Length == monitorCount, $"Sampler covered {pickers.Length} of {monitorCount} monitors");
+            Check(pickers.Count(picker => picker.IsPickerPanelVisible) == 1, "Sampler showed more than one picker panel");
+            foreach (var picker in pickers)
+            {
+                picker.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
+                Check(picker.IsPickerPanelVisible && pickers.Count(window => window.IsPickerPanelVisible) == 1, "Moving to another display did not transfer the picker panel");
+            }
+            var active = pickers.Single(picker => picker.IsPickerPanelVisible);
+            var escape = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(active), Environment.TickCount, Key.Escape)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent
+            };
+            active.RaiseEvent(escape);
+            Check(escape.Handled, "Eye dropper did not handle Escape");
+        }
+        finally { cancellation.Cancel(); }
         try { await sampling; } catch (OperationCanceledException) { }
         Check(!Application.Current.Windows.Cast<Window>().OfType<ScreenEyedropperWindow>().Any(), "Sampler retained monitor windows");
     }
@@ -244,7 +324,7 @@ internal static class Program
         {
             var panel = new StackPanel(); var window = new Window { Content = panel, Width = 100, Height = 100, ShowActivated = false };
             try { window.Show(); Motion.Transition(panel); await Task.Delay(50); Motion.Transition(panel); await Task.Delay(350);
-                Check(Math.Abs(panel.Opacity - 1) < .001 && panel.RenderTransform is TranslateTransform offset && Math.Abs(offset.Y) < .001, "Transition did not settle"); }
+                Check(Math.Abs(panel.Opacity - 1) < .001 && panel.RenderTransform.Value.IsIdentity, "Transition did not settle"); }
             finally { window.Close(); }
         });
         await Test("Shortcut HUD excludes ordinary typing", () => { PresentationHudChecks.RunFormatter(); return Task.CompletedTask; });
@@ -353,7 +433,7 @@ internal static class Program
             foreach (string theme in new[] { "Light", "Dark" })
             {
                 controller.Settings.Theme = theme; controller.ApplyTheme();
-                foreach (string page in new[] { "Home", "Draw", "Capture", "Present", "Profiles", "Shortcuts", "Settings", "About" })
+                foreach (string page in new[] { "Home", "Draw", "Capture", "Present", "Shortcuts", "Settings", "About" })
                 {
                     main.Navigate(page); await Task.Delay(250); main.UpdateLayout();
                     var bitmap = new RenderTargetBitmap((int)main.ActualWidth, (int)main.ActualHeight, 96, 96, PixelFormats.Pbgra32); bitmap.Render(main);

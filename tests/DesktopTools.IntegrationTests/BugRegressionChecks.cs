@@ -29,13 +29,66 @@ internal static class BugRegressionChecks
         Directory.CreateDirectory(isolated); Environment.CurrentDirectory = isolated;
         try
         {
+            await Run("Quick presses remain visible without moving the hit target", QuickPressAsync);
+            await Run("Reversing the wheel at the edge cancels queued movement", ReverseAtEdgeAsync);
             await Run("Wheel follows a manual scroll after its animation finishes", ScrollAfterNavigationAsync);
             await Run("Navigation cancels an unfinished wheel movement", ScrollDuringNavigationAsync);
-            await Run("Profiles restore optional bindings and shortcut enable switches", () => { ProfileRoundtrip(); return Task.CompletedTask; });
+            await Run("Settings restore optional bindings and shortcut enable switches", () => { SettingsRoundtrip(); return Task.CompletedTask; });
             await Run("Changing setup appearance does not create a separate native dialog", EmbeddedThemeAsync);
         }
         finally { Environment.CurrentDirectory = original; }
         if (failures.Count != 0) throw new Exception(string.Join(Environment.NewLine, failures));
+    }
+    private sealed class TestButton : Button
+    {
+        public void Press(bool pressed) => IsPressed = pressed;
+    }
+
+    private static async Task QuickPressAsync()
+    {
+        bool before = Motion.AppEnabled; Motion.AppEnabled = true;
+        var button = new TestButton { Content = "Press", Style = (Style)Application.Current.FindResource(typeof(Button)) };
+        var window = new Window { Content = button, Width = 180, Height = 90 };
+        try
+        {
+            window.Show(); window.UpdateLayout();
+            var surface = (FrameworkElement)button.Template.FindName("PressSurface", button);
+            button.Press(true); button.Press(false);
+            var scale = (ScaleTransform)surface.RenderTransform;
+            double minimum = scale.ScaleX;
+            void Sample(object? sender, EventArgs e) => minimum = Math.Min(minimum, scale.ScaleX);
+            CompositionTarget.Rendering += Sample;
+            try { await Task.Delay(420); }
+            finally { CompositionTarget.Rendering -= Sample; }
+            if (Motion.Enabled) Check(minimum < .995, "Same-frame press was lost");
+            Check(button.RenderTransform.Value.IsIdentity && scale.Value.IsIdentity, "Press moved the target or did not settle");
+            Motion.AppEnabled = false;
+            button.Press(true);
+            Check(scale.Value.IsIdentity && ((Border)button.Template.FindName("Feedback", button)).Opacity > .15,
+                "Reduced motion should apply the pressed color immediately without scaling");
+            button.Press(false);
+        }
+        finally { window.Close(); Motion.AppEnabled = before; }
+    }
+
+    private static async Task ReverseAtEdgeAsync()
+    {
+        bool before = Motion.AppEnabled; Motion.AppEnabled = true;
+        var viewer = new ScrollViewer { Content = new Border { Height = 3000 } };
+        SmoothScroll.Enable(viewer);
+        var window = new Window { Content = viewer, Width = 320, Height = 250 };
+        try
+        {
+            window.Show(); window.UpdateLayout();
+            void Wheel(int delta) => viewer.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+                { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+            Wheel(-120);
+            if (!Motion.Enabled) window.UpdateLayout();
+            Wheel(120);
+            await Task.Delay(300);
+            Check(viewer.VerticalOffset < .5, "Outdated wheel target survived a reversal at the top");
+        }
+        finally { window.Close(); Motion.AppEnabled = before; }
     }
     private static async Task ScrollAfterNavigationAsync()
     {
@@ -49,6 +102,11 @@ internal static class BugRegressionChecks
             void Wheel() => viewer.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
             Wheel(); await Task.Delay(350);
             double firstOffset = viewer.VerticalOffset;
+            if (SystemParameters.WheelScrollLines == 0)
+            {
+                Check(firstOffset == 0, "Wheel moved despite zero configured lines");
+                return;
+            }
             Check(firstOffset > 0, "Initial wheel did not scroll");
             viewer.ScrollToTop(); window.UpdateLayout(); await Task.Delay(40);
             Check(Math.Abs(viewer.VerticalOffset) < 1, "Navigation did not return to top");
@@ -74,9 +132,9 @@ internal static class BugRegressionChecks
         }
         finally { window.Close(); Motion.AppEnabled = before; }
     }
-    private static void ProfileRoundtrip()
+    private static void SettingsRoundtrip()
     {
-        var store = new ProfileStore(Path.Combine(Environment.CurrentDirectory, "profiles"));
+        var store = new SettingsStore(Path.Combine(Environment.CurrentDirectory, "shortcut-settings"));
         var saved = new AppSettings();
         var capture = FeatureShortcutCatalog.All.Single(e => e.Action == "Capture");
         var recorder = FeatureShortcutCatalog.All.Single(e => e.Action == "Recorder");
@@ -86,8 +144,8 @@ internal static class BugRegressionChecks
         saved.HiddenCaptureTools = ["Teleprompter"];
         saved.CaptureVisibilityOverrides["Screen recorder"] = false;
         saved.CaptureVisibilityOverrides["Notifications"] = true;
-        store.Save("Custom shortcuts", saved);
-        var restored = ProfileStore.ApplyTo(new AppSettings(), store.Load("Custom shortcuts"));
+        store.Save(saved);
+        var restored = store.Load();
         Check(!FeatureShortcutCatalog.IsEnabled(restored, capture), "Disabled Capture shortcut was re-enabled");
         Check(FeatureShortcutCatalog.IsEnabled(restored, recorder) && recorder.Read(restored) == "Ctrl+Alt+Shift+G", "Custom recorder shortcut was lost");
         Check(restored.HiddenCaptureTools.SequenceEqual(saved.HiddenCaptureTools), "Individual tool privacy was lost");

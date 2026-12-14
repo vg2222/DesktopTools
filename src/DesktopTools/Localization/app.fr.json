@@ -25,7 +25,6 @@
   "Shortcut conflict: {0} is already used by drawing action {1}.": "Conflit de raccourcis : {0} est déjà utilisé par l’action de dessin {1}.",
   "Shortcut conflict. Previous bindings kept.": "Conflit de raccourcis. Anciennes combinaisons conservées.",
   "Settings could not be saved: ": "Impossible d’enregistrer les paramètres : ",
-  "Applied {0} profile.": "Profil {0} appliqué.",
   "Could not restore shortcuts.": "Impossible de restaurer les raccourcis.",
   "Screenshot copied to clipboard.": "Capture copiée dans le presse-papiers.",
   "Could not start drawing: ": "Impossible de démarrer le dessin : ",

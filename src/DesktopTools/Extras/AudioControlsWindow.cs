@@ -11,7 +11,7 @@ using DesktopTools.UI;
 
 namespace DesktopTools.Extras;
 
-public sealed class AudioControlsWindow : Window
+public sealed class AudioControlsWindow : ToolWorkspaceWindow
 {
     private readonly IAudioControlsService audio;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(3) };
@@ -37,36 +37,48 @@ public sealed class AudioControlsWindow : Window
         this.report = report; this.audio = audio;
         Title = L.T("DesktopTools Audio controls"); Width = 720; Height = 540; MinWidth = 600; MinHeight = 460;
         WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent;
-        ResizeMode = ResizeMode.CanResizeWithGrip; ShowInTaskbar = true; WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        ResizeMode = ResizeMode.CanResize; ShowInTaskbar = true; WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var layout = new DockPanel();
-        var header = UtilityWindowChrome.Header(this, L.T("Audio controls"), Close, L.T("Close audio controls"), 16, allowMinimize: true);
-        var refresh = UtilityWindowChrome.CaptionButton("RotateRight", L.T("Refresh"), Refresh); DockPanel.SetDock(refresh, Dock.Right); header.Children.Insert(header.Children.Count - 1, refresh);
+        var header = UtilityWindowChrome.Header(this, L.T("Audio controls"), Close, L.T("Close audio controls"), 16, allowMinimize: true, icon: "Audio");
+
         DockPanel.SetDock(header, Dock.Top); layout.Children.Add(header);
         var description = Ui.Text(L.T("Choose your output and adjust each app below."), 12, muted: true);
-        description.Margin = new Thickness(0, 0, 0, 18); DockPanel.SetDock(description, Dock.Top); layout.Children.Add(description);
+        var refresh = Ui.IconButton("Refresh", L.T("Refresh"), Refresh);
+        DockPanel.SetDock(refresh, Dock.Right);
+        var intro = new DockPanel(); intro.Children.Add(refresh); intro.Children.Add(description);
+        description.Margin = new Thickness(0, 0, 0, 18); DockPanel.SetDock(intro, Dock.Top); layout.Children.Add(intro);
         status.Margin = new Thickness(0, 12, 0, 0); DockPanel.SetDock(status, Dock.Bottom); layout.Children.Add(status);
         var sections = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
-        sections.Children.Add(endpoints);
-        microphone.Margin = new Thickness(0, 0, 0, 16); sections.Children.Add(microphone);
+        var devicesPanel = new StackPanel();
+        devicesPanel.Children.Add(endpoints);
+        var separator = new Border { Height = 1, Margin = new Thickness(0, 12, 0, 12) };
+        separator.SetResourceReference(Border.BackgroundProperty, "Divider");
+        devicesPanel.Children.Add(separator);
+        devicesPanel.Children.Add(microphone);
+        sections.Children.Add(Ui.Card(devicesPanel, 14));
         var heading = Ui.Text(L.T("Applications"), 14, true); heading.Margin = new Thickness(0, 0, 0, 4); sections.Children.Add(heading);
         var hint = Ui.Text(L.T("Apps appear here when they play audio."), 12, muted: true); hint.Margin = new Thickness(0, 0, 0, 10); sections.Children.Add(hint);
         sections.Children.Add(rows); scroll.Content = sections; layout.Children.Add(scroll);
         var card = Ui.Card(layout); card.Margin = new Thickness(0); card.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(Border.BorderBrushProperty, "GlassRim"); Content = card;
         Motion.WindowEntrance(this);
         timer.Tick += OnTick;
-        LostMouseCapture += (_, _) => { if (refreshAfterDrag && !IsMouseCaptureWithin) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Refresh)); };
-        IsVisibleChanged += (_, _) => { if (IsVisible && !closed) { Refresh(); timer.Start(); } else timer.Stop(); };
+        layout.LostMouseCapture += (_, _) => { if (refreshAfterDrag && !WorkspaceMouseCaptured) Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Refresh)); };
+        WorkspaceVisibility += () => { if (WorkspaceVisible && !closed) { Refresh(); timer.Start(); } else timer.Stop(); };
         Closed += (_, _) => { closed = true; timer.Stop(); timer.Tick -= OnTick; rows.Children.Clear(); endpoints.Children.Clear(); microphone.Children.Clear(); applicationUpdates.Clear(); applicationRows.Clear(); endpointUpdates.Clear(); audio.Dispose(); };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+        PreviewKeyDown += (_, e) => OnWorkspaceKeyDown(e);
+    }
+    protected override void OnWorkspaceKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { e.Handled = true; Close(); }
     }
     private void OnTick(object? sender, EventArgs e)
     {
         // Do not replace a row while a slider is being dragged or used with the keyboard.
-        if (!IsMouseCaptureWithin) Refresh();
+        if (!WorkspaceMouseCaptured) Refresh();
     }
     internal void Refresh()
     {
-        if (closed || IsMouseCaptureWithin || outputChoice?.IsDropDownOpen == true) return;
+        if (closed || WorkspaceMouseCaptured || outputChoice?.IsDropDownOpen == true) return;
         refreshAfterDrag = false;
         synchronizing = true;
         try

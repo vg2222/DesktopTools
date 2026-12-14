@@ -1,0 +1,18 @@
+{
+  "Default app for .md files": ".md 文件的默认应用",
+  "Open Windows Settings to choose DesktopTools for .md files?": "打开 Windows 设置，为 .md 文件选择 DesktopTools？",
+  "Could not open Windows Settings.": "无法打开 Windows 设置。",
+  "Could not open the file in DesktopTools.": "无法在 DesktopTools 中打开文件。",
+  "Markdown · TXT · LOG": "Markdown · TXT · LOG",
+  "Remove from recent": "从最近使用中移除",
+  "Windows Settings": "Windows 设置",
+  "Optional. Choose DesktopTools in Windows Settings or keep your current app.": "可选。在 Windows 设置中选择 DesktopTools，或继续使用当前应用。",
+  "Try the Markdown editor": "试用 Markdown 编辑器",
+  "Edit the example to see your changes in the preview. You can also open .txt and .log files.": "编辑示例即可实时预览效果。你还可以打开 .txt 和 .log 文件。",
+  "Weekend plans": "周末计划",
+  "Pack the camera": "带上相机",
+  "Choose a hiking trail": "选择徒步路线",
+  "Edit example": "编辑示例",
+  "Reset example": "重置示例",
+  "Choose which app opens Markdown files when you double-click them.": "选择双击 Markdown 文件时使用的应用。"
+}

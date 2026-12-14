@@ -4,6 +4,8 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using DesktopTools.Native;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -13,7 +15,7 @@ using DesktopTools.UI;
 
 internal static class ScreenshotSaveChecks
 {
-    internal static Task RunAsync()
+    internal static async Task RunAsync()
     {
         using var controller = new AppController(true);
         controller.UpdateSettings(s => s.Animations = false);
@@ -60,7 +62,7 @@ internal static class ScreenshotSaveChecks
             }
             capture.SetValue(controller, image);
         }
-        return AutoSaveAsync(controller, image, Path.Combine(directory, "auto"));
+        await AutoSaveAsync(controller, image, Path.Combine(directory, "auto"));
     }
 
     /// <summary>"Clipboard and folder" writes the PNG without a dialog, copies once, and never replaces an earlier file.</summary>
@@ -73,6 +75,57 @@ internal static class ScreenshotSaveChecks
         if (first == null || second == null || first == second || !File.Exists(first) || !File.Exists(second))
             throw new Exception("Auto-save did not write two separate files: " + controller.Status);
         if (Path.GetDirectoryName(first) != folder || copies != 2) throw new Exception("Auto-save used the wrong folder or skipped the clipboard");
+        if (AppController.ExistingCapturePath(first) != first || AppController.ExistingCapturePath(first + ".missing") != null ||
+            AppController.ExistingCapturePath("relative.png") != null) throw new Exception("Capture menu offered an invalid path");
+        var files = CaptureShareMenu.FilePayload(first).GetFileDropList();
+        if (files.Count != 1 || files[0] != first) throw new Exception("Share menu lost the original file");
+        var popupNotice = (NotificationWindow)typeof(AppController).GetField("captureNotice", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(controller)!;
+        popupNotice.UpdateLayout();
+        var grid = (Grid)((Border)popupNotice.Content).Child;
+        var actions = grid.Children.OfType<WrapPanel>().Single();
+        var more = actions.Children.OfType<Button>().Single(b => b.Name == "CaptureMore");
+        if (actions.Children.OfType<Button>().Any(b => b.TranslatePoint(new Point(), actions).Y != more.TranslatePoint(new Point(), actions).Y))
+            throw new Exception("Capture actions wrapped");
+        Motion.AppEnabled = true;
+        more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var menu = more.ContextMenu;
+        var arrow = (RotateTransform)((FrameworkElement)more.Content).RenderTransform;
+        var frames = new System.Collections.Generic.HashSet<int>();
+        bool menuAnimated = false;
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        while (timer.ElapsedMilliseconds < 300)
+        {
+            if (arrow.Angle is > 90 and < 270) frames.Add((int)arrow.Angle);
+            if (menu.Template?.FindName("MenuSurface", menu) is FrameworkElement card && card.Opacity is > 0 and < 1)
+                menuAnimated = true;
+            await Task.Delay(8);
+        }
+        Console.WriteLine($"Capture menu: {frames.Count} intermediate arrow angles, surface animated={menuAnimated}, enabled={Motion.Enabled}");
+        if (Motion.Enabled && (!menuAnimated || frames.Count < 2)) throw new Exception("Capture menu skipped its opening animation");
+        if (!menu.IsOpen || menu.Items.Count < 3 || more.Content is not FrameworkElement { RenderTransform: RotateTransform { Angle: 270 } })
+            throw new Exception("Capture menu did not expand");
+        static void Render(FrameworkElement element, string file)
+        {
+            element.UpdateLayout();
+            var frame = new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth), (int)Math.Ceiling(element.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            frame.Render(element);
+            var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(frame));
+            using var output = File.Create(file); encoder.Save(output);
+        }
+        Render((FrameworkElement)popupNotice.Content, "capture-actions-expanded.png");
+        Render(menu, "capture-actions-menu.png");
+        var share = menu.Items.OfType<MenuItem>().Single(i => i.HasItems);
+        share.IsSubmenuOpen = true;
+        await Task.Delay(240);
+        if (!share.IsSubmenuOpen || share.Items.Count != 4) throw new Exception("Share actions are missing");
+        Render((FrameworkElement)share.Template.FindName("SubmenuSurface", share), "capture-actions-share.png");
+        share.IsSubmenuOpen = false;
+        menu.IsOpen = false;
+        timer.Restart();
+        while (arrow.Angle != 90 && timer.ElapsedMilliseconds < 750) await Task.Delay(10);
+        Console.WriteLine($"Chevron returned to {arrow.Angle} degrees in {timer.ElapsedMilliseconds} ms");
+        if (arrow.Angle != 90 || menu.IsOpen) throw new Exception("Chevron did not reset");
+        Render((FrameworkElement)popupNotice.Content, "capture-actions-closed.png");
         using (var stream = File.OpenRead(first))
         {
             var decoded = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
@@ -106,6 +159,17 @@ internal static class ScreenshotSaveChecks
             // The real capture excludes DesktopTools' own process; this harness is that process, so it looks itself up explicitly.
             var window = DesktopTools.Native.NativeWindowService.DescribeTopWindowAt((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2, 0)
                 ?? throw new Exception("The name target window was not found under its own centre");
+            // Never use another application's title for the file-name fixture.
+            if (window.Title != target.Title && (screen.Bounds.Left != 0 || screen.Bounds.Top != 0))
+            {
+                target.Left = 240; target.Top = 240;
+                await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                await Task.Delay(150);
+                GetWindowRect(hwnd, out r);
+                window = DesktopTools.Native.NativeWindowService.DescribeTopWindowAt((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2, 0)
+                    ?? throw new Exception("The name target window was not found on the primary display");
+            }
+            if (window.Title != target.Title) throw new Exception("The name target is obscured");
             string? dated = await controller.CopyAndSaveAsync(image, copy, window);
             if (dated == null || !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(dated), @"^DesktopTools-\d{8}-\d{6}\.png$"))
                 throw new Exception("Date-and-time names changed: " + dated);

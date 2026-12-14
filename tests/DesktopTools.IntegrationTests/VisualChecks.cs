@@ -41,7 +41,11 @@ internal static class VisualChecks
     }
     public static async Task RunAsync()
     {
-        using var controller = new AppController(true); DesktopTools.Localization.L.Use("en"); controller.OpenMain();
+        using var controller = new AppController(true); DesktopTools.Localization.L.Use("en");
+        controller.Settings.NavigationLayout = "Left sidebar";
+        controller.Settings.SidebarPages = new DesktopTools.Core.AppSettings().SidebarPages;
+        controller.Settings.SidebarDividers = [0, 2];
+        controller.OpenMain();
         var main = Field<MainWindow>(controller, "main");
         Check(string.IsNullOrEmpty(controller.Status), "Initial status must not contain filler copy.");
         try
@@ -51,16 +55,20 @@ internal static class VisualChecks
                 controller.Settings.Theme = theme; controller.ApplyTheme();
                 foreach (bool compact in new[] { false, true })
                 {
-                    main.Width = compact ? 800 : 940; main.Height = compact ? 560 : 700;
-                    foreach (string page in new[] { "Home", "Draw", "Capture", "Present", "Utilities", "Profiles", "Shortcuts", "Settings", "About", "Click indicators", "Shortcut display", "Stopwatch", "Countdown", "Screen ruler", "Screen blackout", "Laser pointer", "Cursor spotlight", "Freeze frame" })
+                    main.Width = compact ? 860 : 1160; main.Height = compact ? 600 : 740;
+                    foreach (string page in new[] { "Home", "Draw", "Capture tools", "Presentation tools", "All tools", "Edit favorites", "Screenshot library", "Notifications", "Shortcuts", "Settings", "About", "Click indicators", "Shortcut display", "Stopwatch", "Countdown", "Screen ruler", "Screen blackout", "Laser pointer", "Cursor spotlight", "Freeze frame" })
                     {
                         main.Navigate(page); await Task.Delay(250); main.UpdateLayout();
                         Render(main, $"ui-{page}-{theme}-{(compact ? "compact" : "normal")}");
-                        var navigation = Descendants(main).OfType<Button>().Where(b => (b.Tag as string)?.StartsWith("nav-") == true).ToArray();
-                        Check(navigation.Length == 6 && navigation.All(b => b.ActualHeight >= 32 &&
-                            b.TransformToAncestor(main).Transform(new Point(0, 0)).Y < 10), "Navigation is outside the title bar.");
+                        var rail = Field<Border>(main, "deskRail");
+                        var navigation = Descendants(rail).OfType<Button>().Where(b => b.IsVisible && (b.Tag as string)?.StartsWith("nav-") == true).ToArray();
+                        var bounds = navigation.Select(b => b.TransformToAncestor(main).TransformBounds(new Rect(b.RenderSize))).ToArray();
+                        Check(navigation.Select(b => b.Tag).SequenceEqual(controller.Settings.SidebarPages.Prepend("Home").Select(p => "nav-" + p))
+                            && bounds.All(b => b.Height >= 32 && b.Left >= 0 && b.Right <= rail.ActualWidth + 1 && b.Top >= 48 && b.Bottom <= main.ActualHeight)
+                            && bounds.Zip(bounds.Skip(1), (a, b) => a.Bottom <= b.Top).All(separate => separate),
+                            "Navigation buttons must remain reachable and distinct in the left rail.");
                         Check(!Descendants(main).OfType<TextBlock>().Any(t => t.Text.Contains("Ready when you are")), "Removed copy is still visible.");
-                        Check(Descendants(main).OfType<Button>().All(b => b.RenderTransform is not ScaleTransform), "Button scaling returned.");
+                        Check(navigation.All(b => b.RenderTransform.Value.IsIdentity), "Idle navigation moved its hit target.");
                         if (page == "Shortcuts")
                         {
                             Check(Descendants(main).OfType<TextBox>().All(t => Equals(t.Tag, "shortcut-search") || Equals(t.Tag, "desk-search")), "Shortcuts page exposes a binding text editor.");

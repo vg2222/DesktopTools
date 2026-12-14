@@ -66,6 +66,7 @@ public sealed partial class TextSelectionView
 
     private async Task<bool> DownloadOcrPacksAsync(IReadOnlyList<ModelPack> packs)
     {
+        resultStatus.Reset();
         var owner = Window.GetWindow(this);
         var consents = ModelPacks.Consents();
         try

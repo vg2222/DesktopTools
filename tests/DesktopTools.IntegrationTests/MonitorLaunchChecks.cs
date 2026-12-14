@@ -33,7 +33,34 @@ internal static class MonitorLaunchChecks
         controller.Settings.MonitorMode = "Primary";
         controller.Settings.CaptureMonitorMode = "Selected";
         controller.Settings.CaptureEnabled = true;
+        controller.Settings.AutoRedact.Enabled = false;
+        controller.Settings.CaptureDelaySeconds = 0;
+        controller.CaptureClipboardWriter = _ => { };
         var target = MonitorService.GetCurrent(true);
+        foreach (var screen in MonitorService.GetAll())
+        {
+            Console.WriteLine($"Display {screen.Id} {screen.Bounds} at {screen.ScaleX:P0}");
+            var testWindow = new SelectionWindow(screen);
+            testWindow.Show();
+            try
+            {
+                await Task.Delay(90);
+                Check(MonitorService.GetForWindow(testWindow).Id == screen.Id, "Selection opened on the wrong screen");
+                var corner = new Rect(screen.Bounds.Right - 33, screen.Bounds.Bottom - 27, 33, 27);
+                testWindow.CompleteSelection(SelectionWindow.PhysicalToSurface(corner, screen.Bounds, testWindow.RenderSize));
+                var selection = (await testWindow.Result)!.Value;
+                var expected = new Int32Rect((int)screen.Bounds.Width - 33, (int)screen.Bounds.Height - 27, 33, 27);
+                Check(AppController.RegionPixelBounds(selection, screen, (int)screen.Bounds.Width, (int)screen.Bounds.Height) == expected,
+                    "Selection lost pixels at the bottom right corner");
+            }
+            finally { if (testWindow.IsVisible) testWindow.Close(); }
+        }
+        foreach (double scale in new[] { 1, 1.25, 1.5, 2 })
+        {
+            var display = new MonitorInfo("scaled", new Rect(-1920, -320, 1920, 1080), Rect.Empty, scale, scale);
+            var dip = SelectionWindow.PhysicalToSurface(new Rect(-47, 715, 47, 45), display.Bounds, new Size(1920 / scale, 1080 / scale));
+            Check(AppController.RegionPixelBounds(dip, display, 1920, 1080) == new Int32Rect(1873, 1035, 47, 45), "Mixed DPI edge mismatch");
+        }
         var other = target with { Id = "Synthetic other display" };
         Check(AppController.SameMonitor(target with { }, target), "Equal monitor snapshots must reuse their session.");
         Check(!AppController.SameMonitor(other, target), "Different device must start a new session.");

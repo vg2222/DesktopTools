@@ -6,7 +6,8 @@ Describe the user problem, what changes, and any related issue (for example, Fix
 
 - [ ] Ran the relevant build and automated checks, or explained why they do not apply.
 - [ ] Updated focused tests and documentation where behavior changed.
-- [ ] Removed private information from screenshots, recordings, and logs.
+- [ ] Reviewed screenshots, recordings, logs and file paths for private information.
+- [ ] Checked affected translations, documentation links and portable-package content where relevant.
 
 List commands or manual steps actually performed, their results, and the Windows/display environment when relevant. Mark checks you could not run as **Not tested**. For capture or sharing behavior, distinguish local observation from remote viewer results.
 

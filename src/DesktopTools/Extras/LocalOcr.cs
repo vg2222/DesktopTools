@@ -31,7 +31,8 @@ public static class LocalOcr
     /// The engine settings that Scan screen text, Extract text and Check screenshot read with (spec section 8), kept in step with
     /// <see cref="AppSettings"/> by the controller: engine "Windows" or "Pack", the pack script group key, and the Windows OCR language.
     /// </summary>
-    internal static (string Engine, string PackScript, string WindowsTag) Preference { get; set; } = ("Auto", "", "en-US");
+    internal const string AutomaticTag = "auto";
+    internal static (string Engine, string PackScript, string WindowsTag) Preference { get; set; } = ("Auto", "", AutomaticTag);
 
     internal static void ApplySettings(AppSettings settings) => Preference = (settings.OcrEngine, settings.OcrPackScript, settings.ScreenTextLanguage);
 
@@ -55,15 +56,20 @@ public static class LocalOcr
     /// <summary>What the language list offers: the pack's three script groups when the pack engine is chosen (marked when not downloaded), otherwise the Windows OCR languages.</summary>
     public static IReadOnlyList<OcrLanguage> Choices()
     {
-        if (!PackEngineChosen) return Languages;
+        if (!PackEngineChosen) return WindowsChoices(Languages);
         return Enum.GetValues<OcrPackScript>().Select(script => new OcrLanguage(OcrPackPipeline.Tag(script),
             DesktopTools.UI.Ui.AiMark + (OcrPackEngine.IsInstalled(script) ? ScriptName(script) : L.F($"{ScriptName(script)} (not downloaded)")))).ToArray();
     }
 
+    // Keep the synthetic choice out of Languages: native-only consumers such as redaction
+    // and screenshot naming must always get a real Windows language tag.
+    internal static IReadOnlyList<OcrLanguage> WindowsChoices(IReadOnlyList<OcrLanguage> installed) =>
+        installed.Count == 0 ? [] : [new OcrLanguage(AutomaticTag, L.T("Automatic")), .. installed];
+
     /// <summary>The choice to preselect: a saved tag when it is listed; for the pack, the saved script group or the one that fits the Windows language.</summary>
     public static OcrLanguage? SelectChoice(IReadOnlyList<OcrLanguage> choices, string? savedTag)
     {
-        if (!choices.Any(choice => OcrPackPipeline.TryParseTag(choice.Tag, out _))) return SelectLanguage(choices, savedTag);
+        if (!choices.Any(choice => OcrPackPipeline.TryParseTag(choice.Tag, out _))) return SelectLanguage(choices, savedTag ?? Preference.WindowsTag);
         var exact = choices.FirstOrDefault(choice => choice.Tag == savedTag);
         if (exact != null) return exact;
         var script = PreferredScript;
@@ -71,7 +77,18 @@ public static class LocalOcr
     }
 
     /// <summary>The reading tag a reader without a language picker uses, or null when nothing can read.</summary>
-    public static string? DefaultTag() => PackEngineChosen ? SelectChoice(Choices(), null)?.Tag : SelectLanguage(Languages, Preference.WindowsTag)?.Tag;
+    public static string? DefaultTag() => SelectChoice(Choices(), null)?.Tag;
+
+    internal static OcrLanguage? OtherAlphabet(IReadOnlyList<OcrLanguage> installed, string primaryTag)
+    {
+        var other = OcrEnhancer.ScriptOfLanguage(primaryTag) == OcrEnhancer.Script.Latin
+            ? OcrEnhancer.Script.Cyrillic : OcrEnhancer.Script.Latin;
+        return SelectLanguage(installed.Where(language => OcrEnhancer.ScriptOfLanguage(language.Tag) == other).ToArray(),
+            other == OcrEnhancer.Script.Cyrillic ? "ru-RU" : "en-US");
+    }
+
+    private static string WindowsTag(string tag) => tag != AutomaticTag ? tag : SelectLanguage(Languages, null)?.Tag
+        ?? throw new InvalidOperationException(L.T("No Windows OCR languages are installed. Add a language pack in Windows Settings → Time & language → Language & region, then reopen this window."));
 
     /// <summary>The Windows OCR language used in place of a pack script group: one of the same alphabet, the saved one first.</summary>
     internal static OcrLanguage? WindowsLanguageFor(OcrPackScript script, IReadOnlyList<OcrLanguage> languages, string? savedTag)
@@ -118,6 +135,7 @@ public static class LocalOcr
 
     internal static OcrLanguage? SelectLanguage(IReadOnlyList<OcrLanguage> languages, string? savedTag)
     {
+        if (languages.Count == 0) return null;
         var exact = languages.FirstOrDefault(language => string.Equals(language.Tag, savedTag, StringComparison.OrdinalIgnoreCase));
         if (exact != null) return exact;
         if (!string.IsNullOrWhiteSpace(savedTag))
@@ -147,7 +165,7 @@ public static class LocalOcr
         catch (SensitiveDataAnalysisException) when (image.PixelWidth > OcrEngine.MaxImageDimension || image.PixelHeight > OcrEngine.MaxImageDimension)
         { throw new InvalidOperationException(L.F($"Crop the screenshot to at most {OcrEngine.MaxImageDimension} pixels on each side before extracting text.")); }
         catch (Exception) when (image.PixelWidth <= OcrEngine.MaxImageDimension && image.PixelHeight <= OcrEngine.MaxImageDimension)
-        { return await RecognizeSinglePassAsync(image, languageTag, cancellationToken); }
+        { return await RecognizeSinglePassAsync(image, WindowsTag(languageTag), cancellationToken); }
     }
 
     internal static async Task<string> RecognizeEnhancedAsync(BitmapSource image, string languageTag, CancellationToken cancellationToken)
@@ -163,7 +181,7 @@ public static class LocalOcr
         { throw new InvalidOperationException(L.F($"Crop the screenshot to at most {OcrEngine.MaxImageDimension} pixels on each side before extracting text.")); }
         catch (Exception) when (image.PixelWidth <= OcrEngine.MaxImageDimension && image.PixelHeight <= OcrEngine.MaxImageDimension)
         {
-            var plain = await RecognizeLayoutAtScaleAsync(image, languageTag, 1, cancellationToken);
+            var plain = await RecognizeLayoutAtScaleAsync(image, WindowsTag(languageTag), 1, cancellationToken);
             return OcrEnhancer.ToLayout(OcrEnhancer.Lines(plain), image.PixelWidth, image.PixelHeight);
         }
     }
@@ -194,17 +212,25 @@ public static class LocalOcr
                 return new Step(p[0], int.Parse(p[1]), p.Length > 2 && p[2] == "hq" ? ReadScaler.HighQuality : ReadScaler.Legacy, 0);
             }).ToArray();
         var plan = new List<Step> { new("plain", scale, ReadScaler.Legacy, .5), new("gray", scale, ReadScaler.HighQuality, 0) };
+        // Small newspaper scans benefit from preserving fine horizontal strokes
+        // at a second scale; ink extraction alone can fragment those strokes.
+        if (!dark && area <= 600_000 && scale >= 3)
+            plan.Add(new("gray", 5, ReadScaler.HighQuality, .15));
         if (area <= 20_000_000) plan.Add(new("ink", scale, ReadScaler.HighQuality, dark ? 0 : -1));
         return plan;
     }
 
     /// <summary>
     /// Several readings of the picture (a quick one at 2x that also tells how large the text is, then magnified plain, grey and ink-map readings),
-    /// combined word by word: the dictionary and the agreement of the readings pick the right word for every place. A second alphabet is read only
-    /// when the first result looks wrong for it.
+    /// combined word by word. Automatic scans consult both installed alphabets; a manual choice only consults
+    /// a second reader when the first result looks wrong.
     /// </summary>
     private static async Task<IReadOnlyList<OcrEnhancer.Line>> SelectEnhancedLinesAsync(BitmapSource image, string languageTag, CancellationToken cancellationToken)
     {
+        bool automatic = languageTag == AutomaticTag;
+        languageTag = WindowsTag(languageTag);
+        var installed = Languages;
+        var alternate = automatic ? OtherAlphabet(installed, languageTag) : null;
         long area = (long)image.PixelWidth * image.PixelHeight, spent = 0;
         var lexicon = LexiconFor(languageTag);
         var readings = new List<OcrConsensus.Reading>();
@@ -226,15 +252,23 @@ public static class LocalOcr
             var layout = await RecognizeLayoutAtScaleAsync(Prepared(step.Preparation), tag, step.Scale, cancellationToken, step.Scaler);
             readings.Add(new($"{step.Preparation}@{step.Scale}:{tag}", OcrEnhancer.Lines(layout), step.Prior));
         }
-        foreach (var step in plan) await AddAsync(step, languageTag);
+        // Check the opposite alphabet before spending the budget on extra filters.
+        // A short Cyrillic label can look like a perfectly valid English word and vice versa.
+        if (alternate != null) await AddAsync(new("plain", 2, ReadScaler.Legacy, -.5), alternate.Tag);
+        foreach (var step in plan)
+        {
+            await AddAsync(step, languageTag);
+            if (alternate != null && !(step.Preparation == "plain" && step.Scale == 2))
+                await AddAsync(step, alternate.Tag);
+        }
         var lines = OcrConsensus.Merge(readings, lexicon);
 
         // A page that mixes alphabets (Cyrillic UI with Latin file names, for example) is misread in whole words by an engine that does not know
         // the other alphabet. When the result has many words the dictionary does not know, read it with a language of the other alphabet too and let
         // the same word-by-word choice take each place from the reading whose words are real.
         var primary = OcrEnhancer.ScriptOfLanguage(languageTag);
-        var other = Languages.FirstOrDefault(l => OcrEnhancer.ScriptOfLanguage(l.Tag) != primary);
-        if (other != null && Suspicious(lines, lexicon))
+        var other = installed.FirstOrDefault(l => OcrEnhancer.ScriptOfLanguage(l.Tag) != primary);
+        if (!automatic && other != null && Suspicious(lines, lexicon))
         {
             var otherScale = Math.Min(scale, 3);
             await AddAsync(new("plain", otherScale, ReadScaler.Legacy, -.3), other.Tag);
@@ -416,6 +450,19 @@ public static class LocalOcr
         return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
     }
 
+    // Windows returns word boxes relative to a deskewed bitmap. Undo the magnification and rotate
+    // around this tile's centre before adding its source-pixel offset. Even a one-degree difference
+    // between two readings can otherwise make a small line appear twice near the edge of a wide image.
+    internal static Matrix TileToSource(Int32Rect region, int scale, double? textAngle)
+    {
+        var transform = Matrix.Identity;
+        transform.Scale(1d / scale, 1d / scale);
+        if (textAngle is double angle && double.IsFinite(angle) && angle != 0)
+            transform.RotateAt(angle, region.Width / 2d, region.Height / 2d);
+        transform.Translate(region.X, region.Y);
+        return transform;
+    }
+
     /// <param name="scaler">Magnification used for reading text. The sensitive-data path keeps the original scaler its detection was tuned on.</param>
     private static async Task<OcrLayout> RecognizeLayoutAtScaleAsync(BitmapSource image, string languageTag, int recognitionScale, CancellationToken cancellationToken, ReadScaler scaler = ReadScaler.Legacy)
     {
@@ -438,19 +485,25 @@ public static class LocalOcr
             {
                 int x = column * step, y = row * step;
                 cancellationToken.ThrowIfCancellationRequested();
-                var tile = new CroppedBitmap(image, new Int32Rect(x, y, Math.Min(tileSize, image.PixelWidth - x), Math.Min(tileSize, image.PixelHeight - y)));
+                var region = new Int32Rect(x, y, Math.Min(tileSize, image.PixelWidth - x), Math.Min(tileSize, image.PixelHeight - y));
+                var tile = new CroppedBitmap(image, region);
                 using var bitmap = scaler != ReadScaler.Legacy ? SoftwareBitmapFactory.Create(OcrEnhancer.Enlarge(tile, recognitionScale, ModeOf(scaler))) : await ScaledBitmapAsync(tile, recognitionScale);
                 OcrResult result;
                 using (PipelineMetrics.Measure("ocr.windows-engine")) result = await engine.RecognizeAsync(bitmap).AsTask(cancellationToken);
                 using var assemblyTiming = PipelineMetrics.Measure("ocr.layout-assembly");
+                var toSource = TileToSource(region, recognitionScale, result.TextAngle);
+                var tileBounds = new Rect(region.X, region.Y, region.Width, region.Height);
+                Rect SourceBounds(OcrWord word)
+                {
+                    var b = word.BoundingRect;
+                    var rect = Rect.Transform(new Rect(b.X, b.Y, b.Width, b.Height), toSource);
+                    rect.Intersect(tileBounds);
+                    return rect;
+                }
                 foreach (var nativeLine in result.Lines)
                 {
                     Rect lineRect = Rect.Empty;
-                    foreach (var word in nativeLine.Words)
-                    {
-                        var b = word.BoundingRect;
-                        lineRect.Union(new Rect(x + b.X / recognitionScale, y + b.Y / recognitionScale, b.Width / recognitionScale, b.Height / recognitionScale));
-                    }
+                    foreach (var word in nativeLine.Words) lineRect.Union(SourceBounds(word));
                     if (lineRect.IsEmpty) continue;
                     // Preserve the engine's line membership: small quote marks,
                     // dots and underscores can sit above/below the letter center.
@@ -461,7 +514,8 @@ public static class LocalOcr
                     else { var previousLine = lineBounds[line]; previousLine.Union(lineRect); lineBounds[line] = previousLine; }
                     foreach (var word in nativeLine.Words)
                     {
-                        var b = word.BoundingRect; var rect = new Rect(x + b.X / recognitionScale, y + b.Y / recognitionScale, b.Width / recognitionScale, b.Height / recognitionScale);
+                        var rect = SourceBounds(word);
+                        if (rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0) continue;
                         // Overlapping tiles can recognize different fragments of one word.
                         // Retain their union so a detected fragment covers the whole word.
                         var duplicate = words.FindIndex(w => w.LineIndex == line && Math.Abs(w.Bounds.Y + w.Bounds.Height / 2 - rect.Y - rect.Height / 2) < Math.Min(w.Bounds.Height, rect.Height) / 2 &&

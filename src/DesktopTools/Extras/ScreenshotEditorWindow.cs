@@ -10,10 +10,10 @@ using System.Windows.Media.Imaging;
 namespace DesktopTools.Extras;
 
 /// <summary>
-/// The screenshot editor as a window: chrome, title, size, feature tour and lifetime around <see cref="ScreenshotEditorView"/>, which holds the
+/// The screenshot editor as a window: chrome, title, size and lifetime around <see cref="ScreenshotEditorView"/>, which holds the
 /// canvas, tools, Hide data and Style panels so the same editor can also live inside Image tools.
 /// </summary>
-public sealed class ScreenshotEditorWindow : Window
+public sealed class ScreenshotEditorWindow : ToolWorkspaceWindow
 {
     internal ScreenshotEditorView View { get; }
 
@@ -26,20 +26,13 @@ public sealed class ScreenshotEditorWindow : Window
         Title = L.T(applyLabel == null ? "Edit screenshot · DesktopTools" : "Edit guide image"); Width = 1060; Height = 760; MinWidth = 640; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         SetResourceReference(BackgroundProperty, "Surface"); SetResourceReference(ForegroundProperty, "Text");
-        WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent; ResizeMode = ResizeMode.CanResizeWithGrip;
+        WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent; ResizeMode = ResizeMode.CanResize;
         MinWidth = 860; MinHeight = 500;
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
-        var header = UtilityWindowChrome.Header(this, "DesktopTools — " + L.T(applyLabel == null ? "Edit screenshot" : "Edit guide image"), Close, L.T("Close"), 13, allowMinimize: true);
+        var header = UtilityWindowChrome.Header(this, L.T(applyLabel == null ? "Edit screenshot" : "Edit guide image"), Close, L.T("Close"), 13, allowMinimize: true, icon: "Pen");
         layout.Children.Add(header); Grid.SetRow(View, 1); layout.Children.Add(View);
-        var guide = FeatureTourButton.Create(this, "screenshot-editor", () => new GuidedTour.Step[]
-        {
-            new(() => View.ToolCard, "Annotation toolbar", "Choose a drawing tool, selection, eraser or crop. More tools are available in the menu."),
-            new(() => View.Backdrop, "Image canvas", "Draw on the image. Select moves an annotation; Undo restores the previous change."),
-            new(() => View.PropertyCard, "Properties", "Choose color, thickness and opacity for your annotations."),
-            new(() => View.Actions, "Export image", applyLabel != null ? "Use the edited copy in the guide; the source image stays unchanged." : applyToImage ? "Apply returns the edited image to the image editor without saving a file." : "Copy sends the result to the clipboard. Save creates a PNG file.")
-        }); DockPanel.SetDock(guide, Dock.Right); header.Children.Insert(header.Children.Count - 1, guide);
         var shell = Ui.Card(layout, 14); shell.Margin = new Thickness(0); shell.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); shell.SetResourceReference(Border.BorderBrushProperty, "GlassRim"); Content = shell;
         Loaded += InitializeEditorSize;
         View.CloseRequested += Close;

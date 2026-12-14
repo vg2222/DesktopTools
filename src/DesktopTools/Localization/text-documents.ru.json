@@ -1,0 +1,19 @@
+{
+  "Previous match": "Предыдущее совпадение",
+  "Next match": "Следующее совпадение",
+  "Match case": "Учитывать регистр",
+  "Replace all": "Заменить всё",
+  "Replacement is too large.": "Результат замены слишком большой.",
+  "Word wrap": "Перенос по словам",
+  "Zoom in": "Увеличить",
+  "Zoom out": "Уменьшить",
+  "Reset zoom": "Сбросить масштаб",
+  "Ln {0}, Col {1}": "Стр. {0}, стлб. {1}",
+  "Text editor": "Редактор текста",
+  "Find text": "Найти текст",
+  "Text not found.": "Текст не найден.",
+  "Markdown preview": "Предпросмотр Markdown",
+  "Too large for preview.": "Текст слишком большой для предпросмотра.",
+  "Only open files from sources you trust. Continue?": "Открывайте файлы только из надёжных источников. Продолжить?",
+  "Cannot open file. Use local MD, TXT or LOG, up to 1 MB, UTF-8 or UTF-16 with BOM and consistent line endings.": "Не удалось открыть файл. Выберите локальный MD, TXT или LOG до 1 МБ в UTF-8 или UTF-16 с BOM, с единым стилем перевода строк."
+}

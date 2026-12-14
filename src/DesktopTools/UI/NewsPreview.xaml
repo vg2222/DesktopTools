@@ -1,0 +1,45 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:DesktopTools.UI">
+    <!-- A long announcement can scroll without taking the heading or View all with it. -->
+    <ControlTemplate x:Key="NewsPreviewTemplate" TargetType="ContextMenu">
+        <ui:ContourBorder x:Name="MenuSurface" Background="{DynamicResource Card}" CornerRadius="21"
+                          PanelShape="True" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
+            <Grid KeyboardNavigation.TabNavigation="Cycle">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Border Padding="19,11,12,11" MinHeight="58"
+                        BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1">
+                    <ContentPresenter Content="{DynamicResource NewsHeading}"/>
+                </Border>
+                <ScrollViewer Grid.Row="1" x:Name="NewsFeed" Focusable="False" CanContentScroll="False" Style="{DynamicResource PageScroller}"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              Padding="7,5">
+                    <ItemsPresenter/>
+                </ScrollViewer>
+                <Border Grid.Row="2" Padding="9,8" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0">
+                    <ContentPresenter Content="{DynamicResource NewsViewAll}"/>
+                </Border>
+            </Grid>
+        </ui:ContourBorder>
+    </ControlTemplate>
+
+    <!-- The normal menu reserves a small centered icon slot and measures labels as one line. -->
+    <ControlTemplate x:Key="NewsRowTemplate" TargetType="MenuItem">
+        <Grid Background="Transparent" Margin="0,1">
+            <Border x:Name="Highlight" Background="{DynamicResource Hover}" CornerRadius="13"
+                    Opacity="0" IsHitTestVisible="False"/>
+            <Border x:Name="Row" BorderBrush="Transparent" BorderThickness="1" CornerRadius="13" Padding="11">
+                <ContentPresenter ContentSource="Header" HorizontalAlignment="Stretch"/>
+            </Border>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource AccentOnSurface}"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+</ResourceDictionary>

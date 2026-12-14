@@ -16,16 +16,20 @@ public sealed class AppSettings
     public bool ScreenBlackoutEnabled { get; set; } = true;
     public OnboardingProgress Setup { get; set; } = new();
     public int SetupExperienceVersion { get; set; }
-    public Dictionary<string, OnboardingProgress> FeatureSetup { get; set; } = new();
-    public Dictionary<string, OnboardingProgress> FeatureTours { get; set; } = new();
+    public bool UpgradeSetupRequired { get; set; }
     public double NotificationSeconds { get; set; } = 6;
     public string ScreenshotNotificationStyle { get; set; } = "Preview";
     public string ScreenshotEditorLayout { get; set; } = "B";
     public string MessageNotificationStyle { get; set; } = "Capsule";
-    public string[] HomeFavorites { get; set; } = ["capture", "draw", "record", "notes"];
+    public string[] HomeFavorites { get; set; } = ["notes", "images", "aid-Stopwatch", "qr"];
+    public string NavigationLayout { get; set; } = "Left sidebar";
+    public string[] SidebarPages { get; set; } = ["Capture tools", "Record", "Screenshot library", "Files", "All tools", "Edit favorites", "Tool:editor", "Shortcuts"];
+    // Number of stored routes preceding each divider. Home is fixed and is not counted.
+    public int[] SidebarDividers { get; set; } = [0, 2];
     public bool ScreenRecorderEnabled { get; set; } = true;
     public bool RecordingRegion { get; set; }
     public bool RecordingMicrophone { get; set; }
+    public string RecordingMicrophoneId { get; set; } = "";
     public bool RecordingSystemAudio { get; set; }
     public int RecordingFramesPerSecond { get; set; } = 30;
     public string RecordingQuality { get; set; } = "Balanced";
@@ -36,11 +40,12 @@ public sealed class AppSettings
     public string TranslationShortcut { get; set; } = "Ctrl+Alt+R";
     public string ScreenTextShortcut { get; set; } = "Ctrl+Alt+E";
     public string TranslationDirection { get; set; } = "en-ru";
-    /// <summary>Where optional AI models run. This update supports only "Processor" (spec section 10).</summary>
-    public string AiDevice { get; set; } = "Processor";
+    /// <summary>Prefer DirectML for supported models, with processor fallback.</summary>
+    public string AiDevice { get; set; } = "GraphicsCard";
     /// <summary>Where optional AI model packs are kept; empty means the default folder in local app data.</summary>
     public string AiModelsFolder { get; set; } = "";
-    public string ScreenTextLanguage { get; set; } = "en-US";
+    /// <summary>"auto" uses the installed Windows readers; a language tag preserves an explicit choice.</summary>
+    public string ScreenTextLanguage { get; set; } = "auto";
     /// <summary>Which engine reads screen text: "Windows" (Windows OCR, the default) or "Pack" (the optional OCR pack, spec section 8).</summary>
     /// <summary>"Auto" reads with the OCR pack once it is downloaded, else Windows OCR; "Windows" and "Pack" are explicit choices.
     /// Stored as TextReader: the earlier OcrEngine key only existed in 1.3.0 previews, where "Windows" was the untouched default.</summary>
@@ -82,14 +87,26 @@ public sealed class AppSettings
     public int Version { get; set; } = 1;
     public bool DrawingEnabled { get; set; } = true;
     public bool CaptureEnabled { get; set; } = true;
-    internal static readonly string[] CaptureDeskPalettes = ["Original", "Cool Steel", "Warm Graphite", "Obsidian"];
+    internal static readonly string[] CaptureDeskPalettes = ["Original", "Cool Steel", "Warm Graphite", "Obsidian", "Ocean", "Forest", "Violet"];
+    internal void SelectPalette(string name)
+    {
+        CaptureDeskPalette = name;
+        ThemePreset = "Classic";
+        UseCustomBackground = false;
+    }
+
     public string CaptureDeskPalette { get; set; } = "Original";
     public string ThemePreset { get; set; } = "Classic";
-    public string PrimaryColor { get; set; } = "#C2378F";
+    public string PrimaryColor { get; set; } = "#4F6D9A";
     public string BackgroundColor { get; set; } = "#F3F5FA";
     public bool UseCustomBackground { get; set; }
+    public static readonly string[] CornerStyles = ["Windows", "Soft round", "Squircle", "Pill"];
+    public string CornerStyle { get; set; } = CornerStyles[0];
+    public bool ShowRecentTools { get; set; } = true;
     public bool Animations { get; set; } = true;
-    public string Theme { get; set; } = "System";
+    public static readonly string[] AnimationStyles = ["Smooth", "Crisp", "Spring", "Gentle", "Minimal"];
+    public string AnimationStyle { get; set; } = "Smooth";
+    public string Theme { get; set; } = "Dark";
     public string Language { get; set; } = DesktopTools.Localization.L.SystemLanguage();
     public bool Transparency { get; set; } = true;
     public bool StartAtLogin { get; set; } = true;
@@ -104,6 +121,7 @@ public sealed class AppSettings
     public bool ShapeSnapping { get; set; } = true;
     public bool FreezeRegionBeforeSelection { get; set; } = true;
     public bool SmartRegionCaptureEnabled { get; set; } = true;
+    public static readonly int[] CaptureDelays = [0, 3, 5, 10];
     public int CaptureDelaySeconds { get; set; }
     public string CaptureMonitorMode { get; set; } = "All";
     public string Color { get; set; } = "#FF2870FF";
@@ -111,7 +129,7 @@ public sealed class AppSettings
     public double Opacity { get; set; } = 1;
     public double FontSize { get; set; } = 24;
     public bool IncludeAnnotations { get; set; } = true;
-    public string CaptureOutput { get; set; } = "Clipboard";
+    public string CaptureOutput { get; set; } = CaptureAutoSave.Mode;
     public string SaveDirectory { get; set; } = "";
     /// <summary>"Date and time" (default) or "Smart": app, window title and date, see <see cref="SmartFileNames"/>.</summary>
     public string CaptureFileNames { get; set; } = "Date and time";

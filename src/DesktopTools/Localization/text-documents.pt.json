@@ -1,0 +1,19 @@
+{
+  "Previous match": "Ocorrência anterior",
+  "Next match": "Próxima ocorrência",
+  "Match case": "Diferenciar maiúsculas de minúsculas",
+  "Replace all": "Substituir tudo",
+  "Replacement is too large.": "O resultado da substituição é demasiado grande.",
+  "Word wrap": "Quebra automática de linha",
+  "Zoom in": "Ampliar",
+  "Zoom out": "Reduzir",
+  "Reset zoom": "Repor zoom",
+  "Ln {0}, Col {1}": "Lin. {0}, col. {1}",
+  "Text editor": "Editor de texto",
+  "Find text": "Localizar texto",
+  "Text not found.": "Texto não encontrado.",
+  "Markdown preview": "Prévia Markdown",
+  "Too large for preview.": "Texto muito longo para a prévia.",
+  "Only open files from sources you trust. Continue?": "Abra apenas arquivos de fontes confiáveis. Continuar?",
+  "Cannot open file. Use local MD, TXT or LOG, up to 1 MB, UTF-8 or UTF-16 with BOM and consistent line endings.": "Não foi possível abrir. Escolha um arquivo local MD, TXT ou LOG de até 1 MB em UTF-8 ou UTF-16 com BOM e quebras de linha uniformes."
+}

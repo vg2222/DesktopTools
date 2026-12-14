@@ -4,19 +4,22 @@ using DesktopTools.Native;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DesktopTools.UI;
 
 namespace DesktopTools.Extras;
 
-internal sealed class ImageToolsWindow : Window, IUnsavedWork
+internal sealed class ImageToolsWindow : ToolWorkspaceWindow, IUnsavedWork
 {
     private readonly Action<string> report;
     private readonly Func<IReadOnlyList<string>> readMissingRuntime;
     private readonly TextBlock runtimeWarning = Ui.Text("", 12);
     private readonly Button runtimeHelp;
     private readonly Image preview;
+    private readonly Grid previewStage = new();
+    private readonly ScanOverlay removalGlass = new();
     private readonly ImageEditCanvas editCanvas = new() { Margin = new Thickness(12) };
     private readonly Slider previewZoom = new() { Minimum = 1, Maximum = 4, Value = 1, Width = 112, SmallChange = .1, LargeChange = .5 };
     private readonly ScrollViewer imageScroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
@@ -71,8 +74,11 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
     private readonly ComboBox cropRatio;
     private readonly Slider reductionSlider;
     private readonly WrapPanel openControls;
+    private readonly Button export;
+    private readonly TextBlock fileIdentity = Ui.Text("", 13, true);
     private string activeMode = "Size";
     private readonly Button emptyImport;
+    private readonly Border canvas;
     private readonly Button extractButton;
     private readonly Func<AutoRedactOptions>? getAutoRedact;
     // Background model choice (spec section 9): the bundled model, or the optional high-quality pack downloaded after licence consent.
@@ -84,7 +90,9 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
     private string unsavedBackgroundModel = "Standard";
     private readonly Action<string>? translate;
     private Grid rootGrid = null!, workspace = null!, viewer = null!;
-    private WrapPanel modeStrip = null!;
+    private Panel modeStrip = null!;
+    private readonly ContentControl annotateModes = new();
+    private Border commandBar = null!, previewCard = null!, inspectorCard = null!;
     private Action<string> selectMode = _ => { };
     private string lastModeBeforeAnnotate = "Size", modeBeforeText = "Size";
     private ScreenshotEditorView? annotateView;
@@ -93,7 +101,7 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
     internal TextSelectionView? TextView => textView;
     internal BitmapSource? CurrentBitmap => bitmap;
     internal DockPanel Inspector => edits;
-    internal WrapPanel ModeStrip => modeStrip;
+    internal FrameworkElement ModeStrip => modeStrip;
     internal string ActiveMode => activeMode;
     internal bool CanUndoImage => history?.CanUndo == true;
 
@@ -103,28 +111,61 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
     {
         this.getBackgroundModel = getBackgroundModel; this.setBackgroundModel = setBackgroundModel;
         this.getAutoRedact = getAutoRedact; this.translate = translate; this.report = report; this.readMissingRuntime = readMissingRuntime ?? VisualCppRuntime.FindMissingFiles; preview = editCanvas.Image;
-        Title = L.T("Image tools"); Width = 1120; Height = 740; MinWidth = 900; MinHeight = 560;
-        ResizeMode = ResizeMode.CanResizeWithGrip; WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent;
+        UseWorkspaceFrame = false;
+        Title = L.T("Image Editor"); Width = 1120; Height = 740; MinWidth = 900; MinHeight = 560;
+        ResizeMode = ResizeMode.CanResize; WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        var root = new Grid(); rootGrid = root; root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition());
+        var root = new Grid(); rootGrid = root;
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition());
+        Grid.SetRow(annotateModes, 2); root.Children.Add(annotateModes);
         Button Icon(string symbol, string label, Action action)
         {
             var button = Ui.IconButton(symbol, L.T(label), action); button.Width = button.Height = 34; button.MinHeight = 34; button.Margin = new Thickness(3, 0, 3, 0);
             button.BorderThickness = new Thickness(1); button.SetResourceReference(Control.BorderBrushProperty, "Stroke"); button.SetResourceReference(Control.BackgroundProperty, "Field"); return button;
         }
-        var header = UtilityWindowChrome.Header(this, "DesktopTools — " + L.T("Image tools"), Close, L.T("Close image tools"), 13, allowMinimize: true, allowMaximize: true);
+        var header = UtilityWindowChrome.Header(this, L.T("Image Editor"), Close, L.T("Close image tools"), 13, allowMinimize: true, allowMaximize: true, icon: "Image");
         header.Margin = new Thickness(0, 0, 0, 12);
-        openControls = new WrapPanel();
-        var openImage = Ui.Button(L.T("Open image"), Open); openImage.Content = Ui.IconLabel("Folder", L.T("Open image")); openImage.Tag = "import-image"; openControls.Children.Add(openImage);
+        openControls = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        var previewTools = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        var openImage = Ui.ActionButton("Folder", L.T("Open image"), Open);
+        openImage.Tag = "import-image";
+        openImage.Margin = new Thickness(0);
+        Ui.Tip(openImage, L.T("Open image") + " (Ctrl+O)");
+        openControls.Children.Add(openImage);
         undoButton = Icon("Undo", "Undo", () => { history?.Undo(); if (history != null) SetImage(history.Current); });
         redoButton = Icon("Redo", "Redo", () => { history?.Redo(); if (history != null) SetImage(history.Current); });
-        openControls.Children.Add(undoButton); openControls.Children.Add(redoButton);
-        originalButton = Icon("Image", "Show original", ToggleOriginalPreview); originalButton.IsEnabled = false; openControls.Children.Add(originalButton);
-        extractButton = Icon("ScanText", "Extract text", ExtractText); extractButton.IsEnabled = false; openControls.Children.Add(extractButton);
-        var more = Icon("More", "Image tools", () => { }); var menu = new ContextMenu();
-        var reset = new MenuItem { Header = L.T("Reset") }; reset.Click += (_, _) => { if (annotateView != null) selectMode(lastModeBeforeAnnotate); Edit(() => originalImage!); }; menu.Items.Add(reset);
-        more.ContextMenu = menu; more.Click += (_, _) => { menu.PlacementTarget = more; menu.IsOpen = true; }; openControls.Children.Add(more);
-        DockPanel.SetDock(openControls, Dock.Right); header.Children.Insert(header.Children.Count - 1, openControls);
+        RefreshHistoryButtons();
+        Ui.Tip(undoButton, L.T("Undo") + " (Ctrl+Z)");
+        Ui.Tip(redoButton, L.T("Redo") + " (Ctrl+Y)");
+        previewTools.Children.Add(undoButton); previewTools.Children.Add(redoButton);
+        originalButton = Ui.ActionButton("Image", L.T("Show original"), ToggleOriginalPreview);
+        originalButton.Padding = new Thickness(9, 5, 9, 5);
+        originalButton.MinHeight = 34;
+        originalButton.Margin = new Thickness(3, 0, 3, 0);
+        originalButton.IsEnabled = false;
+        ShowOriginalState(false);
+        previewTools.Children.Add(originalButton);
+        extractButton = Icon("ScanText", "Extract text", ExtractText); extractButton.IsEnabled = false; previewTools.Children.Add(extractButton);
+        var more = Icon("More", "More options", () => { }); var menu = new ContextMenu();
+        var reset = new MenuItem { Header = L.T("Reset"), Icon = Ui.Icon("Refresh", 15) };
+        reset.Click += (_, _) => { if (annotateView != null) selectMode(lastModeBeforeAnnotate); Edit(() => originalImage!); };
+        menu.Items.Add(reset);
+        menu.Opened += (_, _) =>
+        {
+            reset.IsEnabled = removal == null && bitmap != null && !ReferenceEquals(bitmap, originalImage);
+            Motion.PopupEntrance(menu.Template?.FindName("MenuSurface", menu) as FrameworkElement);
+        };
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        more.ContextMenu = menu; more.Click += (_, _) => { menu.PlacementTarget = more; menu.IsOpen = true; }; previewTools.Children.Add(more);
+        var toolbar = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        DockPanel.SetDock(openControls, Dock.Right); toolbar.Children.Add(openControls);
+        var identity = Ui.Icon("Image", 22); identity.Margin = new Thickness(4, 0, 9, 0); DockPanel.SetDock(identity, Dock.Left); toolbar.Children.Add(identity);
+        fileIdentity.VerticalAlignment = VerticalAlignment.Center; fileIdentity.TextTrimming = TextTrimming.CharacterEllipsis;
+        fileIdentity.Text = L.T("Open an image to begin."); toolbar.Children.Add(fileIdentity);
+        Grid.SetRow(toolbar, 1); root.Children.Add(toolbar);
         root.Children.Add(header);
 
         var sizeRow = new StackPanel();
@@ -138,9 +179,25 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
             Grid.SetColumn(field, column); dimensions.Children.Add(field);
         }
         Dimension(width, "Width", 0); Dimension(height, "Height", 1); sizeRow.Children.Add(dimensions);
+        static DockPanel InspectorLabel(string symbol, string label, bool bold = false)
+        {
+            var icon = Ui.Icon(symbol, 14);
+            icon.Margin = new Thickness(0, 0, 6, 0);
+            var text = Ui.Text(L.T(label), 12, bold);
+            text.TextAlignment = TextAlignment.Center;
+            return new DockPanel { VerticalAlignment = VerticalAlignment.Center, Children = { icon, text } };
+        }
         var ratio = Ui.Button(L.T("Keep aspect ratio"), () => aspect.IsChecked = aspect.IsChecked != true);
-        ratio.Content = Ui.IconLabel("Lock", L.T("Keep aspect ratio")); ratio.Margin = new Thickness(0, 10, 0, 14);
-        void UpdateRatio() { ratio.SetResourceReference(Control.BackgroundProperty, aspect.IsChecked == true ? "Selected" : "Field"); ratio.SetResourceReference(Control.BorderBrushProperty, aspect.IsChecked == true ? "Accent" : "Stroke"); editCanvas.KeepRatio = aspect.IsChecked == true; }
+        ratio.Content = InspectorLabel("Lock", "Keep aspect ratio"); ratio.Margin = new Thickness(0, 10, 0, 14);
+        void UpdateRatio()
+        {
+            bool locked = aspect.IsChecked == true;
+            ratio.SetResourceReference(Control.BackgroundProperty, locked ? "Selected" : "Field");
+            ratio.SetResourceReference(Control.BorderBrushProperty, locked ? "AccentOnSurface" : "Stroke");
+            ratio.BorderThickness = new Thickness(1);
+            System.Windows.Automation.AutomationProperties.SetItemStatus(ratio, locked ? L.T("Selected") : "");
+            editCanvas.KeepRatio = locked;
+        }
         aspect.Checked += (_, _) => UpdateRatio(); aspect.Unchecked += (_, _) => UpdateRatio(); UpdateRatio(); sizeRow.Children.Add(ratio);
         void TransformRow(string label, Button first, Button second)
         {
@@ -150,15 +207,22 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
             foreach (var button in new[] { first, second }) { button.Width = double.NaN; button.Height = double.NaN; button.MinHeight = 36; button.Margin = new Thickness(3, 0, 3, 0); button.HorizontalContentAlignment = HorizontalAlignment.Center; controls.Children.Add(button); }
             row.Children.Add(controls); sizeRow.Children.Add(row);
         }
-        Button Labeled(string symbol, string label, Action action) { var button = Ui.ActionButton(symbol, L.T(label), action, ButtonKind.Secondary, 12); button.Padding = new Thickness(8, 5, 10, 5); return button; }
+        Button Labeled(string symbol, string label, Action action)
+        {
+            var button = Ui.Button(L.T(label), action);
+            button.Content = InspectorLabel(symbol, label, bold: true);
+            button.Padding = new Thickness(6, 5, 6, 5);
+            return button;
+        }
         TransformRow("Rotation", Labeled("RotateLeft", "Rotate left", () => Edit(() => ImageTransforms.Rotate(bitmap!, -90))),
             Labeled("RotateRight", "Rotate 90°", () => Edit(() => ImageTransforms.Rotate(bitmap!))));
         TransformRow("Mirror", Labeled("FlipHorizontal", "Mirror horizontal", () => Edit(() => ImageTransforms.Mirror(bitmap!, true))),
             Labeled("FlipVertical", "Mirror vertical", () => Edit(() => ImageTransforms.Mirror(bitmap!, false))));
-        var applySize = Ui.Button(L.T("Apply size"), ResizeImage); applySize.Content = Ui.IconLabel("Check", L.T("Apply size")); applySize.Margin = new Thickness(0, 4, 0, 0); sizeRow.Children.Add(applySize);
+        var applySize = Ui.ActionButton("Check", L.T("Apply size"), ResizeImage);
+        applySize.Margin = new Thickness(0, 14, 0, 0);
         foreach (var field in new[] { width, height }) field.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) { ResizeImage(); e.Handled = true; } };
         var cropRow = new StackPanel();
-        var cropGuide = Ui.Text(L.T("Drag the blue handles to keep an area, or drag inside to move it. Apply crop when ready."), 12, muted: true);
+        var cropGuide = Ui.Text(L.T("Drag the handles to resize the crop or drag inside to move it."), 12, muted: true);
         cropGuide.Margin = new Thickness(0, 0, 0, 12); cropRow.Children.Add(cropGuide);
         cropRow.Children.Add(Ui.Text(L.T("Aspect ratio"), 12, muted: true));
         cropRatio = Ui.Choice(new[] { "Free", "Original", "1:1", "4:3", "16:9", "9:16" }, "Free", value =>
@@ -185,10 +249,11 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
         CropField(cropX, "Crop X", 0, 0); CropField(cropY, "Crop Y", 0, 1);
         CropField(cropWidth, "Crop width", 1, 0); CropField(cropHeight, "Crop height", 1, 1);
         cropRow.Children.Add(cropGrid);
-        var cropActions = new WrapPanel { Margin = new Thickness(0, 7, 0, 0) };
-        var applyCrop = Ui.Button(L.T("Apply crop"), CropImage, true); applyCrop.Content = Ui.IconLabel("Check", L.T("Apply crop"), primary: true);
-        cropActions.Children.Add(applyCrop);
-        var resetCrop = Ui.Button(L.T("Reset crop"), ResetCrop); resetCrop.Tag = "reset-image-crop"; cropActions.Children.Add(resetCrop);
+        var applyCrop = Ui.ActionButton("Check", L.T("Apply crop"), CropImage, ButtonKind.Primary);
+        var resetCrop = Ui.Button(L.T("Reset crop"), ResetCrop); resetCrop.Tag = "reset-image-crop";
+        var cropActions = DialogPresentation.Actions(resetCrop, applyCrop);
+        foreach (var field in new[] { cropX, cropY, cropWidth, cropHeight })
+            field.KeyDown += (_, e) => { if (e.Key == Key.Enter) { CropImage(); e.Handled = true; } };
         cropRow.Children.Add(cropActions);
         var sizePanel = new StackPanel(); sizePanel.Children.Add(sizeRow);
         var reduction = new DockPanel { Margin = new Thickness(0, 14, 0, 0) }; var reductionCaption = Ui.Text(L.T("Reduce size"), 12); reductionCaption.Margin = new Thickness(0, 0, 0, 8); DockPanel.SetDock(reductionCaption, Dock.Top); reduction.Children.Add(reductionCaption);
@@ -203,6 +268,7 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
             editCanvas.SetSelection(new Int32Rect(0, 0, Math.Max(1, (int)Math.Round(bitmap.PixelWidth * reductionSlider.Value / 100)), Math.Max(1, (int)Math.Round(bitmap.PixelHeight * reductionSlider.Value / 100)))); editCanvas.ShowHandles(true);
         };
         DockPanel.SetDock(reductionValue, Dock.Right); reduction.Children.Add(reductionValue); reduction.Children.Add(reductionSlider); sizePanel.Children.Add(reduction);
+        sizePanel.Children.Add(applySize);
         var formatRow = new StackPanel();
         outputChoice = Ui.Choice(new[] { "PNG", "JPEG", "BMP" }, outputFormat, v => { outputFormat = v; quality.IsEnabled = v == "JPEG"; ChangedOutput(); }); outputChoice.Width = double.NaN;
         formatRow.Children.Add(outputChoice); var qualityLabel = Ui.Text(L.T("JPEG quality"), 12); qualityLabel.Margin = new Thickness(0, 16, 0, 8); formatRow.Children.Add(qualityLabel); var qualityRow = new DockPanel(); formatRow.Children.Add(qualityRow);
@@ -263,54 +329,85 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
         var compareHelp = Ui.Text(L.T("Drag the divider. Before is on the left; after is on the right."), 11, muted: true); compareHelp.TextWrapping = TextWrapping.Wrap; backgroundRow.Children.Add(compareHelp);
         comparisonPosition.Width = double.NaN; comparisonPosition.Margin = new Thickness(0, 8, 0, 0); backgroundRow.Children.Add(comparisonPosition);
 
-        var tabButtons = new Dictionary<string, Button>();
+        var tabButtons = new Dictionary<string, RadioButton>();
         var rowHost = new Grid { VerticalAlignment = VerticalAlignment.Top };
-        var sizeSection = MediaWorkspaceLayout.Section("Utilities", "Resize and transform", "Set exact dimensions or adjust the image with reversible transforms.", sizePanel);
-        var cropSection = MediaWorkspaceLayout.Section("Crop", "Crop", "Choose a ratio, then drag the frame or enter exact coordinates.", cropRow);
+        var sizeSection = MediaWorkspaceLayout.Section("Dimensions", "", sizePanel);
+        var cropSection = MediaWorkspaceLayout.Section("Crop", "Choose a ratio, then drag the frame or enter exact coordinates.", cropRow);
         var formatContent = new StackPanel(); formatContent.Children.Add(formatRow); sizeInfo.Margin = new Thickness(0, 10, 0, 0); formatContent.Children.Add(sizeInfo);
-        var formatSection = MediaWorkspaceLayout.Section("File", "Export settings", "Choose the file type and review its estimated size.", formatContent);
-        var backgroundSection = MediaWorkspaceLayout.Section("Background", "Background", "Remove the background locally and compare the result with the source.", backgroundRow);
+        var formatSection = MediaWorkspaceLayout.Section("Export settings", "Choose the file type and review its estimated size.", formatContent);
+        var backgroundSection = MediaWorkspaceLayout.Section("Background", "Remove the background locally and compare the result with the source.", backgroundRow);
         rowHost.Children.Add(sizeSection); rowHost.Children.Add(cropSection); rowHost.Children.Add(formatSection); rowHost.Children.Add(backgroundSection);
-        var export = Ui.Button(L.T("Export image"), Export, true); export.Content = Ui.IconLabel("Save", L.T("Export image"), primary: true); export.Height = 40; export.Margin = new Thickness(0, 12, 0, 0);
-        var guide = FeatureTourButton.Create(this, "image-editor", () => new GuidedTour.Step[]
-        {
-            new(() => openControls, "Open image", "Open an image to edit a copy. Undo and redo keep your changes reversible."),
-            new(() => editCanvas, "Image canvas", "Use the handles to adjust the crop or size, then apply the change."),
-            new(() => rowHost, "Image tools", "Choose size, format or background options. The pen opens annotation tools."),
-            new(() => export, "Export image", "Review the name, format, size and preview before saving a separate copy.")
-        }); DockPanel.SetDock(guide, Dock.Right); header.Children.Insert(header.Children.Count - 1, guide);
+        export = Ui.ActionButton("Save", L.T("Export image"), Export, ButtonKind.Primary);
+        Ui.Tip(export, L.T("Export image") + " (Ctrl+S)");
+        export.IsEnabled = false;
         void Mode(string mode)
         {
+            bool changing = activeMode != mode && rowHost.IsLoaded;
             if (mode != "Annotate") { lastModeBeforeAnnotate = mode; if (annotateView != null) LeaveAnnotate(); }   // leaving Annotate bakes the drawing into the picture first
             if (showingOriginal) ToggleOriginalPreview();
             activeMode = mode;
             if (mode == "Background") RefreshRuntimeWarning();
             sizeSection.Visibility = mode == "Size" ? Visibility.Visible : Visibility.Collapsed; formatSection.Visibility = mode == "Format" ? Visibility.Visible : Visibility.Collapsed;
             backgroundSection.Visibility = mode == "Background" ? Visibility.Visible : Visibility.Collapsed; cropSection.Visibility = mode == "Crop" ? Visibility.Visible : Visibility.Collapsed;
-            MediaWorkspaceLayout.SelectTab(tabButtons, mode);
+            foreach (var (key, button) in tabButtons) button.IsChecked = key == mode;
             if (compare != null && mode != "Background") compare.IsChecked = false;
             editCanvas.ResizePreview = mode == "Size"; editCanvas.KeepRatio = mode == "Size" && aspect.IsChecked == true; editCanvas.ResetSelection(); editCanvas.ShowHandles(mode is "Size" or "Crop");
             if (bitmap != null) editCanvas.SetSelection(new Int32Rect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight));
             if (mode == "Crop") { cropRatio.SelectedItem = "Free"; editCanvas.KeepRatio = false; }
             if (mode == "Annotate") EnterAnnotate();
+            else if (changing) Motion.Transition(rowHost);
             UpdateTouchUp();
         }
         selectMode = Mode;
-        var tabStrip = new WrapPanel();
-        foreach (var (key, symbol, label) in new[] { ("Size", "Utilities", "Resize"), ("Crop", "Crop", "Crop"), ("Format", "File", "Output"), ("Background", "Background", "Background"), ("Annotate", "Pen", "Annotate") })
+        var tabStrip = new StackPanel();
+        void TabRow(params (string Key, string Symbol, string Label)[] tabs)
         {
-            string selected = key; var button = MediaWorkspaceLayout.Tab(symbol, label, () => Mode(selected));
-            System.Windows.Automation.AutomationProperties.SetName(button, L.T(key));
-            tabButtons[key] = button; tabStrip.Children.Add(button);
+            var row = new Grid();
+            double preferred = 0;
+            foreach (var (key, symbol, label) in tabs)
+            {
+                var content = InspectorLabel(symbol, label);
+                var button = new RadioButton
+                {
+                    Content = content, GroupName = "ImageToolMode", Tag = key, Margin = new Thickness(3),
+                    Padding = new Thickness(3, 6, 3, 6), MinHeight = 34
+                };
+                Ui.StyleModeTab(button);
+                System.Windows.Automation.AutomationProperties.SetName(button, L.T(label));
+                button.Checked += (_, _) => { if (activeMode != key) Mode(key); };
+                tabButtons[key] = button;
+                Grid.SetColumn(button, row.Children.Count);
+                row.Children.Add(button);
+                content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                double width = content.DesiredSize.Width + 16;
+                preferred += width;
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width, GridUnitType.Star) });
+            }
+            // In a narrow inspector, preserve full localized names before decorative icons.
+            row.SizeChanged += (_, e) =>
+            {
+                foreach (RadioButton tab in row.Children)
+                    ((DockPanel)tab.Content).Children[0].Visibility = e.NewSize.Width < preferred ? Visibility.Collapsed : Visibility.Visible;
+            };
+            tabStrip.Children.Add(row);
         }
-        var exportActions = new StackPanel(); exportActions.Children.Add(export);
-        DockPanel.SetDock(exportActions, Dock.Bottom); edits.Children.Add(exportActions);
-        modeStrip = tabStrip; tabStrip.Margin = new Thickness(0, 0, 0, 12); tabStrip.IsEnabled = false; Grid.SetRow(tabStrip, 1); root.Children.Add(tabStrip);
+        TabRow(("Size", "Utilities", "Resize"), ("Crop", "Crop", "Crop"), ("Format", "File", "Output"));
+        TabRow(("Background", "Background", "Background"), ("Annotate", "Pen", "Annotate"));
+        export.Margin = new Thickness(6, 0, 0, 0);
+        openControls.Children.Add(export);
+        modeStrip = tabStrip; tabStrip.IsEnabled = false;
+        commandBar = MediaWorkspaceLayout.Status(tabStrip);
+        commandBar.Padding = new Thickness(5);
+        commandBar.Margin = new Thickness(0, 0, 0, 10);
         var inspectorScroll = new ScrollViewer { Content = rowHost, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        rowHost.Margin = new Thickness(0, 0, 6, 0); edits.Children.Add(inspectorScroll); edits.IsEnabled = false; Mode("Size");
-        var stage = new Grid(); imageScroll.Content = editCanvas;
-        var canvas = new Border { Child = imageScroll, Background = Checkerboard(), CornerRadius = new CornerRadius(10), ClipToBounds = true }; stage.Children.Add(canvas);
-        emptyImport = Ui.ImportPrompt("Image", L.T("Open image"), L.T("Choose a PNG, JPEG or BMP to edit a copy."), Open);
+        SmoothScroll.Enable(inspectorScroll);
+        rowHost.Margin = new Thickness(0, 0, 4, 0); edits.Children.Add(inspectorScroll); edits.IsEnabled = false; Mode("Size");
+        var stage = previewStage; imageScroll.Content = editCanvas;
+        canvas = new Border { Child = imageScroll, CornerRadius = new CornerRadius(10), ClipToBounds = true };
+        canvas.SetResourceReference(Border.BackgroundProperty, "Surface");
+        stage.Children.Add(canvas);
+        stage.Children.Add(removalGlass);
+        emptyImport = Ui.ImportPrompt("Image", L.T("Open image"), L.T("Choose or drop a PNG, JPEG, BMP, or screenshot."), Open);
         emptyImport.Tag = "import-image-empty"; stage.Children.Add(emptyImport);
         void Zoom()
         {
@@ -322,17 +419,43 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
         }
         canvas.SizeChanged += (_, _) => Zoom(); previewZoom.ValueChanged += (_, _) => Zoom();
         var zoomTools = new StackPanel { Orientation = Orientation.Horizontal };
-        var fit = Ui.IconButton("Maximize", L.T("Fit preview"), () => { previewZoom.Value = 1; imageScroll.ScrollToHome(); }); zoomTools.Children.Add(fit);
+        var fit = Ui.IconButton("Maximize", L.T("Fit preview"), () => { previewZoom.Value = 1; imageScroll.ScrollToHome(); });
+        fit.IsEnabled = false;
+        previewZoom.ValueChanged += (_, _) => fit.IsEnabled = previewZoom.Value > 1.001;
+        zoomTools.Children.Add(fit);
         zoomTools.Children.Add(previewZoom); var zoomValue = Ui.Text("1×", 12); zoomValue.Margin = new Thickness(8, 0, 0, 0); zoomValue.Width = 34; zoomTools.Children.Add(zoomValue);
         previewZoom.ValueChanged += (_, _) => zoomValue.Text = $"{previewZoom.Value:0.0}×";
         System.Windows.Automation.AutomationProperties.SetName(previewZoom, L.T("Preview zoom"));
-        var zoomCard = Ui.Card(zoomTools, 5); zoomCard.HorizontalAlignment = HorizontalAlignment.Right; zoomCard.VerticalAlignment = VerticalAlignment.Top; zoomCard.Margin = new Thickness(10); stage.Children.Add(zoomCard);
         cancelRemoval.HorizontalAlignment = HorizontalAlignment.Right; cancelRemoval.VerticalAlignment = VerticalAlignment.Bottom; cancelRemoval.Margin = new Thickness(12); stage.Children.Add(cancelRemoval);
         viewer = new Grid { Margin = new Thickness(0, 0, 16, 0) }; viewer.RowDefinitions.Add(new RowDefinition()); viewer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        viewer.Children.Add(stage); status.TextWrapping = TextWrapping.Wrap; var statusSurface = MediaWorkspaceLayout.Status(status); statusSurface.Margin = new Thickness(0, 10, 0, 0); Grid.SetRow(statusSurface, 1); viewer.Children.Add(statusSurface);
-        workspace = new Grid(); workspace.ColumnDefinitions.Add(new ColumnDefinition()); workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(330) });
-        workspace.Children.Add(viewer); Grid.SetColumn(edits, 1); workspace.Children.Add(edits);
-        Grid.SetRow(workspace, 2); root.Children.Add(workspace);
+        var previewFrame = MediaWorkspaceLayout.Stage(stage);
+        viewer.Children.Add(previewFrame);
+        status.TextWrapping = TextWrapping.Wrap;
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(status, System.Windows.Automation.AutomationLiveSetting.Polite);
+        var canvasBar = new DockPanel();
+        DockPanel.SetDock(zoomTools, Dock.Right); canvasBar.Children.Add(zoomTools);
+        status.Margin = new Thickness(0, 0, 12, 0); canvasBar.Children.Add(status);
+        var statusSurface = MediaWorkspaceLayout.Status(canvasBar);
+        statusSurface.Margin = new Thickness(0, 10, 0, 0); Grid.SetRow(statusSurface, 1); viewer.Children.Add(statusSurface);
+        workspace = new Grid();
+        workspace.ColumnDefinitions.Add(new ColumnDefinition());
+        workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(330) });
+        workspace.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        workspace.RowDefinitions.Add(new RowDefinition());
+        var previewPanel = new DockPanel();
+        var previewBar = new DockPanel { MinHeight = 32, Margin = new Thickness(0, 0, 0, 6) };
+        DockPanel.SetDock(previewTools, Dock.Right); previewBar.Children.Add(previewTools);
+        var heading = Ui.Text(L.T("Preview"), 14, true); heading.VerticalAlignment = VerticalAlignment.Center; previewBar.Children.Add(heading);
+        DockPanel.SetDock(previewBar, Dock.Top); previewPanel.Children.Add(previewBar); previewPanel.Children.Add(viewer);
+        viewer.Margin = new Thickness(0);
+        previewCard = MediaWorkspaceLayout.Panel(previewPanel); previewCard.Margin = new Thickness(0, 0, 12, 0); workspace.Children.Add(previewCard);
+        var inspector = new DockPanel();
+        var inspectorTitle = Ui.Text(L.T("Edit image"), 14, true); inspectorTitle.Margin = new Thickness(0, 4, 0, 12);
+        DockPanel.SetDock(inspectorTitle, Dock.Top); inspector.Children.Add(inspectorTitle);
+        DockPanel.SetDock(commandBar, Dock.Top); inspector.Children.Add(commandBar); inspector.Children.Add(edits);
+        inspectorCard = MediaWorkspaceLayout.Panel(inspector); Grid.SetColumn(inspectorCard, 1); workspace.Children.Add(inspectorCard);
+        workspace.RowDefinitions.Clear();
+        Grid.SetRow(workspace, 3); root.Children.Add(workspace);
         editCanvas.Margin = new Thickness(0);
         editCanvas.SelectionChanged += (rect, _) =>
         {
@@ -350,6 +473,7 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
             updating = false; status.Text = L.F($"{rect.Width} × {rect.Height} px");
         };
         var card = Ui.Card(root, 14); card.Margin = new Thickness(0); card.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(Border.BorderBrushProperty, "GlassRim"); Content = card;
+        MediaDrop.AttachTarget(card, MediaDropKind.Images, items => Task.FromResult(ImportDrop(items)), CanImport);
         sizeInfo.TextWrapping = TextWrapping.Wrap;
         Closed += (_, _) => { menu.IsOpen = false; annotateView?.Dispose(); annotateView = null; textView?.Cancel(); textView = null; };
         System.Windows.Automation.AutomationProperties.SetName(width, L.T("Image width in pixels"));
@@ -358,6 +482,22 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
         System.Windows.Automation.AutomationProperties.SetName(preview, L.T("Image preview"));
         width.TextChanged += (_, _) => SyncRatio(true); height.TextChanged += (_, _) => SyncRatio(false);
         aspect.Checked += (_, _) => SyncRatio(true);
+        root.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Handled || e.IsRepeat || removal != null || textView != null || annotateView != null ||
+                e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase || editCanvas.IsMouseCaptureWithin) return;
+            var command = (Keyboard.Modifiers, e.Key) switch
+            {
+                (ModifierKeys.Control, Key.O) => openImage,
+                (ModifierKeys.Control, Key.S) => export,
+                (ModifierKeys.Control, Key.Z) => undoButton,
+                (ModifierKeys.Control, Key.Y) or (ModifierKeys.Control | ModifierKeys.Shift, Key.Z) => redoButton,
+                _ => null
+            };
+            if (command?.IsEnabled != true) return;
+            e.Handled = true;
+            command.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
         Motion.WindowEntrance(this);
         removeBackground.IsEnabled = false;
         Closed += (_, _) => { closed = true; removal?.Cancel(); revision++; DropTouchUp(); preview.Source = null; bitmap = null; originalImage = null; savedImage = null; backgroundBefore = null; backgroundAfter = null; editCanvas.SetComparison(null, .5); encodedPreview = null; history = null; };
@@ -374,27 +514,42 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
     private void Open()
     {
         var dialog = new Microsoft.Win32.OpenFileDialog { Filter = L.T("Images|*.png;*.jpg;*.jpeg;*.bmp") };
-        if (dialog.ShowDialog(this) != true) return;
-        try { LoadImage(dialog.FileName, ImageTransforms.Load(dialog.FileName)); }
-        catch (Exception ex) { Error(ex); }
+        if (dialog.ShowDialog(WorkspaceOwner) == true) ImportDrop(new MediaDropItems([dialog.FileName]));
+    }
+    private bool CanImport() => !closed && removal == null && textView == null;
+    internal bool ImportDrop(MediaDropItems items)
+    {
+        if (!CanImport() || (items.Image == null && items.Paths.Count != 1)) return false;
+        try
+        {
+            string path = items.Image != null ? "" : items.Paths[0];
+            var loaded = items.Image ?? ImageTransforms.Load(path);
+            if (HasUnsavedChanges && !MediaDrop.ConfirmReplacement(WorkspaceOwner)) return false;
+            if (annotateView != null) selectMode(lastModeBeforeAnnotate);
+            LoadImage(path, loaded);
+            return true;
+        }
+        catch (Exception ex) { Error(ex); return false; }
     }
     /// <summary>Whether this image's next export leaves out hidden details. Set in the Hide private data panel or the export dialog; never saved.</summary>
     internal bool RemoveHiddenDetails { get; private set; }
     private HiddenDetails? sourceDetails;
-    internal void LoadImage(string path, BitmapSource loaded) { RemoveHiddenDetails = false; sourceDetails = ImageHiddenDetails.Describe(path); original = path; originalImage = savedImage = loaded; backgroundBefore = backgroundAfter = null; DropTouchUp(); history = new ImageEditHistory(loaded); SetImage(loaded); }
+    internal void LoadImage(string path, BitmapSource loaded) { RemoveHiddenDetails = false; sourceDetails = path.Length == 0 ? ImageHiddenDetails.Describe(loaded) : ImageHiddenDetails.Describe(path); original = path; originalImage = savedImage = loaded; backgroundBefore = backgroundAfter = null; DropTouchUp(); history = new ImageEditHistory(loaded); SetImage(loaded); }
     private void SetImage(BitmapSource image)
     {
         // A touch-up stroke (or its undo) on a same-size picture keeps the zoom and scroll the user set to work on edges.
+        if (bitmap == null) canvas.Background = Checkerboard();
         bool keepView = bitmap != null && touchMasks.ContainsKey(image) && image.PixelWidth == bitmap.PixelWidth && image.PixelHeight == bitmap.PixelHeight;
         originalImage ??= image; history ??= new ImageEditHistory(image);
         if (!keepView) { previewZoom.Value = 1; imageScroll.ScrollToHome(); }
         undoButton.IsEnabled = history.CanUndo; redoButton.IsEnabled = history.CanRedo; ChangedOutput();
         bitmap = image; showingOriginal = false; originalButton.IsEnabled = originalImage != null; ShowOriginalState(false); modeStrip.IsEnabled = extractButton.IsEnabled = true;
-        if (compare != null) { compare.IsChecked = false; compare.IsEnabled = touchMasks.ContainsKey(image) && backgroundBefore != null; } preview.Source = image; emptyImport.Visibility = Visibility.Collapsed; edits.IsEnabled = true; updating = true;
+        if (compare != null) { compare.IsChecked = false; compare.IsEnabled = touchMasks.ContainsKey(image) && backgroundBefore != null; } preview.Source = image; emptyImport.Visibility = Visibility.Collapsed; edits.IsEnabled = export.IsEnabled = true; updating = true;
+        fileIdentity.Text = string.IsNullOrEmpty(original) ? L.T("Image") : Path.GetFileName(original);
         removeBackground.IsEnabled = removal == null;
         if (activeMode == "Crop") cropRatio.SelectedItem = "Free";
         width.Text = image.PixelWidth.ToString(); height.Text = image.PixelHeight.ToString(); cropX.Text = cropY.Text = "0"; cropWidth.Text = image.PixelWidth.ToString(); cropHeight.Text = image.PixelHeight.ToString(); reductionSlider.Value = 100; updating = false; editCanvas.ResetSelection();
-        status.Text = L.F($"{Path.GetFileName(original)} · {image.PixelWidth} × {image.PixelHeight} px · Original preserved");
+        status.Text = L.F($"{fileIdentity.Text} · {image.PixelWidth} × {image.PixelHeight} px · Original preserved");
         UpdateTouchUp();
     }
     private void Edit(Func<BitmapSource> transform)
@@ -407,7 +562,7 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
         if (!int.TryParse(width.Text, out int w) || !int.TryParse(height.Text, out int h)) { status.Text = L.T("Enter whole pixel dimensions."); return; }
         Edit(() => ImageTransforms.Resize(bitmap!, w, h));
     }
-    private void Export() => Export(this);
+    private void Export() => Export(WorkspaceOwner);
     private void Export(Window owner)
     {
         if (bitmap == null) return;
@@ -445,7 +600,7 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
     {
         string label = L.T(original ? "Show edited" : "Show original");
         Ui.Tip(originalButton, label); System.Windows.Automation.AutomationProperties.SetName(originalButton, label);
-        originalButton.Content = Ui.Icon(original ? "Draw" : "Image");
+        originalButton.Content = Ui.IconLabel(original ? "Draw" : "Image", label, 15);
         if (original) originalButton.SetResourceReference(Control.BackgroundProperty, "Selected"); else originalButton.SetResourceReference(Control.BackgroundProperty, "Field");
     }
     private void RefreshHistoryButtons() { undoButton.IsEnabled = history?.CanUndo == true; redoButton.IsEnabled = history?.CanRedo == true; }
@@ -456,9 +611,10 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
         var view = new ScreenshotEditorView(bitmap, _ => { }, report, applyToImage: true, autoRedact: getAutoRedact?.Invoke(), hosted: true);
         view.ShowHiddenDetails(sourceDetails, RemoveHiddenDetails, remove => RemoveHiddenDetails = remove);
         if (translate != null) view.TranslateRequested += translate;
-        view.CloseRequested += () => { };   // Esc inside the embedded editor must not close Image tools
+        view.CloseRequested += () => selectMode(lastModeBeforeAnnotate);
         annotateView = view; Grid.SetColumnSpan(view, 2); workspace.Children.Add(view);
-        viewer.Visibility = edits.Visibility = Visibility.Collapsed;
+        commandBar.Child = null; annotateModes.Content = modeStrip;
+        previewCard.Visibility = inspectorCard.Visibility = edits.Visibility = Visibility.Collapsed;
         undoButton.IsEnabled = redoButton.IsEnabled = false;
     }
 
@@ -467,7 +623,8 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
     {
         var view = annotateView; if (view == null) return;
         annotateView = null; workspace.Children.Remove(view);
-        viewer.Visibility = edits.Visibility = Visibility.Visible;
+        annotateModes.Content = null; commandBar.Child = modeStrip;
+        previewCard.Visibility = inspectorCard.Visibility = edits.Visibility = Visibility.Visible;
         BitmapSource? result = null;
         try { if (view.HasEdits) result = view.RenderResult(); } finally { view.Dispose(); }
         if (result != null) Edit(() => result); else RefreshHistoryButtons();
@@ -480,8 +637,9 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
         if (annotateView != null) LeaveAnnotate();
         if (showingOriginal) ToggleOriginalPreview();
         textView = new TextSelectionView(bitmap, report, translate, BackToEditing);
-        Grid.SetRow(textView, 2); rootGrid.Children.Add(textView);
+        Grid.SetRow(textView, 3); rootGrid.Children.Add(textView);
         workspace.Visibility = modeStrip.Visibility = Visibility.Collapsed;
+        openControls.IsEnabled = false;
         undoButton.IsEnabled = redoButton.IsEnabled = originalButton.IsEnabled = extractButton.IsEnabled = false;   // the picture behind the text view must not change
         _ = textView.RecognizeAsync();
     }
@@ -491,6 +649,7 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
         var view = textView; if (view == null) return;
         textView = null; view.Cancel(); rootGrid.Children.Remove(view);
         workspace.Visibility = modeStrip.Visibility = Visibility.Visible;
+        openControls.IsEnabled = true;
         originalButton.IsEnabled = extractButton.IsEnabled = true; RefreshHistoryButtons();
         selectMode(modeBeforeText);
     }
@@ -535,6 +694,7 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
             if (closed || bitmap == null || removal != null) return;
         }
         var input = bitmap; int version = ++revision;
+        GlassSuccessEffect.Stop(previewStage);
         var cancellation = new CancellationTokenSource(); removal = cancellation;
         edits.IsEnabled = false; openControls.IsEnabled = false; removeBackground.IsEnabled = false; backgroundModel.IsEnabled = false; cancelRemoval.Visibility = Visibility.Visible; UpdateTouchUp();
         try
@@ -549,6 +709,7 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
                 if (!closed) RefreshBackgroundModelStatus();
             }
             status.Text = L.T("Removing background locally…");
+            removalGlass.StartRim(12, 2, ScanTask.Cutout);
             var removed = await BackgroundRemovalService.RemoveWithMaskAsync(input, model, cancellation.Token);
             var result = removed.Image;
             cancellation.Token.ThrowIfCancellationRequested();
@@ -557,11 +718,13 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
             backgroundBefore = input; backgroundAfter = result; history!.Apply(result);
             DropTouchUp(); touchSource = Bgra(input); touchMasks[result] = mask; SetImage(result); outputChoice.SelectedItem = "PNG";
             status.Text = L.T("Background removed. Check fine edges; Undo restores the image. Export PNG keeps transparency.");
+            removalGlass.Complete(previewStage, previewStage);
         }
         catch (OperationCanceledException) { if (!closed) status.Text = L.T("Background removal canceled. The image is unchanged."); }
         catch (Exception ex) { if (!closed) Error(ex); }
         finally
         {
+            removalGlass.Stop();
             removal = null; cancellation.Dispose();
             if (!closed) { edits.IsEnabled = bitmap != null; openControls.IsEnabled = true; removeBackground.IsEnabled = bitmap != null; backgroundModel.IsEnabled = true; cancelRemoval.Visibility = Visibility.Collapsed; RefreshBackgroundModelStatus(); UpdateTouchUp(); }
         }
@@ -578,7 +741,7 @@ internal sealed class ImageToolsWindow : Window, IUnsavedWork
     {
         foreach (var (button, on) in new[] { (restoreBrush, brushRestores == true), (eraseBrush, brushRestores == false) })
         {
-            button.SetResourceReference(Control.BackgroundProperty, on ? "Selected" : "Field"); button.SetResourceReference(Control.BorderBrushProperty, on ? "Accent" : "Stroke");
+            button.SetResourceReference(Control.BackgroundProperty, on ? "Selected" : "Field"); button.SetResourceReference(Control.BorderBrushProperty, on ? "AccentOnSurface" : "Stroke");
             System.Windows.Automation.AutomationProperties.SetItemStatus(button, on ? L.T("Selected") : "");
         }
     }

@@ -30,8 +30,16 @@ internal sealed class QuickWheelWindow : Window
         Title = L.T("Quick actions"); Width = Height = 440; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
         Topmost = true; ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize;
         var canvas = new Canvas { Width = 440, Height = 440, Background = Brushes.Transparent };
-        var surface = new Border { Background = Ui.Brush("GlassSurface"), BorderBrush = Ui.Brush("Stroke"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(220), Width = 436, Height = 436 };
+        var surface = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(220), Width = 436, Height = 436 };
+        surface.SetResourceReference(Border.BackgroundProperty, "Card");
+        surface.SetResourceReference(Border.BorderBrushProperty, "Stroke");
         Canvas.SetLeft(surface,2); Canvas.SetTop(surface,2); canvas.Children.Add(surface);
+        var hub = new Border { Width = 112, Height = 112, CornerRadius = new CornerRadius(56), BorderThickness = new Thickness(1), IsHitTestVisible = false };
+        hub.SetResourceReference(Border.BackgroundProperty, "Field");
+        hub.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        Canvas.SetLeft(hub, 164);
+        Canvas.SetTop(hub, 164);
+        canvas.Children.Add(hub);
         var center = new StackPanel { Width = 100, IsHitTestVisible = false };
         var closeIcon = Ui.Icon("Close", 18); closeIcon.HorizontalAlignment = HorizontalAlignment.Center; center.Children.Add(closeIcon);
         hint.FontSize = 12; hint.Text = L.T("Close"); hint.TextAlignment = TextAlignment.Center; hint.Margin = new Thickness(0, 8, 0, 0); center.Children.Add(hint);
@@ -42,7 +50,8 @@ internal sealed class QuickWheelWindow : Window
             var wedge = new System.Windows.Shapes.Path { Data = Wedge(i), StrokeThickness = 1, IsHitTestVisible = false };
             wedge.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "GlassSurface"); wedge.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Stroke"); wedge.Opacity = enabled[i] ? 1 : .35;
             canvas.Children.Insert(1, wedge); wedges[i] = wedge;
-            var button = Ui.Button(L.T(actions[i]), () => Finish(index)); button.Width=104; button.Height=74; button.Padding=new Thickness(3); button.Margin=new Thickness(0); button.BorderThickness = new Thickness(0); button.Background = Brushes.Transparent;
+            var title = L.T(QuickWheelActions.DisplayLabel(actions[i]));
+            var button = Ui.Button(title, () => Finish(index)); button.Width=104; button.Height=74; button.Padding=new Thickness(3); button.Margin=new Thickness(0); button.BorderThickness = new Thickness(0); button.Background = Brushes.Transparent;
             // The sector itself is the hover/keyboard selection. Do not draw a second
             // rectangular button highlight on top of the radial selection.
             var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
@@ -52,7 +61,7 @@ internal sealed class QuickWheelWindow : Window
             button.Template = new ControlTemplate(typeof(Button)) { VisualTree = presenter };
             button.Focusable = false; button.Opacity = enabled[i] ? 1 : .42;
             var label = new StackPanel(); var icon = Ui.Icon(ActionIcon(actions[i]), 23); icon.HorizontalAlignment = HorizontalAlignment.Center; label.Children.Add(icon);
-            var text = Ui.Text(L.T(actions[i]),12,true); text.TextAlignment = TextAlignment.Center; text.Margin = new Thickness(0, 7, 0, 0); label.Children.Add(text); button.Content = label;
+            var text = Ui.Text(title,12,true); text.TextAlignment = TextAlignment.Center; text.Margin = new Thickness(0, 7, 0, 0); label.Children.Add(text); button.Content = label;
             button.IsEnabled=enabled[i]; button.MouseEnter += (_,_) => Select(index);
             Canvas.SetLeft(button,220+146*Math.Cos(a)-52); Canvas.SetTop(button,220+146*Math.Sin(a)-37); canvas.Children.Add(button); buttons[i]=button;
         }
@@ -72,10 +81,13 @@ internal sealed class QuickWheelWindow : Window
         };
         Loaded += (_,_) =>
         {
-            var monitor=MonitorService.GetCurrent(); NativeMethods.GetCursorPos(out var cursor);
+            bool hasCursor = NativeMethods.GetCursorPos(out var cursor);
+            var monitor = MonitorService.GetCurrentOrPrimary();
             int width=(int)Math.Ceiling(440*monitor.ScaleX), height=(int)Math.Ceiling(440*monitor.ScaleY);
-            int x=(int)Math.Clamp(cursor.X-width/2d,monitor.WorkingArea.Left,Math.Max(monitor.WorkingArea.Left,monitor.WorkingArea.Right-width));
-            int y=(int)Math.Clamp(cursor.Y-height/2d,monitor.WorkingArea.Top,Math.Max(monitor.WorkingArea.Top,monitor.WorkingArea.Bottom-height));
+            double centerX = hasCursor ? cursor.X : monitor.WorkingArea.Left + monitor.WorkingArea.Width / 2;
+            double centerY = hasCursor ? cursor.Y : monitor.WorkingArea.Top + monitor.WorkingArea.Height / 2;
+            int x=(int)Math.Clamp(centerX-width/2d,monitor.WorkingArea.Left,Math.Max(monitor.WorkingArea.Left,monitor.WorkingArea.Right-width));
+            int y=(int)Math.Clamp(centerY-height/2d,monitor.WorkingArea.Top,Math.Max(monitor.WorkingArea.Top,monitor.WorkingArea.Bottom-height));
             NativeMethods.SetWindowPos(new WindowInteropHelper(this).Handle,new nint(-1),x,y,width,height,0x10);
             if(heldKey.HasValue) timer.Start();
         };
@@ -91,7 +103,7 @@ internal sealed class QuickWheelWindow : Window
         if(index < -1 || index >= 8) index = -1;
         if(selected==index)return; selected=index;
         for(int i=0;i<8;i++) wedges[i].SetResourceReference(System.Windows.Shapes.Shape.FillProperty, i==index ? "Selected" : "GlassSurface");
-        hint.Text=index<0?L.T("Close"):L.T(actions[index]); Motion.Reveal(hint);
+        hint.Text=index<0?L.T("Close"):L.T(QuickWheelActions.DisplayLabel(actions[index])); Motion.Reveal(hint);
     }
     internal void Finish(int index)
     {

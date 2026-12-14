@@ -19,7 +19,26 @@
         "fr": "Si DesktopTools vous aide, pensez à ajouter une étoile au projet sur GitHub. Cela permet à d’autres de le découvrir. Merci d’utiliser l’application !",
         "es": "Si DesktopTools te ayuda, considera darle una estrella al proyecto en GitHub. Así otras personas podrán descubrirlo. ¡Gracias por usar la aplicación!"
       },
-      "url": "https://github.com/vg2222/DesktopTools"
+      "url": "https://github.com/vg2222/DesktopTools",
+      "buttons": [
+        {
+          "label": {
+            "en": "Open GitHub",
+            "ru": "Открыть GitHub",
+            "de": "GitHub öffnen",
+            "fr": "Ouvrir GitHub",
+            "es": "Abrir GitHub",
+            "uk": "Відкрити GitHub",
+            "zh": "打开 GitHub",
+            "pt": "Abrir GitHub",
+            "ja": "GitHub を開く",
+            "pl": "Otwórz GitHub",
+            "tr": "GitHub’ı aç",
+            "it": "Apri GitHub"
+          },
+          "url": "https://github.com/vg2222/DesktopTools"
+        }
+      ]
     },
     {
       "id": "news-center-1-2-6",

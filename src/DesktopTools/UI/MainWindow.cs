@@ -7,8 +7,6 @@ using System.Windows.Input;
 
 using System.Windows.Media;
 
-using System.Windows.Shell;
-
 using DesktopTools.Core;
 
 using DesktopTools.Native;
@@ -34,7 +32,6 @@ internal sealed partial class MainWindow : Window
 
     private string currentPage = "Home";
 
-    private string? selectedProfile;
     private string settingsTab = "Appearance";
 
     private static readonly string[] AidNames = ["Click indicators", "Shortcut display", "Stopwatch", "Countdown", "Screen ruler", "Screen blackout"];
@@ -46,29 +43,51 @@ internal sealed partial class MainWindow : Window
     {
 
         this.controller = controller;
+        ContourBorder.SetProfile(this, controller.Settings.CornerStyle);
+        RoundedWindowRegion.SetProfile(this, controller.Settings.CornerStyle);
         Title = "DesktopTools";
         Icon = Ui.AppWindowIcon();
-        Width = 1120; Height = 680; MinWidth = 850; MinHeight = 540;
+        Width = 1280; Height = 800; MinWidth = 850; MinHeight = 540;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         WindowStyle = WindowStyle.None;
-        WindowChrome.SetWindowChrome(this, new WindowChrome
-        {
-            CaptionHeight = DeskHeaderHeight, ResizeBorderThickness = new Thickness(6, 4, 6, 6),
-            CornerRadius = new CornerRadius(8), GlassFrameThickness = new Thickness(-1), UseAeroCaptionButtons = false
-        });
+        UtilityWindowChrome.SetFrame(this, DeskHeaderHeight, new Thickness(6, 4, 6, 6));
         UseLayoutRounding = true;
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/DesktopTools;component/UI/CaptureDesk.xaml", UriKind.Relative) });
+        Resources.MergedDictionaries.Add(deskPageResources);
         ApplyCaptureDeskPalette();
         SetResourceReference(BackgroundProperty, "DeskShell");
 
+        page.MaxWidth = 1440;
+        page.HorizontalAlignment = HorizontalAlignment.Stretch;
         scroller = new ScrollViewer
         {
             Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(26, 22, 24, 22)
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(28, 22, 28, 26)
+        };
+        scroller.SizeChanged += (_, _) =>
+        {
+            double pad = scroller.ActualWidth >= 1440 ? 40 : scroller.ActualWidth < 920 ? 18 : 28;
+            scroller.Padding = new Thickness(pad, 22, pad, 26);
         };
         scroller.SetResourceReference(StyleProperty, "PageScroller");
         SmoothScroll.Enable(scroller);
-        Content = BuildCaptureDeskShell();
+        var shell = BuildCaptureDeskShell();
+        Content = shell;
+        // Borderless maximized HWNDs can overhang the work area by the resize
+        // frame. Measure the actual client origin rather than assuming a DPI.
+        void FitWorkArea()
+        {
+            if (WindowState != WindowState.Maximized) { shell.Margin = new Thickness(0); return; }
+            if (PresentationSource.FromVisual(this) == null) return;
+            var area = MonitorService.GetForWindow(this).WorkingArea;
+            var topLeft = PointFromScreen(area.TopLeft);
+            var bottomRight = PointFromScreen(area.BottomRight);
+            shell.Margin = new Thickness(Math.Clamp(topLeft.X, 0, 32), Math.Clamp(topLeft.Y, 0, 32),
+                Math.Clamp(ActualWidth - bottomRight.X, 0, 32), Math.Clamp(ActualHeight - bottomRight.Y, 0, 32));
+        }
+        StateChanged += (_, _) => Dispatcher.InvokeAsync(FitWorkArea, System.Windows.Threading.DispatcherPriority.Loaded);
+        SizeChanged += (_, _) => FitWorkArea();
+        DpiChanged += (_, _) => Dispatcher.InvokeAsync(FitWorkArea, System.Windows.Threading.DispatcherPriority.Loaded);
 
         Loaded += (_, _) => UtilityWindowChrome.ClipContent(this);
         SizeChanged += (_, _) => UtilityWindowChrome.ClipContent(this);
@@ -76,31 +95,47 @@ internal sealed partial class MainWindow : Window
 
         controller.Hud.Changed += OnAidChanged;
 
-        Closing += (_, e) => { if (!Application.Current.Dispatcher.HasShutdownStarted) { e.Cancel = true; CloseToTray(); } };
+        Closing += (_, e) => { if (!controller.IsExiting && !Application.Current.Dispatcher.HasShutdownStarted) { e.Cancel = true; CloseToTray(); } };
 
         SourceInitialized += (_, _) => NativeWindowService.ApplyBackdrop(this, controller.Dark, controller.Settings.Transparency);
         Loaded += (_, _) => DesktopTools.Presentation.WindowDismissal.Attach(this, () => Motion.Enabled);
 
         controller.NewsChanged += OnNewsChanged;
         controller.CaptureHistory.Changed += OnCaptureDeskHistoryChanged;
+        controller.SettingsChanged += OnSettingsChanged;
         Closed += (_, _) =>
         {
+            cancelPageEntrance?.Invoke();
+            animationTestNotice?.Close();
             controller.Hud.Changed -= OnAidChanged;
             controller.NewsChanged -= OnNewsChanged;
             controller.CaptureHistory.Changed -= OnCaptureDeskHistoryChanged;
-            ClearDeskPreview();
+            controller.SettingsChanged -= OnSettingsChanged;
         };
-        IsVisibleChanged += (_, _) => { if (IsVisible) Navigate(currentPage); else ClearDeskPreview(); };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible)
+            {
+                cancelPageEntrance?.Invoke();
+                animationTestNotice?.Close();
+                return;
+            }
+            if (!IsToolWorkspace) Navigate(currentPage);
+            var host = deskSearchFrame.IsVisible ? (FrameworkElement)deskSearchFrame :
+                IsToolWorkspace ? deskToolHost : currentPage == "Home" ? deskHome : page;
+            cancelPageEntrance?.Invoke();
+            cancelPageEntrance = Motion.PresentPage(host, backwards: false, rapid: false);
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (modalLayers.Count != 0) return;
             if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
             {
-                dashboardSearch?.Focus(); dashboardSearch?.SelectAll(); e.Handled = true;
+                OpenSearch(); e.Handled = true;
             }
-            else if (e.Key == Key.Escape && dashboardSearch?.Text.Length > 0)
+            else if (e.Key == Key.Escape && searchShade.IsVisible)
             {
-                dashboardSearch.Clear(); e.Handled = true;
+                CloseSearch(); e.Handled = true;
             }
         };
         Navigate("Home");
@@ -119,6 +154,32 @@ internal sealed partial class MainWindow : Window
     private HashSet<string>? visibleFeatureSections;
     private void RefreshState() { foreach (var refresh in stateRefreshers.ToArray()) refresh(); }
     private void OnAidChanged() => Dispatcher.BeginInvoke(RefreshState);
+    private void OnSettingsChanged() => Dispatcher.BeginInvoke(SyncNavigationFromSettings);
+
+    // Keep only the two capture views warm. Detached controls cannot receive input
+    // or participate in layout, and history changes discard their image references.
+    private sealed record CaptureView(UIElement[] Children, Action[] Refreshers, Action? History);
+    private readonly Dictionary<string, CaptureView> captureViews = [];
+    private AppSettings? captureViewSettings;
+    private long lastNavigation;
+    private Action? cancelPageEntrance;
+
+    private void LeaveCaptureView(bool changing)
+    {
+        if (!ReferenceEquals(captureViewSettings, controller.Settings))
+        {
+            captureViews.Clear();
+            captureViewSettings = controller.Settings;
+        }
+        else if (changing && currentPage is "Home" or "Screenshot library")
+        {
+            Panel host = currentPage == "Home" ? deskHome : page;
+            if (host.Children.Count != 0)
+                captureViews[currentPage] = new(host.Children.Cast<UIElement>().ToArray(),
+                    stateRefreshers.Where(refresh => refresh != RefreshDeskSearchState).ToArray(),
+                    currentPage == "Home" ? refreshDeskHistory : refreshDeskLibrary);
+        }
+    }
 
     public void Navigate(string destination)
 
@@ -126,32 +187,60 @@ internal sealed partial class MainWindow : Window
 
         if (destination == "Present") destination = "Presentation tools";
         if (destination == "Diagnostics") { settingsTab = "Diagnostics"; destination = "Settings"; }
+        if (destination == "News") destination = "Notifications";
 
         double previousOffset = scroller.VerticalOffset;
 
         bool refreshing = currentPage == destination;
         bool pageChanged = !refreshing;
+        if (pageChanged || !Motion.Enabled)
+        {
+            cancelPageEntrance?.Invoke();
+            cancelPageEntrance = null;
+        }
+        var routes = controller.Settings.SidebarPages;
+        int nextIndex = Array.IndexOf(routes, destination);
+        bool backwards = destination == "Home" || nextIndex >= 0 && nextIndex < Array.IndexOf(routes, currentPage);
 
         try
 
         {
 
             presentationSection = null; visibleFeatureSections = null;
+            LeaveCaptureView(pageChanged);
+            bool leavingEditor = currentPage == "SidebarEditor" && destination != currentPage;
             currentPage = destination;
-            ClearDeskPreview();
+            if (leavingEditor)
+            {
+                railEditor!.ReleaseRail();
+                ArrangeRail();
+                FitDeskRail(force: true);
+            }
             refreshDeskHistory = refreshDeskLibrary = null;
             deskHome.Children.Clear();
             stateRefreshers.Clear(); page.Children.Clear();
             if (pageChanged)
             {
-                dashboardSearch?.Clear();
+                CloseSearch();
                 SmoothScroll.ScrollToOffset(scroller, 0);
             }
             UpdateDeskContent();
+            RefreshAttachedWorkspace();
             if (!pageChanged) UpdateDeskSearch();
             stateRefreshers.Add(RefreshDeskSearchState);
             UpdateDeskNavigation();
-            if (destination != "News") RefreshNewsUi();
+            if (destination != "Notifications") RefreshNewsUi();
+            if (IsToolWorkspace) return;
+            if (captureViews.Remove(destination, out var cached))
+            {
+                Panel host = destination == "Home" ? deskHome : page;
+                foreach (var child in cached.Children) host.Children.Add(child);
+                if (destination == "Home") refreshDeskHistory = cached.History;
+                else refreshDeskLibrary = cached.History;
+                stateRefreshers.AddRange(cached.Refreshers);
+                RefreshState();
+                return;
+            }
 
             if (AidNames.Contains(destination))
 
@@ -161,7 +250,7 @@ internal sealed partial class MainWindow : Window
 
                 var back = Ui.Button(L.T("‹  Presentation tools"), () => Navigate("Presentation tools")); back.HorizontalAlignment = HorizontalAlignment.Left; back.Margin = new Thickness(0, 0, 0, 18); page.Children.Add(back);
 
-                PageBanner(destination, "Presentation aids", destination is "Countdown" or "Stopwatch" ? "Timer" : "Present"); AidSettings(destination); return;
+                PageBanner(destination, "Presentation aids", destination is "Countdown" or "Stopwatch" ? "Timer" : "Present"); ToolAvailability("aid-" + destination); AidSettings(destination); return;
 
             }
 
@@ -173,12 +262,17 @@ internal sealed partial class MainWindow : Window
 
                 var back = Ui.Button(L.T("‹  Presentation tools"), () => Navigate("Presentation tools")); back.HorizontalAlignment = HorizontalAlignment.Left; back.Margin = new Thickness(0, 0, 0, 18); page.Children.Add(back);
 
-                PageBanner(destination, "Presentation aids", destination == "Laser pointer" ? "Laser" : destination == "Cursor spotlight" ? "Spotlight" : "Freeze"); presentationSection = L.T(destination); Present(); return;
+                PageBanner(destination, "Presentation aids", destination == "Laser pointer" ? "Laser" : destination == "Cursor spotlight" ? "Spotlight" : "Freeze");
+                ToolAvailability(destination == "Laser pointer" ? "laser" : destination == "Cursor spotlight" ? "spotlight" : "freeze");
+                presentationSection = L.T(destination); Present(); return;
 
             }
 
             if (destination == "Home") { Home(); return; }
-            if (destination == "Edit favorites") { DashboardCategory(null); return; }
+            if (destination == "SidebarEditor") { OpenNavigationEditor(); return; }
+            if (destination == "Edit favorites") { EditFavorites(); return; }
+            if (destination == "All tools") { DashboardAllTools(); return; }
+            if (destination == "About") { About(); return; }
             if (destination == "Screenshot library")
             {
                 PageBanner("Screenshot library", "Your recent screenshots appear here until you quit.", "Image");
@@ -188,9 +282,9 @@ internal sealed partial class MainWindow : Window
             if (DashboardGroups.Contains(destination)) { DashboardCategory(destination); return; }
             if (destination.StartsWith("Feature:", StringComparison.Ordinal)) { FeatureSettings(destination[8..]); return; }
 
-            PageBanner(destination, destination switch { "News" => "Announcements and important update notices.", "Draw" => "Set up your drawing tools and floating palette.", "Capture" => "Choose what to capture and what happens next.", "Utilities" => "Files, notes, and application audio in one place.", "Profiles" => "Save tool preferences for the way you work.", "Shortcuts" => "Set global shortcuts and learn the drawing controls.", "Settings" => "Appearance, startup, and display preferences.", "Diagnostics" => "Check dependencies and shortcuts on this PC.", "Help" => "Help and learning", _ => "An open-source toolkit for Windows." }, destination == "News" ? "Notifications" : destination);
+            PageBanner(destination, destination switch { "Notifications" => "Announcements and important update notices.", "Draw" => "Set up your drawing tools and floating palette.", "Capture" => "Choose what to capture and what happens next.", "Utilities" => "Files, notes, and application audio in one place.", "Shortcuts" => "Set global shortcuts and learn the drawing controls.", "Settings" => "Appearance, startup, and display preferences.", "Diagnostics" => "Check dependencies and shortcuts on this PC.", _ => "An open-source toolkit for Windows." }, destination);
 
-            switch (destination) { case "Utilities": Utilities(); break; case "News": News(); break; case "Draw": Draw(); break; case "Capture": Capture(); break; case "Profiles": Profiles(); break; case "Shortcuts": ShortcutsCatalog(); break; case "Settings": General(); break; case "Diagnostics": Diagnostics(); break; case "Help": Help(); break; case "About": About(); break; }
+            switch (destination) { case "Utilities": Utilities(); break; case "Notifications": News(); break; case "Draw": Draw(); break; case "Capture": Capture(); break; case "Shortcuts": ShortcutsCatalog(); break; case "Settings": General(); break; case "Diagnostics": Diagnostics(); break; }
 
         }
 
@@ -199,7 +293,16 @@ internal sealed partial class MainWindow : Window
         {
 
             if (refreshing) { scroller.UpdateLayout(); SmoothScroll.ScrollToOffset(scroller, previousOffset); }
-            else if (pageChanged) Motion.PageTransition(destination == "Home" ? deskHome : page);
+            else if (pageChanged)
+            {
+                FrameworkElement host = IsToolWorkspace ? deskToolHost : destination == "Home" ? deskHome : page;
+                long now = Environment.TickCount64;
+                // Shorten the trip during rapid navigation without dropping the transition.
+                bool rapid = lastNavigation != 0 && now - lastNavigation < 165;
+                lastNavigation = now;
+                if (IsVisible) cancelPageEntrance = Motion.PresentPage(host, backwards, rapid);
+                else Motion.PageTransition(host, false);
+            }
 
         }
 
@@ -207,7 +310,14 @@ internal sealed partial class MainWindow : Window
 
     private void Change(Action<AppSettings> change) { if (!controller.UpdateSettings(change)) Navigate(currentPage); else RefreshState(); }
 
-    private Button UtilityButton(string label, Action action, Func<bool> enabled) { var button = Ui.Button(L.T(label), action); void Refresh() => button.IsEnabled = enabled(); stateRefreshers.Add(Refresh); Refresh(); return button; }
+    private Button UtilityButton(string label, Action action, Func<bool> enabled)
+    {
+        var button = Ui.Button(L.T(label), () => { if (enabled()) action(); });
+        void Refresh() => button.IsEnabled = enabled();
+        stateRefreshers.Add(Refresh);
+        Refresh();
+        return button;
+    }
 
     private void Utilities()
 
@@ -218,21 +328,28 @@ internal sealed partial class MainWindow : Window
         Group(L.T("Text tools"),
             Ui.Row(L.T("Open text tools"), L.T("Review, copy or translate recognized text."), UtilityButton(L.T("Open"), controller.OpenTextToolsWindow, () => controller.Settings.TranslationEnabled || controller.Settings.ScreenTextEnabled)),
             Ui.Row(L.T("Translation direction"), null, new TranslationLanguagePicker(s.TranslationDirection, v => Change(x => x.TranslationDirection = v))));
-        Group(L.T("Screen recorder"), Ui.Row(L.T("Screen recorder"), L.T("Record a monitor or region to MP4."), Ui.Button(L.T("Open"), controller.OpenScreenRecorder)));
-        var wheelRows = new List<UIElement> { Ui.Row(L.T("Using the wheel"), L.T("Hold the shortcut, point to an action, then release. Escape or the center cancels."), Ui.Button(L.T("Open"), () => controller.OpenQuickWheel())) };
-        for (int index=0;index<8;index++) { int slot=index; wheelRows.Add(Ui.Row(L.F($"Slot {index+1}"),L.T(index==0 ? "Clockwise from the top" : null), Ui.Choice(QuickWheelActions.Available, s.QuickWheelItems[index], value => Change(x => x.QuickWheelItems[slot]=value)))); }
+        Group(L.T("Screen recorder"), Ui.Row(L.T("Screen recorder"), L.T("Record a monitor or region to MP4."), ToolLaunchButton("record", "Open", controller.OpenScreenRecorder)));
+        var wheelRows = new List<UIElement> { Ui.Row(L.T("Using the wheel"), L.T("Hold the shortcut, point to an action, then release. Escape or the center cancels."), ToolLaunchButton("wheel", "Open", () => controller.OpenQuickWheel())) };
+        for (int index = 0; index < 8; index++)
+        {
+            int slot = index;
+            var row = Ui.Row(L.F($"Slot {index+1}"), L.T(index == 0 ? "Clockwise from the top" : null),
+                Ui.Choice(QuickWheelActions.Available, s.QuickWheelItems[index], value => Change(x => x.QuickWheelItems[slot] = value), display: QuickWheelActions.DisplayLabel));
+            SetResetMenu(row, () => { Change(x => x.QuickWheelItems[slot] = new AppSettings().QuickWheelItems[slot]); Navigate(currentPage); });
+            wheelRows.Add(row);
+        }
         Group(L.T("Quick actions wheel"), wheelRows.ToArray());
-        Group(L.T("Teleprompter"), Ui.Row(L.T("Open script"), L.T("Floating script with playback and adjustable speed."), Ui.Button(L.T("Open teleprompter"), controller.OpenTeleprompter)));
+        Group(L.T("Teleprompter"), Ui.Row(L.T("Open script"), L.T("Floating script with playback and adjustable speed."), ToolLaunchButton("prompter", "Open teleprompter", controller.OpenTeleprompter)));
         Group(L.T("Pin active window"), Ui.Row(L.T("How it works"), L.T("Focus any application window and use the shortcut to pin or unpin it."), Ui.Text(L.T("Original state is restored when DesktopTools closes."), 12, muted: true)));
-        Group(L.T("QR codes"), Ui.Row(L.T("Generator"), L.T("Generate locally from text or links."), Ui.Button(L.T("Open QR codes"), controller.OpenQrCodes)));
-        Group(L.T("Screen eyedropper"), Ui.Row(L.T("Sample"), L.T("Click selects; Escape cancels."), Ui.Button(L.T("Pick screen color"), () => _ = controller.PickScreenColorAsync())));
-        Group(L.T("Video editor"), Ui.Row(L.T("Editor"), L.T("Trim, cut, crop, rotate and export MP4."), Ui.Button(L.T("Open video editor"), controller.OpenVideoEditor)));
-        Group(L.T("Image tools"), Ui.Row(L.T("Editor"), L.T("Resize, rotate, mirror and export PNG, JPEG or BMP."), Ui.Button(L.T("Open image tools"), controller.OpenImageTools)));
-        Group(L.T("File shelf"), Ui.Row(L.T("Keep above other windows"), null, Ui.Toggle(s.FileShelfTopmost, v => Change(x => x.FileShelfTopmost = v))), Ui.Row(L.T("Open shelf"), L.T("Drop files and folders into a temporary shelf. Originals stay in place."), Ui.Button(L.T("Open file shelf"), controller.OpenFileShelf)));
+        Group(L.T("QR Generator"), Ui.Row(L.T("Generator"), L.T("Generate locally from text or links."), ToolLaunchButton("qr", "Open QR Generator", controller.OpenQrCodes)));
+        Group(L.T("Screen eyedropper"), Ui.Row(L.T("Sample"), L.T("Click selects; Escape cancels."), ToolLaunchButton("color", "Pick screen color", () => _ = controller.PickScreenColorAsync())));
+        Group(L.T("Video Editor"), Ui.Row(L.T("Editor"), L.T("Trim, cut, crop, rotate and export MP4."), ToolLaunchButton("video", "Open Video Editor", controller.OpenVideoEditor)));
+        Group(L.T("Image Editor"), Ui.Row(L.T("Editor"), L.T("Resize, rotate, mirror and export PNG, JPEG or BMP."), ToolLaunchButton("images", "Open Image Editor", controller.OpenImageTools)));
+        Group(L.T("File shelf"), Ui.Row(L.T("Keep above other windows"), null, Ui.Toggle(s.FileShelfTopmost, v => Change(x => x.FileShelfTopmost = v))), Ui.Row(L.T("Open shelf"), L.T("Drop files and folders into a temporary shelf. Originals stay in place."), ToolLaunchButton("files", "Open file shelf", controller.OpenFileShelf)));
 
-        Group(L.T("Floating notes"), Ui.Row(L.T("Always on top"), L.T("Applies to the notes window and floating notes."), Ui.Toggle(s.NotesTopmost, v => Change(x => x.NotesTopmost = v))), Ui.Row(L.T("Manage notes"), L.T("Closing a note keeps its text saved."), Ui.Button(L.T("Open notes"), controller.OpenFloatingNotes)));
+        Group(L.T("Floating notes"), Ui.Row(L.T("Always on top"), L.T("Applies to the notes window and floating notes."), Ui.Toggle(s.NotesTopmost, v => Change(x => x.NotesTopmost = v))), Ui.Row(L.T("Manage notes"), L.T("Closing a note keeps its text saved."), ToolLaunchButton("notes", "Open notes", controller.OpenFloatingNotes)));
 
-        Group(L.T("Audio controls"), Ui.Row(L.T("Application mixer"), L.T("Apps appear when they create an audio session."), Ui.Button(L.T("Open audio controls"), controller.OpenAudioControls)));
+        Group(L.T("Audio controls"), Ui.Row(L.T("Application mixer"), L.T("Apps appear when they create an audio session."), ToolLaunchButton("audio", "Open audio controls", controller.OpenAudioControls)));
 
     }
 
@@ -244,9 +361,9 @@ internal sealed partial class MainWindow : Window
         if (visibleFeatureSections != null && !visibleFeatureSections.Contains(title)) return;
 
         var p = new StackPanel();
-        var groupHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-        var groupIcon = Ui.Icon(SectionIcon(title), 20); groupIcon.Margin = new Thickness(0, 0, 10, 0); DockPanel.SetDock(groupIcon, Dock.Left); groupHeader.Children.Add(groupIcon);
-        groupHeader.Children.Add(Ui.Text(title, 17, true)); p.Children.Add(groupHeader);
+        var groupHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var groupIcon = Ui.Icon(SectionIcon(title), 17); groupIcon.Margin = new Thickness(0, 0, 10, 0); groupIcon.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Muted"); DockPanel.SetDock(groupIcon, Dock.Left); groupHeader.Children.Add(groupIcon);
+        groupHeader.Children.Add(Ui.Text(title, 15.5, true)); p.Children.Add(groupHeader);
 
         var shortcutRows = FeatureShortcutRows(title).ToArray();
         for (int i = 0; i < shortcutRows.Length; i++)
@@ -262,11 +379,12 @@ internal sealed partial class MainWindow : Window
 
             if (i > 0) p.Children.Add(SettingsDivider(rows[i - 1] is FrameworkElement previous && Equals(previous.Tag, "feature-shortcut-row")));
 
+            BindSetting(title, rows[i]);
             p.Children.Add(rows[i]);
 
         }
 
-        var section = Ui.Card(p, 20); section.Margin = new Thickness(0, 0, 0, 18); page.Children.Add(section);
+        var section = Ui.Card(p, 18); section.Padding = new Thickness(20, 16, 20, 14); section.Margin = new Thickness(0, 0, 0, 14); page.Children.Add(section);
 
     }
 
@@ -381,8 +499,6 @@ internal sealed partial class MainWindow : Window
 
         }
 
-        if (!currentPage.StartsWith("Feature:", StringComparison.Ordinal))
-            Group(L.T("Profiles"), Ui.Row(L.T("Save these preferences"),L.T("Profiles include presentation preferences without starting tools automatically."), Ui.Button(L.T("Open profiles"), () => Navigate("Profiles"))));
 
     }
 
@@ -392,7 +508,7 @@ internal sealed partial class MainWindow : Window
 
         var p = new StackPanel { Width = 165 }; var label = Ui.Text(value.ToString("0.##"), 12, muted: true); label.HorizontalAlignment = HorizontalAlignment.Right;
 
-        var slider = new System.Windows.Controls.Slider { Minimum = min, Maximum = max, Value = value }; slider.ValueChanged += (_, _) => label.Text = slider.Value.ToString("0.##");
+        var slider = new System.Windows.Controls.Slider { Minimum = min, Maximum = max, Value = value }; slider.ValueChanged += (_, _) => { label.Text = slider.Value.ToString("0.##"); Motion.Transition(label); };
 
         slider.PreviewMouseLeftButtonUp += (_, _) => change(slider.Value); slider.KeyUp += (_, _) => change(slider.Value); p.Children.Add(label); p.Children.Add(slider); return p;
 
@@ -446,13 +562,13 @@ internal sealed partial class MainWindow : Window
 
             Ui.Row(L.T("Capture displays"),L.T("All spans the desktop. Selected uses your app monitor preference."), Ui.Choice(new[] { "All", "Selected" }, s.CaptureMonitorMode, v => Change(x => x.CaptureMonitorMode = v))),
 
-            Ui.Row(L.T("Capture delay"),L.T("After selecting a region; Escape cancels the countdown."), Ui.Choice(new[] { "0", "3", "5", "10" }, s.CaptureDelaySeconds.ToString(), v => Change(x => x.CaptureDelaySeconds = int.Parse(v)))),
+            Ui.Row(L.T("Capture delay"),L.T("After selecting a region; Escape cancels the countdown."), Ui.Choice(AppSettings.CaptureDelays.Select(seconds => seconds.ToString()), s.CaptureDelaySeconds.ToString(), v => Change(x => x.CaptureDelaySeconds = int.Parse(v)))),
 
             Ui.Row(L.T("Include annotations"),L.T("Composite your current drawing into the screenshot."), Ui.Toggle(s.IncludeAnnotations, v => Change(x => x.IncludeAnnotations = v))),
 
             Ui.Row(L.T("After capture"), L.T("Clipboard and folder copies the screenshot and saves a PNG to the save location without asking."), Ui.Choice(new[] { "Clipboard", "Save", CaptureAutoSave.Mode }, s.CaptureOutput, v => { Change(x => x.CaptureOutput = v); Navigate(currentPage); })),
 
-            Ui.Row(L.T("Save location"), !string.IsNullOrEmpty(s.SaveDirectory) ? s.SaveDirectory : L.T(s.CaptureOutput == CaptureAutoSave.Mode ? "Saved to Pictures\\DesktopTools until you choose a folder." : "Chosen when you save your first screenshot."), Ui.Button(L.T("Choose folder"), () => { var dialog = new Microsoft.Win32.OpenFolderDialog(); if (dialog.ShowDialog(this) == true) Change(x => x.SaveDirectory = dialog.FolderName); Navigate(currentPage); })),
+            Ui.Row(L.T("Save location"), s.CaptureOutput == CaptureAutoSave.Mode ? DesktopTools.Native.ScreenshotDirectory.Resolve(s.SaveDirectory) : !string.IsNullOrEmpty(s.SaveDirectory) ? s.SaveDirectory : L.T("Chosen when you save your first screenshot."), Ui.Button(L.T("Choose folder"), () => { var dialog = new Microsoft.Win32.OpenFolderDialog(); if (dialog.ShowDialog(this) == true) Change(x => x.SaveDirectory = dialog.FolderName); Navigate(currentPage); })),
 
             Ui.Row(L.T("File names"), L.T("Smart names use the app and window title of what you captured, for example \"Chrome – Invoice 1042 – 2026-11-11 09-05-07\". Window titles can contain document names or message subjects."), Ui.Choice(new[] { "Date and time", AppController.SmartFileNamesChoice }, s.CaptureFileNames, v => Change(x => x.CaptureFileNames = v))));
 
@@ -472,24 +588,41 @@ internal sealed partial class MainWindow : Window
         void Refresh()
         {
             recent.Children.Clear();
-            foreach (var entry in controller.CaptureHistory.Entries)
-            {
-                var button = Ui.Button(L.T("Open screenshot"), () => controller.OpenRecentCapture(entry.Image));
-                var preview = new Image { Source = entry.Thumbnail, Width = 72, Height = 44, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 12, 0) };
-                var row = Ui.Row(entry.CreatedAt.ToLocalTime().ToString("g"), $"{entry.PixelWidth} × {entry.PixelHeight}", button);
-                var layout = new DockPanel();
-                DockPanel.SetDock(preview, Dock.Left);
-                layout.Children.Add(preview);
-                layout.Children.Add(row);
-                recent.Children.Add(layout);
-            }
+            recent.Children.Add(CaptureTiles(controller.CaptureHistory.Entries));
             if (controller.CaptureHistory.Entries.Count == 0)
-                recent.Children.Add(Ui.Text(L.T("Your recent screenshots appear here until you quit."), 13, muted: true));
-            else recent.Children.Add(Ui.Button(L.T("Clear recent screenshots"), controller.CaptureHistory.Clear));
+            {
+                if (currentPage == "Screenshot library")
+                {
+                    var message = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 52, 0, 52) };
+                    message.Children.Add(DeskIcon("Capture", 30, "DeskMuted"));
+                    var title = Ui.Text(L.T("No screenshots yet"), 17, true);
+                    title.Margin = new Thickness(0, 12, 0, 16);
+                    title.TextAlignment = TextAlignment.Center;
+                    message.Children.Add(title);
+                    var capture = Ui.ActionButton("Capture", L.T("Capture region"), () =>
+                    {
+                        HideImmediatelyForCapture();
+                        _ = controller.CaptureAsync();
+                    });
+                    capture.IsEnabled = controller.Settings.CaptureEnabled;
+                    capture.HorizontalAlignment = HorizontalAlignment.Center;
+                    message.Children.Add(capture);
+                    recent.Children.Add(message);
+                }
+                else recent.Children.Add(Ui.Text(L.T("Your recent screenshots appear here until you quit."), 13, muted: true));
+            }
+            else
+            {
+                var clear = Ui.Button(L.T("Clear recent screenshots"), controller.CaptureHistory.Clear, ButtonKind.Ghost);
+                clear.HorizontalAlignment = HorizontalAlignment.Right;
+                clear.Margin = new Thickness(0, 12, 0, 0);
+                recent.Children.Add(clear);
+            }
         }
         refreshDeskLibrary = Refresh;
         Refresh();
-        Group(L.T("Recent screenshots"), recent);
+        if (currentPage == "Screenshot library") page.Children.Add(recent);
+        else Group(L.T("Recent screenshots"), recent);
     }
 
     private void Present()
@@ -508,147 +641,6 @@ internal sealed partial class MainWindow : Window
 
     }
 
-    private void Profiles()
-
-    {
-
-        var names = controller.Profiles.ListNames();
-
-        if (selectedProfile == null || !names.Contains(selectedProfile)) selectedProfile = controller.ActiveProfile ?? names.First();
-
-        var profileLayout = new Grid { Margin = new Thickness(0, 0, 0, 16) };
-        profileLayout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(180) });
-        profileLayout.ColumnDefinitions.Add(new ColumnDefinition());
-        var choices = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
-        var selectedDetails = new StackPanel(); Grid.SetColumn(selectedDetails, 1);
-        profileLayout.Children.Add(choices); profileLayout.Children.Add(selectedDetails);
-        foreach (string profileName in names)
-        {
-            var profile = profileName;
-            var contents = new StackPanel();
-            var label = Ui.Text(ProfileStore.IsBuiltin(profile) ? L.T(profile) : profile, 14, true); label.Margin = new Thickness(0, 0, 0, 5); contents.Children.Add(label);
-            if (controller.ActiveProfile == profile) contents.Children.Add(Ui.Text(L.T("Active"), 12, muted: true));
-            var button = Ui.Button(profile, () => { selectedProfile = profile; Navigate("Profiles"); }); button.Content = contents; button.Padding = new Thickness(16); button.HorizontalContentAlignment = HorizontalAlignment.Stretch; button.Margin = new Thickness(0, 0, 10, 10);
-            if (profile == selectedProfile) button.SetResourceReference(BackgroundProperty, "Selected"); choices.Children.Add(button);
-        }
-        page.Children.Add(profileLayout);
-
-        string name = selectedProfile;
-
-        try
-
-        {
-
-            var saved = controller.Profiles.Load(name);
-
-            var details = new StackPanel();
-            details.Children.Add(Ui.Text(ProfileStore.IsBuiltin(name) ? L.T(name) : name, 20, true));
-
-            details.Children.Add(Ui.Row(L.T("Drawing"),L.F($"{L.T(saved.DefaultTool)} · {saved.Thickness:0.#} px · text {saved.FontSize:0} px"), new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(saved.Color)) }));
-
-            details.Children.Add(Ui.Row(L.T("Draw shortcut"), null, Ui.Shortcut(saved.DrawShortcut)));
-
-            details.Children.Add(Ui.Row(L.T("Capture shortcut"), null, Ui.Shortcut(saved.CaptureShortcut)));
-
-            var actions = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-
-            actions.Children.Add(Ui.Button(L.T("Apply profile"), () => { controller.ApplyProfile(name); Navigate("Profiles"); }, true));
-
-            actions.Children.Add(Ui.Button(L.T("Save current tools"), () => { try { controller.Profiles.Save(name, controller.Settings); controller.Report(L.F($"Updated {name}.")); Navigate("Profiles"); } catch (Exception ex) { controller.Report(ex.Message); } }));
-
-            if (controller.Profiles.HasSaved(name)) actions.Children.Add(Ui.Button(L.T(ProfileStore.IsBuiltin(name) ? "Restore preset" : "Delete profile"), () => { if (ConfirmationDialog.Ask(this, L.T("Remove profile"), L.F($"Remove saved preferences for {name}?"), L.T("Remove profile"))) { controller.Profiles.Delete(name); selectedProfile = null; Navigate("Profiles"); } }));
-
-            details.Children.Add(actions); selectedDetails.Children.Add(Ui.Card(details, 18));
-
-        }
-
-        catch (Exception ex) { selectedDetails.Children.Add(Ui.Card(Ui.Text(ex.Message, 13, muted: true))); }
-
-        var input = new TextBox { Width = 220 }; System.Windows.Automation.AutomationProperties.SetName(input, L.T("New profile name"));
-
-        var inputField = new Grid { Margin = new Thickness(0, 0, 8, 0) }; inputField.Children.Add(input);
-        var inputHint = Ui.Text(L.T("New profile name"), 13, muted: true); inputHint.Margin = new Thickness(14, 0, 14, 0); inputHint.IsHitTestVisible = false; inputField.Children.Add(inputHint);
-        input.TextChanged += (_, _) => inputHint.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var add = new WrapPanel(); add.Children.Add(inputField); add.Children.Add(Ui.Button(L.T("Create profile"), () => { try { if (controller.Profiles.ListNames().Contains(input.Text, StringComparer.OrdinalIgnoreCase)) { controller.Report(L.T("That profile already exists. Choose another name.")); return; } controller.Profiles.Save(input.Text, controller.Settings); selectedProfile = input.Text; Navigate("Profiles"); } catch (Exception ex) { controller.Report(ex.Message); } })); Group(L.T("Save as a new profile"), add);
-
-        var help = Ui.Text(L.T("Profiles keep your appearance, startup and save location unchanged. Shortcut conflicts leave the current profile active."), 12, muted: true); help.Margin = new Thickness(0, 16, 0, 0); page.Children.Add(help);
-
-    }
-
-    private void Shortcuts()
-
-    {
-
-        var s = controller.Settings;
-
-        var search = new TextBox { Tag = "shortcut-search", Margin = new Thickness(0, 0, 0, 12) };
-        System.Windows.Automation.AutomationProperties.SetName(search, L.T("Find a shortcut"));
-        var tabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
-        page.Children.Add(search); page.Children.Add(tabs);
-        var rows = new List<UIElement>();
-        var searchable = new Dictionary<UIElement, string>();
-        Grid SearchableRow(string title, string? description, FrameworkElement control)
-        {
-            var row = Ui.Row(title, description, control); searchable.Add(row, title); return row;
-        }
-
-        foreach (var (name, value, set) in new (string, string, Action<AppSettings, string>)[] { ("Translate selected text", s.TranslationShortcut, (x,v) => x.TranslationShortcut=v), ("Scan screen text", s.ScreenTextShortcut, (x,v) => x.ScreenTextShortcut=v), ("Quick actions wheel", s.QuickWheelShortcut, (x,v) => x.QuickWheelShortcut=v), ("Teleprompter play / pause", s.TeleprompterShortcut, (x,v) => x.TeleprompterShortcut=v), ("Pin active window", s.WindowPinShortcut, (x,v) => x.WindowPinShortcut=v), ("Screen eyedropper", s.EyedropperShortcut, (x,v) => x.EyedropperShortcut=v), ("Draw / interact", s.DrawShortcut, (x,v) => x.DrawShortcut=v), ("Capture region", s.CaptureShortcut, (x,v) => x.CaptureShortcut=v), ("Hide / show palette", s.HidePaletteShortcut, (x,v) => x.HidePaletteShortcut=v), ("Laser pointer", s.LaserShortcut, (x,v) => x.LaserShortcut=v), ("Spotlight", s.SpotlightShortcut, (x,v) => x.SpotlightShortcut=v), ("Freeze frame", s.FreezeShortcut, (x,v) => x.FreezeShortcut=v) })
-
-        {
-
-            var change = Ui.Button(L.T("Change shortcut"), () => { controller.RecordShortcut(value, set); Navigate("Shortcuts"); });
-
-            change.Content = Ui.Shortcut(value); change.Padding = new Thickness(10, 6, 6, 6);
-
-            rows.Add(SearchableRow(L.T(name),L.T("Click to record a key combination."), change));
-
-        }
-
-        var global = new StackPanel(); foreach (var row in rows) global.Children.Add(row);
-        var globalCard = Ui.Card(global); page.Children.Add(globalCard);
-
-        rows.Clear();
-
-        foreach (var (action, value) in s.DrawingShortcuts)
-
-        {
-
-            var change = Ui.Button(L.T("Change shortcut"), () => { controller.RecordDrawingShortcut(action); Navigate("Shortcuts"); });
-
-            change.Content = Ui.Shortcut(value); change.Padding = new Thickness(10, 6, 10, 6);
-
-            rows.Add(SearchableRow(L.T(action == "FinishText" ? "Finish text" : action),L.T(action == "Delete" ? "Delete selected annotation, or clear the canvas." : null), change));
-
-        }
-
-        rows.Add(SearchableRow(L.T("Cancel / hide"),L.T("Always available as an emergency exit."), Ui.Shortcut("Esc")));
-
-        rows.Add(SearchableRow(L.T("Snap shapes"),L.T("Hold while drawing a shape."), Ui.Shortcut("Shift")));
-
-        var drawing = new StackPanel(); foreach (var row in rows) drawing.Children.Add(row);
-        var drawingCard = Ui.Card(drawing); page.Children.Add(drawingCard);
-        var empty = Ui.Text(L.T("No shortcuts found."), 13, muted: true); page.Children.Add(empty);
-        bool drawingSelected = false;
-        var globalTab = Ui.Button(L.T("Global shortcuts"), () => { });
-        var drawingTab = Ui.Button(L.T("While drawing"), () => { });
-        globalTab.Click += (_, _) => { drawingSelected = false; RefreshShortcuts(); };
-        drawingTab.Click += (_, _) => { drawingSelected = true; RefreshShortcuts(); };
-        globalTab.Tag = "shortcut-tab-global"; drawingTab.Tag = "shortcut-tab-drawing";
-        tabs.Children.Add(globalTab); tabs.Children.Add(drawingTab);
-        void RefreshShortcuts()
-        {
-            globalCard.Visibility = drawingSelected ? Visibility.Collapsed : Visibility.Visible;
-            drawingCard.Visibility = drawingSelected ? Visibility.Visible : Visibility.Collapsed;
-            globalTab.SetResourceReference(BackgroundProperty, drawingSelected ? "Field" : "Selected");
-            drawingTab.SetResourceReference(BackgroundProperty, drawingSelected ? "Selected" : "Field");
-            foreach (var (row, title) in searchable) row.Visibility = title.Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase) ? Visibility.Visible : Visibility.Collapsed;
-            var active = drawingSelected ? drawing : global;
-            empty.Visibility = active.Children.Cast<UIElement>().Any(row => row.Visibility == Visibility.Visible) ? Visibility.Collapsed : Visibility.Visible;
-        }
-        search.TextChanged += (_, _) => RefreshShortcuts(); RefreshShortcuts();
-
-    }
-
     private void General()
 
     {
@@ -656,16 +648,68 @@ internal sealed partial class MainWindow : Window
         var s = controller.Settings;
         FeatureSettingsSearch();
 
-        var tabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 18) };
-        foreach (var name in new[] { "Appearance", "Behavior", "Privacy", "Notifications", "Updates", AiModelsTab, "Diagnostics" })
+        var tabBar = new ContourBorder { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 18) };
+        tabBar.SetResourceReference(Border.BackgroundProperty, "Card");
+        tabBar.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        var tabs = new Grid();
+        string[] categories = ["Appearance", "Behavior", "Privacy", "Notifications", "Updates", AiModelsTab, "Diagnostics"];
+        foreach (var name in categories)
         {
-            var tab = Ui.Button(L.T(name), () => { if (settingsTab == name) return; settingsTab = name; Navigate("Settings"); SmoothScroll.ScrollToOffset(scroller, 0); Motion.Transition(page); });
-            var tabContent = new StackPanel { Orientation = Orientation.Horizontal }; var tabIcon = Ui.Icon(name switch { "Appearance" => "Color", "Privacy" => "Shield", "Notifications" => "Notifications", "Updates" => "Refresh", AiModelsTab => "Star", "Diagnostics" => "Check", _ => "Behavior" }, 18); tabIcon.Margin = new Thickness(0,0,9,0); tabContent.Children.Add(tabIcon); tabContent.Children.Add(Ui.Text(L.T(name),13,true)); tab.Content = tabContent; tab.Padding = new Thickness(16,10,16,10);
-            tab.Margin = new Thickness(0, 0, 7, 7);
-            if (name == settingsTab) { tab.SetResourceReference(BackgroundProperty, "Selected"); tab.SetResourceReference(BorderBrushProperty, "Accent"); tab.BorderThickness = new Thickness(1); }
+            bool active = name == settingsTab;
+            var tab = Ui.Button(L.T(name), () =>
+            {
+                if (settingsTab == name) return;
+                bool backwards = Array.IndexOf(categories, name) < Array.IndexOf(categories, settingsTab);
+                settingsTab = name;
+                Navigate("Settings");
+                SmoothScroll.ScrollToOffset(scroller, 0);
+                Motion.PageTransition(page, Motion.Enabled, backwards);
+            });
+            var tabContent = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var tabIcon = Ui.Icon(name switch { "Appearance" => "Color", "Privacy" => "Shield", "Notifications" => "Notifications", "Updates" => "Refresh", AiModelsTab => "Star", "Diagnostics" => "Check", _ => "Behavior" }, 15);
+            tabIcon.Margin = new Thickness(0, 0, 6, 0);
+            if (!active) tabIcon.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Muted");
+            tabContent.Children.Add(tabIcon);
+            var tabLabel = Ui.Text(L.T(name), 13, true, !active);
+            tabContent.Children.Add(tabLabel);
+            tab.Content = tabContent;
+            tab.Padding = new Thickness(8, 6, 8, 6);
+            tab.MinHeight = 38;
+            tab.Margin = new Thickness(2);
+            DesignTokens.SetButtonRadius(tab, new CornerRadius(12));
+            tab.BorderThickness = new Thickness(0);
+            if (active)
+            {
+                tab.SetResourceReference(BackgroundProperty, "Selected");
+            }
+            else
+            {
+                tab.Background = Brushes.Transparent;
+                tab.BorderBrush = Brushes.Transparent;
+            }
+            tabContent.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            tabs.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(tabContent.DesiredSize.Width + 22, GridUnitType.Star) });
+            Grid.SetColumn(tab, tabs.Children.Count);
             tabs.Children.Add(tab);
         }
-        page.Children.Add(tabs);
+        double preferredWidth = tabs.ColumnDefinitions.Sum(column => column.Width.Value);
+        tabs.SizeChanged += (_, _) =>
+        {
+            // Reserve a scrollbar even on short pages, so selecting Updates never changes the layout.
+            bool compact = scroller.ActualWidth - scroller.Padding.Left - scroller.Padding.Right - 32 < preferredWidth;
+            foreach (Button button in tabs.Children)
+            {
+                var row = (StackPanel)button.Content;
+                row.Children[0].Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+                row.Orientation = compact ? Orientation.Vertical : Orientation.Horizontal;
+                button.Padding = new Thickness(compact ? 2 : 8, 6, compact ? 2 : 8, 6);
+                var label = (TextBlock)row.Children[1];
+                label.TextAlignment = TextAlignment.Center;
+                label.TextWrapping = TextWrapping.Wrap;
+            }
+        };
+        tabBar.Child = tabs;
+        page.Children.Add(tabBar);
         if (settingsTab != AiModelsTab) aiModelsStatus = null;
         if (settingsTab == "Behavior") Group(L.T("Language"), Ui.Row(L.T("Interface language"), L.T("DesktopTools restarts automatically to apply the new language."),
             Ui.Choice(L.LanguageNames, L.LanguageNames[Array.IndexOf(L.Languages, s.Language)], async name =>
@@ -674,16 +718,38 @@ internal sealed partial class MainWindow : Window
             }, translate: false)));
         if (settingsTab == "Appearance")
         {
-            Group(L.T("Capture Desk"), Ui.Row(L.T("Capture Desk palette"), null,
-                Ui.Choice(AppSettings.CaptureDeskPalettes, s.CaptureDeskPalette, v => Change(x => x.CaptureDeskPalette = v))));
-            ThemePreviews();
+            Group(L.T("Navigation"),
+                CornerPicker.CreateRow(controller),
+                Ui.Row(L.T("Navigation layout"), null,
+                    Ui.Choice(new[] { "Left sidebar", "Top bar" }, s.NavigationLayout, layout =>
+                    {
+                        Change(x => x.NavigationLayout = layout);
+                        FitDeskRail();
+                    })),
+                Ui.Row(L.T("Recent tools"), null, Ui.Toggle(s.ShowRecentTools, visible =>
+                {
+                    Change(x => x.ShowRecentTools = visible);
+                    if (!controller.Settings.ShowRecentTools) recentLaunches.Clear();
+                    RefreshRecentTools();
+                })),
+                Ui.Row(L.T("Left sidebar"), null, Ui.ActionButton("Pen", L.T("Edit"), () => Navigate("SidebarEditor"))));
             Group(L.T("Theme"),
-                Ui.Row(L.T("Palette"),L.T("Presets set the primary color. Custom keeps your chosen colors."), Ui.Choice(new[] { "Classic", "Ocean", "Forest", "Violet", "Custom" }, s.ThemePreset, v => { Change(x => x.ThemePreset = v); Navigate("Settings"); })),
-                Ui.Row(L.T("Primary color"), null, Ui.ColorButton(s.PrimaryColor, () => PickAppearance(false))),
-                Ui.Row(L.T("Background color"),L.T("Choose a background to enable a custom palette."), Ui.ColorButton(s.BackgroundColor, () => PickAppearance(true))),
-                Ui.Row(L.T("Use custom background"), null, Ui.Toggle(s.UseCustomBackground, v => Change(x => x.UseCustomBackground = v))));
-            Group(L.T("Effects"), Ui.Row(L.T("Transparency"),L.T("Use opaque surfaces when disabled."), Ui.Toggle(s.Transparency, v => Change(x => x.Transparency = v))),
-                Ui.Row(L.T("Animations"),L.T("Also respects the Windows animation preference."), Ui.Toggle(s.Animations, v => Change(x => x.Animations = v))));
+                Ui.Row(L.T("Appearance"), null, Ui.Choice(new[] { "System", "Light", "Dark" }, s.Theme, mode =>
+                {
+                    Change(x => x.Theme = mode);
+                    Navigate("Settings");
+                })),
+                Ui.Row(L.T("Palette"), null, Ui.Choice(AppSettings.CaptureDeskPalettes.Append("Custom"), s.ThemePreset == "Custom" ? "Custom" : s.CaptureDeskPalette, SelectWorkspacePalette)),
+                CaptureDeskPaletteCards(),
+                Ui.Row(L.T("Primary color"), null, Ui.ColorButton(WorkspaceTheme.Resolve(s, controller.Dark).Accent.ToString(), () => PickAppearance(false))),
+                Ui.Row(L.T("Use custom background"), null, Ui.Toggle(s.UseCustomBackground, v => Change(x => x.UseCustomBackground = v))),
+                Ui.Row(L.T("Background color"), null, Ui.ColorButton(s.BackgroundColor, () => PickAppearance(true))));
+            var effects = new List<UIElement>
+            {
+                Ui.Row(L.T("Transparency"), L.T("Use opaque surfaces when disabled."), Ui.Toggle(s.Transparency, v => Change(x => x.Transparency = v)))
+            };
+            effects.AddRange(BuildAnimationSettings(s));
+            Group(L.T("Effects"), effects.ToArray());
         }
         else if (settingsTab == "Diagnostics")
         {
@@ -704,15 +770,18 @@ internal sealed partial class MainWindow : Window
         else if (settingsTab == "Privacy")
         {
             Group(L.T("Screen sharing"),
-                Ui.Row(L.T("Hide main app"), L.T("Hide the DesktopTools main window from supported screen-sharing apps."), Ui.Toggle(s.HideMainWindowFromCapture ?? false, v => Change(x => x.HideMainWindowFromCapture = v))),
-                Ui.Text(L.T("Screen-sharing support varies. Test the viewer output before presenting."), 12, muted: true));
+                Ui.Text(L.T("Screen-sharing support varies. Test the viewer output before presenting."), 13, true),
+                Ui.Text(L.T("Drawing, laser, spotlight, click indicators and shortcut labels are always visible to your audience. Their controls can be hidden separately."), 12, muted: true),
+                Ui.Row(L.T("Hide main app"), L.T("Hide the DesktopTools main window from supported screen-sharing apps."), Ui.Toggle(s.HideMainWindowFromCapture ?? false, v => Change(x => x.HideMainWindowFromCapture = v))));
             var featureRows = new List<UIElement>();
             foreach (string feature in AppCapturePrivacy.FeatureGroups)
             {
                 var key = feature;
                 var toggle = Ui.Toggle(AppCapturePrivacy.ShouldHideFeature(key, s), hide => Change(x => x.CaptureVisibilityOverrides[key] = hide));
                 toggle.Tag = "capture-privacy-" + key;
-                featureRows.Add(Ui.Row(L.T(key), L.T("Hide this tool from supported screen sharing and recordings."), toggle));
+                var row = Ui.Row(L.T(key), L.T("Hide this tool from supported screen sharing and recordings."), toggle);
+                BindVisibilityReset(row, key);
+                featureRows.Add(row);
             }
             var hiddenList = new StackPanel(); foreach (var row in featureRows) hiddenList.Children.Add(row);
             var hiddenHeader = Ui.Text("", 14, true);
@@ -725,26 +794,42 @@ internal sealed partial class MainWindow : Window
             foreach (string tool in AppCapturePrivacy.IndividualTools)
             {
                 var key = tool;
-                individual.Add(Ui.Row(L.T(key), L.T("Hide this tool from supported screen sharing and recordings."), Ui.Toggle(AppCapturePrivacy.ShouldHideFeature(key, s), hide => Change(x => x.CaptureVisibilityOverrides[key] = hide))));
+                var row = Ui.Row(L.T(key), L.T("Hide this tool from supported screen sharing and recordings."), Ui.Toggle(AppCapturePrivacy.ShouldHideFeature(key, s), hide => Change(x => x.CaptureVisibilityOverrides[key] = hide)));
+                BindVisibilityReset(row, key);
+                individual.Add(row);
+            }
+            void BindVisibilityReset(Grid row, string key)
+            {
+                if (revealSetting is { Route: "Privacy" } target && target.Title == key) RevealOption(row);
+                SetResetMenu(row, () => { Change(state => state.CaptureVisibilityOverrides.Remove(key)); Navigate("Settings"); });
             }
             Group(L.T("Individual tool visibility"), individual.ToArray());
-            page.Children.Add(Ui.Text(L.T("Drawing, laser, spotlight, click indicators and shortcut labels are always visible to your audience. Their controls can be hidden separately."), 12, muted: true));
             BlackoutSettings();
         }
         else
         {
             Group(L.T("App behavior"), Ui.Row(L.T("Start at login"),L.T("Launch quietly in the system tray."), Ui.Toggle(s.StartAtLogin, v => Change(x => x.StartAtLogin = v))), Ui.Row(L.T("Active monitor"),L.T("Changing this ends the current drawing session."), Ui.Choice(new[] { "Cursor", "Primary" }, s.MonitorMode, v => Change(x => x.MonitorMode = v))), Ui.Row(L.T("Close to system tray"),L.T("Use Quit in the tray menu to exit completely."), Ui.Text(L.T("Always"), 13, muted: true)));
+            Group(L.T("Text editor"), Ui.Row(L.T("Default app for .md files"),
+                L.T("Optional. Choose DesktopTools in Windows Settings or keep your current app."),
+                Ui.Button(L.T("Windows Settings"), () => MarkdownDefaultDialog.ChooseDefault(this))));
             Group(L.T("Preferences"),
                 Ui.Row(L.T("Restore defaults"), L.T("Resets app settings and shortcuts."), Ui.Button(L.T("Reset preferences"), () => { if (!ConfirmationDialog.Ask(this, L.T("Reset preferences"), L.T("Reset all preferences? Your current drawing will be cleared."), L.T("Reset preferences"))) return; Change(x => { var defaults = new AppSettings(); foreach (var p in typeof(AppSettings).GetProperties().Where(p => p.CanWrite && p.Name != nameof(AppSettings.AiModelsFolder))) p.SetValue(x, p.GetValue(defaults)); }); Navigate("Settings"); })),
-                Ui.Row(L.T("Export settings"), L.T("Saves settings, shortcuts, profiles, workflows and notes to one zip file you can open on another PC. Nothing is uploaded."), Ui.Button(L.T("Export…"), () => controller.RequestSettingsExport(this))),
-                Ui.Row(L.T("Import settings"), L.T("Replaces your settings, profiles, workflows and notes with a file made by Export settings, then restarts."), Ui.Button(L.T("Import…"), () => controller.RequestSettingsImport(this))),
-                Ui.Row(L.T("Reset all app data"), L.T("Deletes local settings, profiles and notes, then restarts DesktopTools with first-run setup. Exported files stay where you saved them.") + " " + L.T("Downloaded AI models and translation packs are deleted too."), Ui.Button(L.T("Delete app data"), () => controller.RequestDataReset(this))));
+                Ui.Row(L.T("Export settings"), L.T("Saves settings, shortcuts and notes to one zip file you can open on another PC. Nothing is uploaded."), Ui.Button(L.T("Export…"), () => controller.RequestSettingsExport(this))),
+                Ui.Row(L.T("Import settings"), L.T("Replaces your settings and notes with a file made by Export settings, then restarts."), Ui.Button(L.T("Import…"), () => controller.RequestSettingsImport(this))),
+                Ui.Row(L.T("Reset all app data"), L.T("Deletes local settings and notes, then restarts DesktopTools with first-run setup. Exported files stay where you saved them.") + " " + L.T("Downloaded AI models and translation packs are deleted too."), Ui.Button(L.T("Delete app data"), () => controller.RequestDataReset(this))));
         }
     }
+    private void SelectWorkspacePalette(string name)
+    {
+        if (name == "Custom") { PickAppearance(false); return; }
+        Change(s => s.SelectPalette(name));
+        Navigate("Settings");
+    }
+
     private void PickAppearance(bool background)
     {
         var s = controller.Settings;
-        controller.ShowControlDialog(new ColorPickerWindow(background ? s.BackgroundColor : s.PrimaryColor, value => controller.UpdateSettings(x => { x.ThemePreset = "Custom"; if (background) { x.BackgroundColor = value; x.UseCustomBackground = true; } else x.PrimaryColor = value; })) { Owner = this });
+        controller.ShowControlDialog(new ColorPickerWindow(background ? s.BackgroundColor : WorkspaceTheme.Resolve(s, controller.Dark).Accent.ToString().Remove(1, 2), value => controller.UpdateSettings(x => { if (background) { x.BackgroundColor = value; x.UseCustomBackground = true; } else { x.ThemePreset = "Custom"; x.PrimaryColor = value; } })) { Owner = this });
         Navigate("Settings");
     }
 

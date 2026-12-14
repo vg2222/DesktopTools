@@ -33,12 +33,12 @@ public sealed partial class ScreenshotEditorView
         return _styleFrame;
     }
 
-    // "Check screenshot" visual: the rainbow rim hugs the (optionally styled) picture's rounded corners.
+    // Keep the processing edge aligned with the optionally styled picture.
     private void StartScanEffect()
     {
         double width = _image.PixelWidth, height = _image.PixelHeight + (_beautify.Enabled ? ScreenshotBeautifier.Measure(_image.PixelWidth, _image.PixelHeight, _beautify).Bar : 0);
         double radius = _beautify.Enabled ? Math.Max(ScreenshotBeautifier.Measure(_image.PixelWidth, _image.PixelHeight, _beautify).Radius, 6) : Math.Max(8, Math.Min(width, height) * 0.015);
-        _scanOverlay?.Start(width, height, radius);
+        _scanOverlay?.Start(width, height, radius, ScanTask.Privacy);
     }
     private void StopScanEffect() => _scanOverlay?.Stop();
 

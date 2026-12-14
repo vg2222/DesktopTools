@@ -6,8 +6,6 @@
   "Keep current settings": "現在の設定を維持",
   "Show my windows": "ウィンドウを表示",
   "Reset all app data": "アプリのデータをすべてリセット",
-  "Deletes local settings, profiles and notes after DesktopTools closes. Exported files stay where you saved them.": "DesktopTools を閉じた後に、ローカルの設定、プロファイル、メモを削除します。書き出したファイルは保存先に残ります。",
   "Delete app data": "アプリのデータを削除",
-  "Delete all local DesktopTools settings, profiles and notes? This cannot be undone. Files you exported elsewhere will remain.": "DesktopTools のローカルの設定、プロファイル、メモをすべて削除しますか? この操作は元に戻せません。ほかの場所に書き出したファイルは残ります。",
   "Could not remove all app data: ": "アプリのデータをすべて削除できませんでした: "
 }

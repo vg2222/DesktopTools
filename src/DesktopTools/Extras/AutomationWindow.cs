@@ -35,7 +35,7 @@ internal sealed partial class AutomationWindow : Window
         WindowStartupLocation=WindowStartupLocation.CenterScreen;ResizeMode=ResizeMode.CanResize;
         UtilityWindowChrome.EnableBackdrop(this);
         var root=new DockPanel();
-        var chrome=UtilityWindowChrome.Header(this,Title,Close,L.T("Close"),16,allowMinimize:true,allowMaximize:true);
+        var chrome=UtilityWindowChrome.Header(this,Title,Close,L.T("Close"),16,allowMinimize:true,allowMaximize:true, icon: "Utilities");
         chrome.Margin=new Thickness(0,0,0,14);DockPanel.SetDock(chrome,Dock.Top);root.Children.Add(chrome);
         ConfigureNotice();DockPanel.SetDock(notice,Dock.Bottom);root.Children.Add(notice);
         var columns=new Grid();columns.ColumnDefinitions.Add(new(){Width=new GridLength(210)});columns.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});columns.ColumnDefinitions.Add(new(){Width=new GridLength(300)});
@@ -45,7 +45,7 @@ internal sealed partial class AutomationWindow : Window
         var create=EditIcon("Plus","New automation",New);DockPanel.SetDock(create,Dock.Right);libTop.Children.Add(create);libTop.Children.Add(Ui.Text(L.T("My workflows"),14,true));
         DockPanel.SetDock(libTop,Dock.Top);library.Children.Add(libTop);
         var footer=new StackPanel{Margin=new Thickness(0,12,0,0)};
-        footer.Children.Add(EditButton("Templates",Templates,icon:"Profiles"));
+        footer.Children.Add(EditButton("Templates",Templates,icon:"Options"));
         var io=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,0)};io.Children.Add(EditIcon("Folder","Import",Import));io.Children.Add(EditIcon("Save","Export",Export));footer.Children.Add(io);
         DockPanel.SetDock(footer,Dock.Bottom);library.Children.Add(footer);library.Children.Add(scripts);columns.Children.Add(library);
         var center=new DockPanel{Margin=new Thickness(0,0,20,0)};var top=new StackPanel();
@@ -70,7 +70,7 @@ internal sealed partial class AutomationWindow : Window
         var card=Ui.Card(root,18);card.Margin=new Thickness(0);Content=card;
         editable.AddRange([scripts,steps,name,details]);
         scripts.SelectionChanged+=(_,_)=>{if(refreshing)return;editingSession=false;current=(scripts.SelectedItem as ListBoxItem)?.Tag as AutomationScript;RefreshSteps();if(IsLoaded&&!service.IsActive){Motion.PageTransition(steps);Motion.Transition(details);}};
-        steps.SelectionChanged+=(_,_)=>{if(refreshing)return;editingSession=false;RefreshEditor();if(details.IsVisible&&!service.IsActive)Motion.Transition(details);};
+        steps.SelectionChanged+=(_,_)=>{if(refreshing)return;editingSession=false;RefreshEditor();if(details.IsVisible&&!service.IsActive)PresentDetails();};
         service.Changed+=ServiceChanged;service.Progress+=StepProgress;service.StatusChanged+=Report;
         PreviewKeyDown+=(_,e)=>{if(Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.S){e.Handled=true;if(!service.IsActive)Save();}else if(Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.Z&&Keyboard.FocusedElement is not TextBox){e.Handled=true;Undo();}};
         Closing+=(_,e)=>{
@@ -107,7 +107,7 @@ internal sealed partial class AutomationWindow : Window
 <Setter Property='Foreground' Value='{DynamicResource Text}'/><Setter Property='FontFamily' Value='{DynamicResource BodyFont}'/><Setter Property='FontSize' Value='13'/>
 <Setter Property='HorizontalContentAlignment' Value='Stretch'/><Setter Property='Padding' Value='10'/><Setter Property='Margin' Value='0,0,0,6'/>
 <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListBoxItem'><Border x:Name='Tile' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' CornerRadius='9' Background='{DynamicResource Field}' BorderThickness='1' BorderBrush='Transparent' Padding='{TemplateBinding Padding}'><ContentPresenter/></Border>
-<ControlTemplate.Triggers><Trigger Property='IsSelected' Value='True'><Setter TargetName='Tile' Property='Background' Value='{DynamicResource Selected}'/><Setter TargetName='Tile' Property='BorderBrush' Value='{DynamicResource Accent}'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Tile' Property='BorderBrush' Value='{DynamicResource Stroke}'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Tile' Property='BorderBrush' Value='{DynamicResource Accent}'/></Trigger></ControlTemplate.Triggers>
+<ControlTemplate.Triggers><Trigger Property='IsSelected' Value='True'><Setter TargetName='Tile' Property='Background' Value='{DynamicResource Selected}'/><Setter TargetName='Tile' Property='BorderBrush' Value='{DynamicResource AccentOnSurface}'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Tile' Property='BorderBrush' Value='{DynamicResource Stroke}'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Tile' Property='BorderBrush' Value='{DynamicResource AccentOnSurface}'/></Trigger></ControlTemplate.Triggers>
 </ControlTemplate></Setter.Value></Setter></Style>");
     }
     private void ServiceChanged(){if(closed)return;foreach(var b in editable)b.IsEnabled=!service.IsActive;stopButton.Visibility=service.IsActive?Visibility.Visible:Visibility.Collapsed;runButton.IsEnabled=!service.IsActive&&current?.Steps.Count>0;}
@@ -122,7 +122,14 @@ internal sealed partial class AutomationWindow : Window
     private void Delete(){if(current==null)return;if(MessageBox.Show(this,L.T("Delete this automation?"),Title,MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;Remember();drafts.Remove(current);current=drafts.FirstOrDefault();RefreshScripts();}
     private bool Save(){try{service.Save(drafts);dirty=false;Report(L.T("Automation saved."));return true;}catch(Exception e){ReportError(e.Message);return false;}}
     private async Task RunAsync(){if(current==null||!Save())return;await service.RunAsync(current.Copy());if(!closed){Show();Activate();}}
-    private void EditStructure(Func<int> action){if(current==null)return;try{var positions=AutomationMotion.CaptureRows(steps);Remember();int index=action();RefreshSteps(index>=0&&index<current.Steps.Count?current.Steps[index]:null);AutomationMotion.MoveRows(steps,positions);if(details.IsVisible)Motion.Transition(details);}catch(Exception e){ReportError(e.Message);}}
+    private Action? cancelDetails, cancelRow;
+    private void PresentDetails()
+    {
+        cancelDetails?.Invoke();
+        cancelDetails = Motion.PresentPage(details, false, true);
+    }
+
+    private void EditStructure(Func<int> action){if(current==null)return;try{Remember();int index=action();RefreshSteps(index>=0&&index<current.Steps.Count?current.Steps[index]:null);if(steps.SelectedItem is ListBoxItem row){cancelRow?.Invoke();cancelRow=Motion.PresentPage(row,false,true);}if(details.IsVisible)PresentDetails();}catch(Exception e){ReportError(e.Message);}}
     private void Templates()
     {
         var menu=new ContextMenu();

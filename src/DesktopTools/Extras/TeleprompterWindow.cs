@@ -2,6 +2,7 @@ using DesktopTools.Localization;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -14,7 +15,7 @@ internal sealed class TeleprompterWindow : Window
     private readonly TextBox editor;
     private readonly TextBlock script;
     private readonly ScrollViewer scroll;
-    private readonly Button play;
+    private readonly Button play, readingView;
     private readonly Func<Action<AppSettings>, bool> save;
     private readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(700) };
     private readonly Stopwatch elapsed = new();
@@ -30,19 +31,21 @@ internal sealed class TeleprompterWindow : Window
     {
         this.save = save; speed = settings.TeleprompterSpeed;
         Title = L.T("Teleprompter"); Width = studioWidth; Height = studioHeight; MinWidth = 640; MinHeight = 360; Topmost = settings.TeleprompterTopmost;
-        WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent; ResizeMode = ResizeMode.CanResizeWithGrip; WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        var root = new DockPanel(); var header = UtilityWindowChrome.Header(this, L.T("Teleprompter"), Close, L.T("Close teleprompter"), 18, allowMinimize: true); DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
+        WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent; ResizeMode = ResizeMode.CanResize; WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        var root = new DockPanel(); var header = UtilityWindowChrome.Header(this, L.T("Teleprompter"), Close, L.T("Close teleprompter"), 18, allowMinimize: true, icon: "Prompter"); DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
         var pin = UtilityWindowChrome.CaptionButton("Pin", L.T("Always on top"), () => { if (save(s => s.TeleprompterTopmost = !Topmost)) Topmost = !Topmost; }); DockPanel.SetDock(pin, Dock.Right); header.Children.Insert(header.Children.Count - 1, pin);
         editor = new TextBox { Text = settings.TeleprompterText, FontSize = settings.TeleprompterFontSize, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top, MaxLength = 50000, Padding = new Thickness(18), BorderThickness = new Thickness(0), Background = Brushes.Transparent };
         script = Ui.Text(settings.TeleprompterText, settings.TeleprompterFontSize); script.Padding = new Thickness(24, 24, 24, 160); script.VerticalAlignment = VerticalAlignment.Top;
         scroll = new ScrollViewer { Content = script, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Visibility = Visibility.Collapsed };
-        var toolbar = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        play = Ui.IconButton("Play", L.T("Start"), TogglePlayback); play.Width = play.Height = 42; play.SetResourceReference(Control.BackgroundProperty, "Accent"); DesignTokens.SetButtonRadius(play, new CornerRadius(21)); toolbar.Children.Add(play);
+        var toolbar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        play = Ui.IconButton("Play", L.T("Start"), TogglePlayback); ((System.Windows.Shapes.Shape)play.Content).SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentText"); play.Width = play.Height = 42; play.SetResourceReference(Control.BackgroundProperty, "Accent"); DesignTokens.SetButtonRadius(play, new CornerRadius(21)); toolbar.Children.Add(play);
         var restart = Ui.ActionButton("RotateLeft", L.T("Restart"), () => { Pause(); scroll.ScrollToTop(); }, ButtonKind.Ghost); restart.Margin = new Thickness(8, 0, 10, 0); toolbar.Children.Add(restart);
         StackPanel Group(string label, FrameworkElement control)
         {
-            var group = new StackPanel { Margin = new Thickness(10, 0, 18, 0), VerticalAlignment = VerticalAlignment.Center };
-            group.Children.Add(Ui.Text(L.T(label), 10, muted: true)); group.Children.Add(control); return group;
+            var group = new StackPanel { Margin = new Thickness(8, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+            var caption = Ui.Text(L.T(label), 12, muted: true);
+            caption.Margin = new Thickness(0, 0, 0, 3);
+            group.Children.Add(caption); group.Children.Add(control); return group;
         }
         var velocity = new ComboBox { Width = 86, Margin = new Thickness(6, 0, 6, 0), IsEditable = false };
         foreach (double value in new[] { 10d, 20, 40, 60, 90, 120, 180 }.Append(speed).Distinct().OrderBy(v => v)) velocity.Items.Add(value);
@@ -52,25 +55,33 @@ internal sealed class TeleprompterWindow : Window
         foreach (double value in new[] { 18d, 24, 32, 40, 48, 64 }.Append(script.FontSize).Distinct().OrderBy(v => v)) font.Items.Add(value);
         font.SelectedItem = script.FontSize; font.ToolTip = L.T("Text size"); System.Windows.Automation.AutomationProperties.SetName(font, L.T("Text size"));
         font.SelectionChanged += (_, _) => { if (font.SelectedItem is double value && save(s => s.TeleprompterFontSize = value)) script.FontSize = editor.FontSize = value; }; toolbar.Children.Add(Group("Text size", font));
-        bool mirrored = false;
-        toolbar.Children.Add(Ui.ActionButton("FlipHorizontal", L.T("Mirror"), () => { mirrored = !mirrored; script.RenderTransformOrigin = new Point(.5, .5); script.RenderTransform = new ScaleTransform(mirrored ? -1 : 1, 1); }, ButtonKind.Ghost));
+        script.RenderTransformOrigin = new Point(.5, .5);
+        var mirror = Ui.Toggle(false, enabled => script.RenderTransform = enabled ? new ScaleTransform(-1, 1) : Transform.Identity);
+        mirror.HorizontalAlignment = HorizontalAlignment.Left;
+        mirror.Name = "mirrorReadingView";
+        AutomationProperties.SetName(mirror, L.T("Mirror"));
+        AutomationProperties.SetHelpText(mirror, L.T("Mirror horizontal"));
+        Ui.Tip(mirror, L.T("Mirror horizontal"));
+        toolbar.Children.Add(Group("Mirror", mirror));
         mode = Ui.IconButton("Maximize", L.T("Presentation mode"), () => SetPresentation(!presentation)); DockPanel.SetDock(mode, Dock.Right); header.Children.Insert(header.Children.Count - 1, mode);
-        var guide = FeatureTourButton.Create(this, "teleprompter", () => new GuidedTour.Step[]
+        readingView = Ui.ActionButton("Prompter", L.T("Preview script"), () =>
         {
-            new(() => editor.IsVisible ? editor : scroll, "Script", "Write your script here. Your text stays on this device."),
-            new(() => velocity, "Speed", "Choose a comfortable reading speed before pressing Play."),
-            new(() => font, "Text size", "Adjust text size to your viewing distance."),
-            new(() => mode, "Presentation mode", "Switch between the studio and the compact reading window without losing your place.")
-        }, settings, save); DockPanel.SetDock(guide, Dock.Right); header.Children.Insert(header.Children.Count - 1, guide);
-        AddHandler(FeatureTourButton.SetupAppliedEvent, new RoutedEventHandler((_, _) => { velocity.SelectedItem = settings.TeleprompterSpeed; font.SelectedItem = settings.TeleprompterFontSize; Topmost = settings.TeleprompterTopmost; }));
-        var edit = Ui.ActionButton("Text", L.T("Edit text"), () => { Pause(); if (presentation) SetPresentation(false); scroll.Visibility = Visibility.Collapsed; editor.Visibility = Visibility.Visible; editor.Focus(); });
-        var footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0) }; DockPanel.SetDock(edit, Dock.Right); footer.Children.Add(edit); footer.Children.Add(toolbar);
+            Pause();
+            if (editor.IsVisible) { Flush(); SetReadingView(true); return; }
+            if (presentation) SetPresentation(false);
+            if (!presentation) { SetReadingView(false); editor.Focus(); }
+        });
+        readingView.Tag = "prompter-preview";
+        readingView.Margin = new Thickness(8, 0, 0, 0);
+        readingView.VerticalAlignment = VerticalAlignment.Center;
+        toolbar.Children.Add(readingView);
+        var footer = new DockPanel(); footer.Children.Add(toolbar);
         var footerCard = Ui.Card(footer, 10); footerCard.Margin = new Thickness(0, 12, 0, 0); DockPanel.SetDock(footerCard, Dock.Bottom); root.Children.Add(footerCard);
         var content = new Grid(); content.ColumnDefinitions.Add(outlineColumn); content.ColumnDefinitions.Add(new ColumnDefinition());
         var sections = new DockPanel { Margin = new Thickness(0, 8, 14, 0) };
         var label = Ui.Text(L.T("Script sections"), 13, true); label.Margin = new Thickness(0, 0, 0, 10); DockPanel.SetDock(label, Dock.Top); sections.Children.Add(label);
         sections.Children.Add(new ScrollViewer { Content = outline, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }); content.Children.Add(sections);
-        var reading = new Grid(); reading.Children.Add(scroll); reading.Children.Add(editor); Grid.SetColumn(reading, 1); content.Children.Add(reading); root.Children.Add(content);
+        var reading = new Grid(); reading.Children.Add(scroll); reading.Children.Add(editor); var sheet = Ui.Card(reading, 0); sheet.CornerRadius = new CornerRadius(12); sheet.Margin = new Thickness(0); Grid.SetColumn(sheet, 1); content.Children.Add(sheet); root.Children.Add(content);
         var card = Ui.Card(root, 18); card.Margin = new Thickness(0); card.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(Border.BorderBrushProperty, "GlassRim"); Content = card;
         System.Windows.Automation.AutomationProperties.SetName(editor, L.T("Teleprompter script"));
         UpdateOutline();
@@ -79,8 +90,11 @@ internal sealed class TeleprompterWindow : Window
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { Pause(); e.Handled = true; }
-            else if (!editor.IsKeyboardFocusWithin && Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Space) { TogglePlayback(); e.Handled = true; }
-            else if (!editor.IsKeyboardFocusWithin && e.Key == Key.Home) { Pause(); scroll.ScrollToTop(); e.Handled = true; }
+            else if (ReferenceEquals(Keyboard.FocusedElement, this) || scroll.IsKeyboardFocusWithin)
+            {
+                if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Space) { TogglePlayback(); e.Handled = true; }
+                else if (e.Key == Key.Home) { Pause(); scroll.ScrollToTop(); e.Handled = true; }
+            }
         };
         IsVisibleChanged += (_, _) => { if (!IsVisible) Pause(); };
         StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) Pause(); };
@@ -96,13 +110,22 @@ internal sealed class TeleprompterWindow : Window
         {
             studioWidth = Width; studioHeight = Height; studioLeft = Left; studioTop = Top;
             outlineColumn.Width = new GridLength(0); Height = 420;
-            script.Text = editor.Text; editor.Visibility = Visibility.Collapsed; scroll.Visibility = Visibility.Visible;
+            SetReadingView(true);
         }
         else
         {
             outlineColumn.Width = new GridLength(205); Width = studioWidth; Height = studioHeight; Left = studioLeft; Top = studioTop;
         }
         Ui.Tip(mode, L.T(value ? "Studio mode" : "Presentation mode")); System.Windows.Automation.AutomationProperties.SetName(mode, L.T(value ? "Studio mode" : "Presentation mode"));
+    }
+    private void SetReadingView(bool visible)
+    {
+        if (visible) script.Text = editor.Text;
+        editor.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
+        scroll.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        string label = L.T(visible ? "Edit text" : "Preview script");
+        readingView.Content = Ui.IconLabel(visible ? "Text" : "Prompter", label);
+        AutomationProperties.SetName(readingView, label);
     }
     private void UpdateOutline()
     {
@@ -126,7 +149,7 @@ internal sealed class TeleprompterWindow : Window
         if (!IsVisible) Show(); if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         if (running) { Pause(); return; }
         if (string.IsNullOrWhiteSpace(editor.Text)) { editor.Focus(); return; }
-        Flush(); script.Text = editor.Text; editor.Visibility = Visibility.Collapsed; scroll.Visibility = Visibility.Visible; scroll.Focus(); scroll.UpdateLayout();
+        Flush(); SetReadingView(true); scroll.Focus(); scroll.UpdateLayout();
         if (scroll.VerticalOffset >= scroll.ScrollableHeight) scroll.ScrollToTop();
         running = true; SetPlayIcon(); elapsed.Restart(); lastTime = 0; CompositionTarget.Rendering += Tick;
     }
@@ -136,6 +159,6 @@ internal sealed class TeleprompterWindow : Window
         scroll.ScrollToVerticalOffset(scroll.VerticalOffset + dt * speed);
         if (scroll.VerticalOffset >= scroll.ScrollableHeight) Pause();
     }
-    private void SetPlayIcon() { play.Content = Ui.Icon(running ? "Pause" : "Play"); Ui.Tip(play, L.T(running ? "Pause" : "Start")); System.Windows.Automation.AutomationProperties.SetName(play, L.T(running ? "Pause" : "Start")); }
+    private void SetPlayIcon() { var icon = Ui.Icon(running ? "Pause" : "Play"); icon.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentText"); play.Content = icon; Ui.Tip(play, L.T(running ? "Pause" : "Start")); System.Windows.Automation.AutomationProperties.SetName(play, L.T(running ? "Pause" : "Start")); }
     internal void Pause() { CompositionTarget.Rendering -= Tick; elapsed.Stop(); running = false; SetPlayIcon(); }
 }

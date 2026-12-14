@@ -10,7 +10,7 @@ using System.Windows.Media.Imaging;
 namespace DesktopTools.Extras;
 
 /// <summary>
-/// Shows a picture with its recognized text on top: everything is dimmed except the words, which are outlined and can be selected and copied straight
+/// Recognized words can be selected and copied straight
 /// from the picture. Used by "Scan screen text" and, embedded, by the image and screenshot editors (which pass a Back to editing action).
 /// The picture itself is never changed; fixed words only live in this view.
 /// </summary>
@@ -21,23 +21,27 @@ public sealed partial class TextSelectionView : UserControl
     private readonly BitmapSource image;
     private readonly Action<string> report;
     private readonly Action<string>? translate;
+    private readonly Action<BitmapSource, OcrLayout>? translateLayout;
     private readonly Surface surface;
     private readonly Canvas surfaceHost = new();
     private readonly ScanOverlay scanOverlay = new();
     private readonly Canvas overlayLayer = new() { IsHitTestVisible = false };
+    private readonly Grid stage = new() { ClipToBounds = true };
     private readonly ComboBox languageChoice;
     private readonly Button copyAll, copySelection, translateButton, backButton;
     private readonly TextBlock status;
+    private readonly ResultStatus resultStatus;
     private CancellationTokenSource? scan;
 
-    public TextSelectionView(BitmapSource image, Action<string> report, Action<string>? translate = null, Action? backToEditing = null, string? languageTag = null)
+    public TextSelectionView(BitmapSource image, Action<string> report, Action<string>? translate = null, Action? backToEditing = null, string? languageTag = null,
+        Action<BitmapSource, OcrLayout>? translateLayout = null)
     {
-        this.image = image; this.report = report; this.translate = translate;
+        this.image = image; this.report = report; this.translate = translate; this.translateLayout = translateLayout;
         System.Windows.Automation.AutomationProperties.SetName(this, L.T("Text view"));
         surface = new Surface(image) { Host = surfaceHost };
-        var toolbar = new WrapPanel { Margin = new Thickness(0, 0, 0, 10), VerticalAlignment = VerticalAlignment.Center };
-        backButton = Ui.Button(L.T("Back to editing"), () => { Cancel(); backToEditing?.Invoke(); }, true);
-        backButton.Content = Ui.IconLabel("Undo", L.T("Back to editing"), primary: true); backButton.Visibility = backToEditing == null ? Visibility.Collapsed : Visibility.Visible;
+        var toolbar = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        backButton = Ui.Button(L.T("Back to editing"), () => { Cancel(); backToEditing?.Invoke(); });
+        backButton.Content = Ui.IconLabel("Undo", L.T("Back to editing")); backButton.Visibility = backToEditing == null ? Visibility.Collapsed : Visibility.Visible;
         toolbar.Children.Add(backButton);
         // The list follows the engine chosen in Text tools: Windows OCR languages, or the OCR pack's script groups.
         var languages = LocalOcr.Choices();
@@ -45,30 +49,34 @@ public sealed partial class TextSelectionView : UserControl
         System.Windows.Automation.AutomationProperties.SetName(languageChoice, L.T("OCR language"));
         languageChoice.SelectionChanged += async (_, _) => { if (refreshingChoices) return; RefreshOcrOffer(); if (IsLoaded || scan != null || Model != null) await RecognizeAsync(); };
         toolbar.Children.Add(languageChoice);
-        copyAll = Ui.Button(L.T("Copy all"), () => CopyText(AllText, TextCopyKind.All)); copyAll.Content = Ui.IconLabel("Copy", L.T("Copy all"));
+        copyAll = Ui.Button(L.T("Copy all"), () => CopyText(AllText, TextCopyKind.All), true); copyAll.Content = Ui.IconLabel("Copy", L.T("Copy all"), primary: true);
         copySelection = Ui.Button(L.T("Copy selection"), () => CopyText(SelectedText, TextCopyKind.Selection)); copySelection.Content = Ui.IconLabel("Copy", L.T("Copy selection"));
         translateButton = Ui.Button(L.T("Translate"), () => TranslateText()); translateButton.Content = Ui.IconLabel("Translate", L.T("Translate"));
-        translateButton.Visibility = translate == null ? Visibility.Collapsed : Visibility.Visible;
+        translateButton.Visibility = translate == null && translateLayout == null ? Visibility.Collapsed : Visibility.Visible;
         toolbar.Children.Add(copyAll); toolbar.Children.Add(copySelection); toolbar.Children.Add(translateButton);
-        toolbar.Children.Add(CreateOcrOffer());
+        foreach (FrameworkElement command in toolbar.Children) command.Margin = new Thickness(0, 0, 8, 10);
 
         overlayLayer.Children.Add(scanOverlay);
-        var stage = new Grid { ClipToBounds = true };
         stage.Children.Add(surface); stage.Children.Add(overlayLayer); stage.Children.Add(surfaceHost);
         var stageCard = new Border { Child = stage, CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), ClipToBounds = true };
         stageCard.SetResourceReference(Border.BackgroundProperty, "Card"); stageCard.SetResourceReference(Border.BorderBrushProperty, "Stroke");
-        status = Ui.Text("", 12, muted: true); status.Margin = new Thickness(2, 10, 0, 0);
+        var resultBar = new DockPanel { Margin = new Thickness(2, 8, 0, 0) };
+        var offer = CreateOcrOffer();
+        DockPanel.SetDock(offer, Dock.Right); resultBar.Children.Add(offer);
+        status = Ui.Text("", 13, muted: true);
+        resultStatus = new ResultStatus(status);
+        resultBar.Children.Add(resultStatus);
 
         var root = new DockPanel();
         DockPanel.SetDock(toolbar, Dock.Top); root.Children.Add(toolbar);
-        DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status);
+        DockPanel.SetDock(resultBar, Dock.Bottom); root.Children.Add(resultBar);
         root.Children.Add(stageCard);
         Content = root;
 
         surface.SelectionChanged += RefreshButtons;
         surface.CopyRequested += CopyText;
         surface.Notice += message => report(message);
-        if (translate != null) surface.TranslateRequested += TranslateText;
+        if (translate != null || translateLayout != null) surface.TranslateRequested += TranslateText;
         surface.SizeChanged += (_, _) => UpdateOverlay();
         surface.LayoutUpdated += (_, _) => UpdateOverlay();
         Unloaded += (_, _) => { Cancel(); CancelOfferDownload(); };
@@ -85,6 +93,7 @@ public sealed partial class TextSelectionView : UserControl
     public bool IsScanning => scan != null;
     internal bool CanCopyAll => copyAll.IsEnabled;
     internal string StatusText => status.Text;
+    internal bool IsReading => scan != null;
     internal BitmapSource RenderSurface() => surface.Render();
     internal Point ImageToSurface(Point point) => surface.ImageToSurface(point);
     /// <summary>Redraws after the model was changed from code (select all, tests).</summary>
@@ -95,6 +104,7 @@ public sealed partial class TextSelectionView : UserControl
     public async Task RecognizeAsync()
     {
         Cancel();
+        resultStatus.Reset();
         if (languageChoice.SelectedItem is not OcrLanguage language)
         {
             status.Text = L.T("No Windows OCR languages are installed. Add a language pack in Windows Settings → Time & language → Language & region, then reopen this window.");
@@ -117,8 +127,16 @@ public sealed partial class TextSelectionView : UserControl
                 : L.F($"{layout.Words.Count} words found") + "   •   " + L.T("Drag to select text · double-click a word · triple-click a line · Ctrl+A selects all");
             // A missing or damaged OCR pack was replaced by Windows OCR: say so first.
             if (reading.Notice != null) status.Text = reading.Notice + "   •   " + status.Text;
+            if (layout.Words.Count > 0)
+            {
+                resultStatus.Ready();
+                if (IsVisible) scanOverlay.Complete(stage, scanOverlay);
+            }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+            if (scan == cts) status.Text = L.T("Operation canceled.");
+        }
         catch (Exception ex) { if (scan == cts) status.Text = L.T("Text recognition unavailable: ") + ex.Message; }
         finally
         {
@@ -131,6 +149,7 @@ public sealed partial class TextSelectionView : UserControl
     public void Cancel()
     {
         var running = scan; scan = null;
+        GlassSuccessEffect.Stop(stage);
         try { running?.Cancel(); } catch (ObjectDisposedException) { }
         scanOverlay.Stop(); SetBusy(false);
     }
@@ -138,7 +157,7 @@ public sealed partial class TextSelectionView : UserControl
     private void UpdateOverlay()
     {
         var m = surface.GetMatrix();
-        overlayLayer.RenderTransform = new MatrixTransform(m);
+        if (overlayLayer.RenderTransform.Value != m) overlayLayer.RenderTransform = new MatrixTransform(m);
         scanOverlay.Width = image.PixelWidth; scanOverlay.Height = image.PixelHeight;
     }
 
@@ -166,7 +185,7 @@ public sealed partial class TextSelectionView : UserControl
             if (!IsLoaded && !result.Success) return;
             if (result.Success)
             {
-                status.Text = L.T("Text copied.");
+                status.Text = L.T("Text copied."); MainWindow.ConfirmCopy(status, status.Text);
                 // Only the button that was pressed confirms; Ctrl+C and the menu confirm the matching button.
                 if (kind == TextCopyKind.Selection) Ui.Flash(copySelection); else if (kind == TextCopyKind.All) Ui.Flash(copyAll);
             }
@@ -182,8 +201,16 @@ public sealed partial class TextSelectionView : UserControl
         surface.SetModel(model, Links); RefreshButtons();
     }
 
-    private void TranslateText()
+    internal void TranslateText()
     {
+        if (translateLayout != null && Model is { Count: > 0 } model)
+        {
+            var (first, last) = model.HasSelection ? model.Range : (0, model.Count - 1);
+            var words = Enumerable.Range(first, last - first + 1)
+                .Select(i => model.Words[i] with { Text = model.TextOf(i) }).ToArray();
+            translateLayout(image, new OcrLayout(image.PixelWidth, image.PixelHeight, words));
+            return;
+        }
         string text = SelectedText.Length > 0 ? SelectedText : AllText;
         if (text.Length == 0) { status.Text = L.T("Select text first."); return; }
         translate?.Invoke(text);

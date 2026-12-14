@@ -40,7 +40,7 @@ internal static class AiModelsPageChecks
             File.WriteAllText(Path.Combine(translationRoot, direction, file), "x");
 
         using var controller = new AppController(true);
-        controller.UpdateSettings(s => { s.Animations = false; s.UseCustomBackground = false; s.ThemePreset = "Classic"; });
+        controller.UpdateSettings(s => { s.Animations = false; s.UseCustomBackground = false; s.ThemePreset = "Classic"; s.AiDevice = new AppSettings().AiDevice; });
         string previousTheme = controller.Settings.Theme;
         controller.OpenMain(); L.Use("en");
         var main = (MainWindow)typeof(AppController).GetField("main", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(controller)!;
@@ -60,10 +60,10 @@ internal static class AiModelsPageChecks
                 Check(Tagged<Button>(main, "ai-model-licence-page-missing").IsVisible, "No View licence button");
                 Check(Tagged<Button>(main, "translation-remove-" + direction).IsVisible, "Downloaded translation pack has no Remove button");
 
-                // Run on: Processor first and selected; Graphics card only where Windows has DirectML 1.15 or later.
+                // Unsupported machines display CPU without discarding the GPU preference.
                 var runOn = Tagged<ComboBox>(main, "ai-run-on");
-                Check(runOn.Items.Count == (AiGpu.IsSupported ? 2 : 1) && runOn.SelectedIndex == 0 && ItemText(runOn.Items[0]) == "Processor", "Run on must start with Processor and offer the graphics card only when supported");
-                Check(controller.Settings.AiDevice == "Processor", "AiDevice changed");
+                Check(runOn.Items.Count == (AiGpu.IsSupported ? 2 : 1) && runOn.SelectedIndex == (AiGpu.IsSupported ? 1 : 0) && ItemText(runOn.Items[0]) == "Processor", "Run on must prefer GPU only when supported");
+                Check(controller.Settings.AiDevice == "GraphicsCard", "AiDevice changed");
 
                 // The shortened warning sits under the list.
                 var warning = Tagged<TextBlock>(main, "ai-models-warning");

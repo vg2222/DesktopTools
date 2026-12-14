@@ -1,0 +1,11 @@
+{
+  "Extra round": "大圆角",
+  "QR foreground": "二维码前景色",
+  "Module style": "码元样式",
+  "Error correction": "纠错级别",
+  "Square": "方形",
+  "Soft corners": "轻微圆角",
+  "Dots": "圆点",
+  "PNG size": "PNG 尺寸",
+  "Choose a darker foreground and a lighter background so the code can be scanned.": "请选择较深的前景色和较浅的背景色，以便扫描二维码。"
+}

@@ -1,0 +1,19 @@
+{
+  "Previous match": "上一个匹配项",
+  "Next match": "下一个匹配项",
+  "Match case": "区分大小写",
+  "Replace all": "全部替换",
+  "Replacement is too large.": "替换后的文本过大。",
+  "Word wrap": "自动换行",
+  "Zoom in": "放大",
+  "Zoom out": "缩小",
+  "Reset zoom": "重置缩放",
+  "Ln {0}, Col {1}": "第 {0} 行，第 {1} 列",
+  "Text editor": "文本编辑器",
+  "Find text": "查找文本",
+  "Text not found.": "未找到文本。",
+  "Markdown preview": "Markdown 预览",
+  "Too large for preview.": "文本过长，无法预览。",
+  "Only open files from sources you trust. Continue?": "请只打开来源可信的文件。是否继续？",
+  "Cannot open file. Use local MD, TXT or LOG, up to 1 MB, UTF-8 or UTF-16 with BOM and consistent line endings.": "无法打开文件。请选择不超过 1 MB、换行符统一、采用 UTF-8 或带 BOM 的 UTF-16 编码的本地 MD、TXT 或 LOG 文件。"
+}

@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DesktopTools;
@@ -43,6 +44,28 @@ internal static class NotesCollectionChecks
                     var point = input.TransformToAncestor(editing).Inverse!.Transform(new Point(hintOrigin.X + 1, hintOrigin.Y + caret.Height / 2));
                     Check(input.GetCharacterIndexFromPoint(point, true) == 0, "Clicking placeholder origin did not target the beginning of text");
                 }
+                const string source = "# Привет\r\n- [x] task\r\n[link](https://example.invalid/)\r\n```cs\r\n<img src='file:///missing'>\r\n```";
+                var existing = new FloatingNote { Body = source };
+                editing.SetNote(existing);
+                var markdown = Field<MarkdownSurface>(editing, "markdown");
+                editing.BodyEditor.Select(0, 0);
+                editing.BodyEditor.SelectedText = "!";
+                markdown.ShowPreview(true);
+                markdown.ShowPreview(false);
+                Check(editing.BodyEditor.CanUndo && existing.Body == "!" + source, "Preview changed source or undo history");
+                editing.BodyEditor.Undo();
+                Check(existing.Body == source, "Undo after preview lost note text");
+                var blocks = MarkdownSurface.Render(source)!.Blocks.Cast<Paragraph>().ToArray();
+                Check(blocks.Length == 4 && blocks.All(p => p.Inlines.All(i => i is Run or InlineUIContainer
+                    { Child: MarkdownSurface.TaskMark { IsHitTestVisible: false, Focusable: false } })), "Preview created active content");
+                Check(blocks[0].FontSize > 15 && blocks[1].Inlines.FirstInline is InlineUIContainer { Child: MarkdownSurface.TaskMark { Done: true } } &&
+                    ((Run)blocks[3].Inlines.FirstInline!).Text.StartsWith("<img"), "Markdown subset rendered incorrectly");
+                Check(MarkdownSurface.Render(new string('#', 160001)) == null, "Preview limit ignored");
+                const string untrusted = "<Image Source='file:///missing' />\n![pixel](https://example.invalid/pixel)\n[open](file:///missing)\n<script>ignored</script>";
+                var inert = MarkdownSurface.Render(untrusted)!.Blocks.Cast<Paragraph>().ToArray();
+                Check(inert.Length == 4 && inert.All(p => p.Inlines.All(i => i is Run)) &&
+                    string.Concat(inert[1].Inlines.Cast<Run>().Select(r => r.Text)).Contains("https://example.invalid/pixel") &&
+                    ((Run)inert[3].Inlines.FirstInline!).Text == "<script>ignored</script>", "Untrusted markup did not remain visible, inert text");
             }
             finally { probe.Close(); }
         }

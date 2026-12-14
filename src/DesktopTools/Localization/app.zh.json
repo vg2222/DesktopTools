@@ -25,7 +25,6 @@
   "Shortcut conflict: {0} is already used by drawing action {1}.": "快捷键冲突：{0} 已用于绘图操作“{1}”。",
   "Shortcut conflict. Previous bindings kept.": "快捷键冲突。已保留之前的快捷键。",
   "Settings could not be saved: ": "无法保存设置： ",
-  "Applied {0} profile.": "已应用“{0}”配置文件。",
   "Could not restore shortcuts.": "无法恢复快捷键。",
   "Screenshot copied to clipboard.": "截图已复制到剪贴板。",
   "Could not start drawing: ": "无法开始绘图： ",

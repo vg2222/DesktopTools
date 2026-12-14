@@ -27,6 +27,12 @@ public static class MonitorService
         return Read(NativeMethods.MonitorFromPoint(point, primary ? 1u : 2u));
     }
 
+    internal static MonitorInfo GetCurrentOrPrimary()
+    {
+        try { return GetCurrent(); }
+        catch (Win32Exception) { return GetCurrent(primary: true); }
+    }
+
     internal static MonitorInfo GetForWindow(Window window)
     {
         window.Dispatcher.VerifyAccess();
@@ -62,6 +68,18 @@ public static class MonitorService
     private static Rect Convert(NativeMethods.Rect value) => new(value.Left, value.Top, value.Right - value.Left, value.Bottom - value.Top);
     public static Point PhysicalToLocal(Point point, MonitorInfo monitor) => new((point.X - monitor.Bounds.X) / monitor.ScaleX, (point.Y - monitor.Bounds.Y) / monitor.ScaleY);
     public static Point LocalToPhysical(Point point, MonitorInfo monitor) => new(monitor.Bounds.X + point.X * monitor.ScaleX, monitor.Bounds.Y + point.Y * monitor.ScaleY);
+
+    internal static void KeepWindowInWorkingArea(Window window)
+    {
+        window.Dispatcher.VerifyAccess();
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero || !NativeMethods.GetWindowRect(handle, out var bounds)) return;
+        var workingArea = GetForWindow(window).WorkingArea;
+        int left = (int)Math.Clamp(bounds.Left, workingArea.Left, Math.Max(workingArea.Left, workingArea.Right - (bounds.Right - bounds.Left)));
+        int top = (int)Math.Clamp(bounds.Top, workingArea.Top, Math.Max(workingArea.Top, workingArea.Bottom - (bounds.Bottom - bounds.Top)));
+        if (left != bounds.Left || top != bounds.Top)
+            NativeMethods.SetWindowPos(handle, IntPtr.Zero, left, top, 0, 0, 0x0001 | 0x0004 | 0x0010); // Keep size, z-order and activation.
+    }
 
     public static void PlaceWindow(Window window, MonitorInfo monitor)
     {

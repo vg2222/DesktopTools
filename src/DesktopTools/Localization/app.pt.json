@@ -25,7 +25,6 @@
   "Shortcut conflict: {0} is already used by drawing action {1}.": "Conflito de atalho: {0} já é usado pela ação de desenho {1}.",
   "Shortcut conflict. Previous bindings kept.": "Conflito de atalho. As combinações anteriores foram mantidas.",
   "Settings could not be saved: ": "Não foi possível salvar as configurações: ",
-  "Applied {0} profile.": "Perfil {0} aplicado.",
   "Could not restore shortcuts.": "Não foi possível restaurar os atalhos.",
   "Screenshot copied to clipboard.": "Captura de tela copiada para a área de transferência.",
   "Could not start drawing: ": "Não foi possível iniciar o desenho: ",

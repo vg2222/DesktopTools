@@ -1,4 +1,10 @@
 {
+  "Recent": "Ostatnie",
+  "Select screenshot": "Wybierz zrzut ekranu",
+  "Add selected": "Dodaj wybrane",
+  "First step": "Pierwszy krok",
+  "Last step": "Ostatni krok",
+  "Restore removed step": "Przywróć usunięty krok",
   "Add marker": "Dodaj znacznik",
   "Recording markers": "Znaczniki nagrania",
   "Recording saved, but markers could not be saved for later: ": "Nagranie zapisano, ale nie udało się zapisać znaczników na później: ",

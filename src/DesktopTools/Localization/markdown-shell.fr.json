@@ -1,0 +1,18 @@
+{
+  "Default app for .md files": "Application par défaut pour les fichiers .md",
+  "Open Windows Settings to choose DesktopTools for .md files?": "Ouvrir les paramètres Windows pour choisir DesktopTools pour les fichiers .md ?",
+  "Could not open Windows Settings.": "Impossible d’ouvrir les paramètres Windows.",
+  "Could not open the file in DesktopTools.": "Impossible d’ouvrir le fichier dans DesktopTools.",
+  "Markdown · TXT · LOG": "Markdown · TXT · LOG",
+  "Remove from recent": "Retirer des fichiers récents",
+  "Windows Settings": "Paramètres Windows",
+  "Optional. Choose DesktopTools in Windows Settings or keep your current app.": "Facultatif. Choisissez DesktopTools dans les paramètres Windows ou gardez votre application actuelle.",
+  "Try the Markdown editor": "Essayez l’éditeur Markdown",
+  "Edit the example to see your changes in the preview. You can also open .txt and .log files.": "Modifiez l’exemple pour voir le résultat dans l’aperçu. Vous pouvez aussi ouvrir des fichiers .txt et .log.",
+  "Weekend plans": "Ce week-end",
+  "Pack the camera": "Préparer l’appareil photo",
+  "Choose a hiking trail": "Choisir un sentier",
+  "Edit example": "Modifier l’exemple",
+  "Reset example": "Réinitialiser l’exemple",
+  "Choose which app opens Markdown files when you double-click them.": "Choisissez l’application qui ouvre les fichiers Markdown par double-clic."
+}

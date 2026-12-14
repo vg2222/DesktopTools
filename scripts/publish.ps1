@@ -45,7 +45,6 @@ try {
     Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $output
     Copy-Item -LiteralPath (Join-Path $repo 'THIRD-PARTY-NOTICES.md') -Destination $output
     Copy-Item -LiteralPath (Join-Path $repo 'CONTRIBUTING.md') -Destination $output
-    Copy-Item -LiteralPath (Join-Path $repo 'AGENTS.md') -Destination $output
     Copy-Item -LiteralPath (Join-Path $repo 'CODE_OF_CONDUCT.md') -Destination $output
     Copy-Item -LiteralPath (Join-Path $repo 'global.json') -Destination $output
     foreach ($readme in @('README.md','README.ru.md','README.de.md','README.fr.md','README.es.md')) {
@@ -84,8 +83,14 @@ try {
     }
     # Public binaries omit debug symbols and development-only native metadata. Symbols can be produced separately when needed.
     Get-ChildItem -LiteralPath $output -Recurse -File | Where-Object {
-        $_.Extension -in '.pdb', '.lib' -or $_.Name -eq 'ScreenRecorderLib.xml'
+        $_.Extension -in '.pdb', '.lib' -or $_.Name -in 'ScreenRecorderLib.xml','DirectML.Debug.dll'
     } | Remove-Item -Force
+    # Portable updates only replace a dedicated, unmodified package directory.
+    $inventory = [ordered]@{}
+    foreach ($file in (Get-ChildItem -LiteralPath $output -Recurse -File -Force | Sort-Object FullName)) {
+        $inventory[$file.FullName.Substring($output.Length + 1)] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    }
+    $inventory | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'DesktopTools.portable.json') -Encoding utf8
     & (Join-Path $PSScriptRoot 'verify-publish.ps1') -Directory $output
     $temporaryArchive = Join-Path $stage "DesktopTools-$Runtime.zip"
     Compress-Archive -LiteralPath $output -DestinationPath $temporaryArchive -CompressionLevel Optimal

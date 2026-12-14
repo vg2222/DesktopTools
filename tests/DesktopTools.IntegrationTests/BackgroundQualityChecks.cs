@@ -133,9 +133,6 @@ internal static class BackgroundQualityChecks
 
     public static async Task RunAsync()
     {
-        var fields = (string[])typeof(DesktopTools.Native.ProfileStore).GetField("Fields", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-        Check(fields.Contains(nameof(AppSettings.BackgroundModel)), "The background model is not saved in profiles");
-
         var fixture = Fixture(); byte[] before = Pixels(fixture);
         // The bundled model gives exactly what it gave before this update, and the mask it reports rebuilds that image.
         var standard = await BackgroundRemovalService.RemoveWithMaskAsync(fixture, BackgroundModel.Standard, default);

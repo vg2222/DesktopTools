@@ -18,7 +18,7 @@ internal static class SmoothScroll
             if (element is ScrollViewer viewer && args.NewValue is double offset) viewer.ScrollToVerticalOffset(offset);
         }));
 
-    internal static void Enable(ScrollViewer viewer)
+    internal static void Enable(ScrollViewer viewer, double lineDistance = 32, int durationMs = 150)
     {
         if ((bool)viewer.GetValue(EnabledProperty)) return;
         viewer.SetValue(EnabledProperty, true);
@@ -27,11 +27,22 @@ internal static class SmoothScroll
             if (args.Handled || viewer.ScrollableHeight <= 0) return;
             for (DependencyObject? part = args.OriginalSource as DependencyObject; part != null && part != viewer; part = part is Visual or Visual3D ? VisualTreeHelper.GetParent(part) : LogicalTreeHelper.GetParent(part))
                 if (part is ScrollViewer) return;
+            int lines = SystemParameters.WheelScrollLines;
+            if (lines == 0)
+            {
+                Stop(viewer);
+                args.Handled = true;
+                return;
+            }
             double current = viewer.VerticalOffset;
             double pending = viewer.GetValue(ActiveAnimationProperty) != null ? (double)viewer.GetValue(TargetProperty) : current;
             // Accumulate rapid wheel ticks; use the current position immediately on direction reversal.
-            if ((pending - current) * args.Delta > 0) pending = current;
-            double distance = SystemParameters.WheelScrollLines < 0 ? viewer.ViewportHeight : Math.Max(1, SystemParameters.WheelScrollLines) * 32;
+            if ((pending - current) * args.Delta > 0)
+            {
+                Stop(viewer); // Even a clamped, zero-distance reversal cancels the previous target.
+                pending = current;
+            }
+            double distance = lines < 0 ? viewer.ViewportHeight : lines * lineDistance;
             double target = Math.Clamp(pending - args.Delta / 120d * distance, 0, viewer.ScrollableHeight);
             if (Math.Abs(current - target) < .5) return;
             args.Handled = true;
@@ -39,9 +50,9 @@ internal static class SmoothScroll
             viewer.SetValue(TargetProperty, target);
             if (!Motion.Enabled) { viewer.SetValue(AnimatedOffsetProperty, target); viewer.ScrollToVerticalOffset(target); return; }
             viewer.SetValue(AnimatedOffsetProperty, current);
-            var animation = new DoubleAnimation(current, target, TimeSpan.FromMilliseconds(150))
+            var animation = new DoubleAnimation(current, target, Motion.ScaleDuration(TimeSpan.FromMilliseconds(durationMs)))
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop
+                EasingFunction = Motion.ActiveOut, FillBehavior = FillBehavior.Stop
             };
             animation.Completed += (_, _) =>
             {

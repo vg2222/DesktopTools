@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DesktopTools.Core;
@@ -40,6 +41,10 @@ internal static class AutoRedactChecks
             Check(window.WindowState == WindowState.Normal && Math.Abs(window.ActualWidth * editorMonitor.ScaleX - editorMonitor.WorkingArea.Width * .75) <= 2 &&
                 Math.Abs(window.ActualHeight * editorMonitor.ScaleY - editorMonitor.WorkingArea.Height * .75) <= 2, "Editor did not open at 75 percent of its monitor work area");
             Check(Children(window).OfType<Button>().Any(b => b.Name == "FindSensitiveData"), "Manual sensitive-data button is absent");
+            var helpKey = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window.View)!, Environment.TickCount, Key.F1)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            window.View.RaiseEvent(helpKey);
+            Check(!helpKey.Handled, "The screenshot editor still intercepts F1");
             var property = window.GetType().GetProperty("AnalyzeSensitiveData", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var finding = new SensitiveFinding(Guid.NewGuid(), ["email"], new(20, 20, 100, 30), "••••");
             var findings = Enumerable.Range(0, 7).Select(i => finding with { Id = Guid.NewGuid(), Bounds = new(20, 20 + i * 22, 100, 18) }).ToArray();
@@ -49,7 +54,9 @@ internal static class AutoRedactChecks
             Check(doc.Items.Count == 0, "Detection silently edited the image");
             var notice = Children(window).OfType<Border>().Single(b => b.Name == "DetectionNotice");
             Check(notice.Visibility == Visibility.Visible && Children(notice).OfType<TextBlock>().Any(t => t.Text.Contains("miss")), "No notice that detection can miss data after the check");
-            Check(reported.Any(m => m.Contains("miss")), "No notification that detection can miss data after the check");
+            var reminder = Children(window).OfType<TextBlock>().Any(t => t.Name == "NotificationMessage" && t.Text.Contains("miss"));
+            Check(reminder != reported.Any(m => m.Contains("miss")), "Detection should show one in-app or background reminder");
+            if (window.IsActive) Check(reminder, "Active editor sent the detection reminder outside the app");
             var list = Children(window).OfType<ListBox>().Single(l => l.Name == "SensitiveFindings"); list.SelectedIndex = 0;
             Check(ReferenceEquals(list.Background, window.FindResource("Card")), "Findings list does not use DesktopTools theme");
             var hideAll = Children(window).OfType<Button>().SingleOrDefault(b => b.Name == "HideAllSensitiveData");
@@ -58,6 +65,8 @@ internal static class AutoRedactChecks
             hideAll!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(doc.Items.Count == 7 && doc.Items.All(a => a.Kind == AnnotationKind.Redaction), "Hide all did not create all editable covers without selection");
             Check(!Field<RedactionReviewState>(window, "_reviewState").HasUnresolved, "Hide all left unresolved suggestions");
+            Check(hideAll.Visibility == Visibility.Collapsed && list.Visibility == Visibility.Collapsed,
+                "Resolved findings still occupy the review pane");
             var image = doc.Export(); var actual = new byte[pixels.Length]; image.CopyPixels(actual, 1600, 0);
             Check(actual[(25 * 400 + 25) * 4] == 0 && actual[0] == 255, "Accepted cover/export has wrong bounds");
             Check(exported == null, "Accepting a suggestion unexpectedly copied/exported");
@@ -141,6 +150,17 @@ internal static class AutoRedactChecks
         controller.OpenMain();
         var main = Field<MainWindow>(controller, "main"); main.Navigate("Capture"); await Task.Delay(30); main.UpdateLayout();
         Check(Children(main).OfType<CheckBox>().Any(c => c.Name == "AutoRedactEnabled"), "Capture settings lack the automatic-review toggle");
+        foreach (var existing in Application.Current.Windows.OfType<NotificationWindow>().ToArray()) existing.Close();
+        main.Activate();
+        await Task.Delay(100);
+        bool wrote = false;
+        Check(await controller.ExportReviewedImageAsync(redacted, ScreenshotExportAction.Copy, main,
+            writeClipboard: data => wrote = data.GetDataPresent(DataFormats.Bitmap)), "Workspace copy failed");
+        main.UpdateLayout();
+        Check(wrote && GetClipboardSequenceNumber() == clipboardBefore, "Simulated workspace copy touched the clipboard");
+        Check(Children(main).OfType<Border>().Any(b => b.Name == "WorkspaceFeedback") &&
+            !Application.Current.Windows.OfType<NotificationWindow>().Any(w => w.IsVisible),
+            "Copy inside an active workspace should show only in-app feedback");
         main.Close();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<IReadOnlyList<SensitiveFinding>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -164,7 +184,9 @@ internal static class AutoRedactChecks
             {
                 window.AnalyzeSensitiveData = (_, _, _, _) => Task.FromResult<IReadOnlyList<SensitiveFinding>>(Enumerable.Range(0, 30).Select(i => new SensitiveFinding(Guid.NewGuid(), ["email", "credential"], new(10, 10, 100, 20), "••••")).ToArray());
                 window.Show(); window.Width = 860; window.Height = 500;
-                await window.FindSensitiveDataAsync(); await Task.Delay(20); window.UpdateLayout();
+                await window.FindSensitiveDataAsync();
+                // Measure the settled layout, not the first translated frame of the pane entrance.
+                await Task.Delay(420); window.UpdateLayout();
                 foreach (string label in new[] { "Add cover manually", "Detection options" })
                 {
                     var button = Children(window).OfType<Button>().Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == L.T(label));
@@ -177,7 +199,7 @@ internal static class AutoRedactChecks
                 foreach (var button in buttons.Concat(Children(window).OfType<Button>().Where(b => b.Name is "FindSensitiveData" or "HideAllSensitiveData")))
                 {
                     var location = button.TranslatePoint(new Point(0, 0), window);
-                    Check(button.ActualHeight > 0 && location.X >= 0 && location.Y >= 0 && location.X + button.ActualWidth <= window.ActualWidth + 1 && location.Y + button.ActualHeight <= window.ActualHeight + 1, "Controls clipped: " + language + "/" + theme + "/" + layout);
+                    Check(button.ActualHeight > 0 && location.X >= 0 && location.Y >= 0 && location.X + button.ActualWidth <= window.ActualWidth + 1 && location.Y + button.ActualHeight <= window.ActualHeight + 1, $"Controls clipped: {language}/{theme}/{layout} {button.Name} at {location} size {button.RenderSize} in {window.RenderSize}");
                 }
                 var list = Children(window).OfType<ListBox>().Single(l => l.Name == "SensitiveFindings");
                 DependencyObject parent = VisualTreeHelper.GetParent(list);

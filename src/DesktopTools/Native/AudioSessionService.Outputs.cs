@@ -18,23 +18,28 @@ public sealed partial class AudioSessionService
             finally { Release(policy); }
         }
     }
-    public IReadOnlyList<AudioOutputDevice> ReadOutputDevices()
+    public IReadOnlyList<AudioOutputDevice> ReadOutputDevices() =>
+        ReadDevices(false).Select(device => new AudioOutputDevice(device.Id, device.Name)).ToArray();
+
+    internal IReadOnlyList<(string Id, string Name)> ReadInputDevices() => ReadDevices(true);
+
+    private IReadOnlyList<(string Id, string Name)> ReadDevices(bool microphone)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         IMMDeviceEnumerator? enumerator = null; IMMDeviceCollection? collection = null;
-        var outputs = new List<AudioOutputDevice>();
+        var devices = new List<(string Id, string Name)>();
         try
         {
-            enumerator = CreateEnumerator(); Check(enumerator.EnumAudioEndpoints(0, 1, out collection));
+            enumerator = CreateEnumerator(); Check(enumerator.EnumAudioEndpoints(microphone ? 1 : 0, 1, out collection));
             Check(collection.GetCount(out uint count));
             for (uint i = 0; i < count; i++)
             {
                 IMMDevice? device = null;
-                try { Check(collection.Item(i, out device)); Check(device.GetId(out string id)); outputs.Add(new(id, FriendlyName(device, false))); }
+                try { Check(collection.Item(i, out device)); Check(device.GetId(out string id)); devices.Add((id, FriendlyName(device, microphone))); }
                 catch (COMException) { /* A device can disappear during enumeration. */ }
                 finally { Release(device); }
             }
-            return outputs.OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            return devices.OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
         }
         finally { Release(collection); Release(enumerator); }
     }

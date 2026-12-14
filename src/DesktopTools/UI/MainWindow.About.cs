@@ -44,27 +44,37 @@ internal sealed partial class MainWindow
 
     private void About()
     {
-        var body = new StackPanel { MaxWidth = 680, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 28) };
-        var icon = Ui.AppIcon(52); icon.Margin = new Thickness(0, 0, 16, 0); brand.Children.Add(icon);
-        var title = new StackPanel(); title.Children.Add(Ui.Text("DesktopTools", 28, true)); title.Children.Add(Ui.Text(L.T("Draw, explain, and capture anything on your desktop."), 12, muted: true)); brand.Children.Add(title); body.Children.Add(brand);
+        var body = new StackPanel { MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var brand = new StackPanel { Margin = new Thickness(0, 8, 0, 18) };
+        brand.Children.Add(Ui.Text("DesktopTools", 30, true));
+        var version = Ui.Text(typeof(MainWindow).Assembly.GetName().Version!.ToString(3), 13, true);
+        version.Margin = new Thickness(0, 3, 0, 0);
+        version.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
+        brand.Children.Add(version);
+        var description = Ui.Text(L.T("An open-source toolkit for Windows."), 14, muted: true);
+        description.Margin = new Thickness(0, 10, 0, 0);
+        brand.Children.Add(description);
+        var identity = new DockPanel();
+        var icon = Ui.AppIcon(62);
+        icon.Margin = new Thickness(0, 0, 20, 8);
+        identity.Children.Add(icon);
+        identity.Children.Add(brand);
+        body.Children.Add(identity);
         var rows = new StackPanel();
-        var license = Ui.Button("MIT", () => ShowLicense("License", "DesktopTools.License")); license.Tag = "about-license";
+        var license = Ui.ActionButton("File", "MIT", () => ShowLicense("License", "DesktopTools.License")); license.Tag = "about-license";
         rows.Children.Add(Ui.Row(L.T("License"), null, license));
-        var components = Ui.Button(L.T("Component licenses"), () => ShowLicense("Component licenses", "DesktopTools.ThirdPartyNotices")); components.Tag = "about-components";
+        var components = Ui.ActionButton("File", L.T("Component licenses"), () => ShowLicense("Component licenses", "DesktopTools.ThirdPartyNotices")); components.Tag = "about-components";
         rows.Children.Add(Ui.Row(L.T("Components"), null, components));
-        var help = Ui.Button(L.T("Help"), () => Navigate("Help")); help.Content = Ui.IconLabel("Help", L.T("Help")); help.Tag = "about-help";
-        rows.Children.Add(Ui.Row(L.T("Help and learning"), null, help));
-        rows.Children.Add(Ui.Row(L.T("Source code"), null, Ui.Button("GitHub", () => controller.OpenUpdateLink(new Uri(DesktopTools.Updates.GitHubReleaseClient.RepositoryUrl)))));
+        rows.Children.Add(Ui.Row(L.T("Source code"), null, Ui.ActionButton("File", "GitHub", () => controller.OpenUpdateLink(new Uri(DesktopTools.Updates.GitHubReleaseClient.RepositoryUrl)))));
         body.Children.Add(Ui.Card(rows));
         var support = CreateSupportButton("Support DesktopTools");
         support.Tag = "about-support";
         support.HorizontalAlignment = HorizontalAlignment.Left;
-        support.Margin = new Thickness(41, 8, 0, 2);
+        support.Margin = new Thickness(0, 8, 0, 2);
         body.Children.Add(Ui.Group("Heart", L.T("Support DesktopTools"),
             L.T("Every feature is free. If DesktopTools helps you, you can support its development."), support));
         body.Children.Add(UpdateCard(preferences: false));
-        var version = Ui.Text(VersionLabel, 12, muted: true); version.HorizontalAlignment = HorizontalAlignment.Center; version.Margin = new Thickness(0, 12, 0, 0); body.Children.Add(version); page.Children.Add(body);
+        page.Children.Add(body);
     }
 
     private void ShowLicense(string title, string resource)

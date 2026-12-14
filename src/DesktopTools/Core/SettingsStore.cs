@@ -69,13 +69,6 @@ public sealed class SettingsStore
         ArgumentNullException.ThrowIfNull(settings);
         if (_preservationFailed) throw new InvalidOperationException(L.T("Cannot save until the damaged preferences have been safely recovered. Restart DesktopTools after releasing the file."));
         if (_futureSchema || settings.Version > 1) throw new InvalidOperationException(L.T("Cannot overwrite preferences from a newer DesktopTools version."));
-        // Re-check the on-disk version even when this instance has not loaded it.
-        if (File.Exists(_path))
-        {
-            using var existing = JsonDocument.Parse(File.ReadAllText(_path));
-            if (HasFutureVersion(existing.RootElement))
-                throw new InvalidOperationException(L.T("Cannot overwrite preferences from a newer DesktopTools version."));
-        }
         Validate(settings);
         Directory.CreateDirectory(_directory);
         var temporary = Path.Combine(_directory, $"settings-{Guid.NewGuid():N}.tmp");
@@ -83,10 +76,34 @@ public sealed class SettingsStore
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             { JsonSerializer.Serialize(stream, settings, Options); stream.Flush(true); }
-            if (File.Exists(_path)) File.Replace(temporary, _path, null);
-            else File.Move(temporary, _path);
+            CommitPreferences(temporary, _path, path =>
+            {
+                using var existing = JsonDocument.Parse(File.ReadAllText(path));
+                if (HasFutureVersion(existing.RootElement))
+                    throw new InvalidOperationException(L.T("Cannot overwrite preferences from a newer DesktopTools version."));
+            });
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    private static void CommitPreferences(string temporary, string path, Action<string> validateExisting)
+    {
+        if (!File.Exists(path)) { File.Move(temporary, path); return; }
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                // Check again after each wait in case a newer app updated the file.
+                validateExisting(path);
+                File.Replace(temporary, path, null);
+                return;
+            }
+            catch (IOException ex) when (attempt < 3 && (ex.HResult & 0xFFFF) is 32 or 33 or 1175)
+            {
+                // A short-lived reader can prevent Windows from removing the replaced file.
+                System.Threading.Thread.Sleep(10 << attempt);
+            }
+        }
     }
 
     private static bool HasFutureVersion(JsonElement root) => root.ValueKind == JsonValueKind.Object &&
@@ -95,20 +112,7 @@ public sealed class SettingsStore
     public static void Validate(AppSettings s)
     {
         s.AutoRedact ??= new(); s.AutoRedact.Normalize();
-        // Tool availability is no longer a preference. Retain the old fields for
-        // reading existing settings and profiles, but migrate every tool to ready.
-        // ShortcutEnabled remains independent and is never changed here.
-        foreach (var feature in FeatureAvailability.All) feature.Write(s, true);
-        s.Setup ??= new(); s.Setup.Validate(4);
-        s.FeatureSetup ??= new(); s.FeatureTours ??= new();
-        foreach (var progress in new[] { s.FeatureSetup, s.FeatureTours })
-        {
-            foreach (string key in progress.Keys.ToArray())
-            {
-                if (string.IsNullOrWhiteSpace(key) || key.Length > 80) { progress.Remove(key); continue; }
-                progress[key] ??= new(); progress[key].Validate(32);
-            }
-        }
+        s.Setup ??= new(); s.Setup.Validate(5);
         s.NotificationSeconds = Number(s.NotificationSeconds, 3, 30, 6);
         if (s.RecordingFramesPerSecond is not (24 or 30 or 60 or 90 or 120 or 144)) s.RecordingFramesPerSecond = 30;
         if (s.RecordingQuality is not ("Economy" or "Balanced" or "High")) s.RecordingQuality = "Balanced";
@@ -122,7 +126,16 @@ public sealed class SettingsStore
         if (s.UpdateCheckHours is not (0 or .25 or .5 or 1 or 2 or 3 or 6 or 12 or 24 or 168)) s.UpdateCheckHours = 1;
         s.ReadNewsIds = ValidNewsIds(s.ReadNewsIds);
         s.NotifiedNewsIds = ValidNewsIds(s.NotifiedNewsIds);
-        s.HomeFavorites = (s.HomeFavorites ?? ["capture", "draw", "record", "notes"]).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().Take(8).ToArray();
+        s.HomeFavorites = (s.HomeFavorites ?? new AppSettings().HomeFavorites).Where(x => !string.IsNullOrWhiteSpace(x) && x != "automation").Distinct().Take(8).ToArray();
+        if (s.NavigationLayout != "Top bar") s.NavigationLayout = "Left sidebar";
+        s.SidebarPages = (s.SidebarPages ?? new AppSettings().SidebarPages)
+            .Where(page => !string.IsNullOrWhiteSpace(page) && page != "Home")
+            .Distinct(StringComparer.Ordinal).ToArray();
+        s.SidebarDividers = (s.SidebarDividers ?? new AppSettings().SidebarDividers)
+            .Where(slot => slot >= 0 && slot <= s.SidebarPages.Length).Order().ToArray();
+        // Keep dividers beside their original neighbours when removing retired pages.
+        if (s.SidebarPages.Any(page => page is "Help" or "Profiles"))
+            SidebarLayout.Store(s, SidebarLayout.Rows(s).Where(page => page is not ("Help" or "Profiles")));
         if (!DrawingBindings.Validate(s.DrawingShortcuts, out _)) s.DrawingShortcuts = DrawingBindings.Defaults;
         s.Version = 1;
         s.Language = DesktopTools.Localization.L.Normalize(s.Language);
@@ -133,8 +146,15 @@ public sealed class SettingsStore
         s.TeleprompterShortcut = Shortcut(s.TeleprompterShortcut, "Ctrl+Alt+M");
         s.CaptureDeskPalette = Known(s.CaptureDeskPalette, AppSettings.CaptureDeskPalettes);
         s.ThemePreset = Known(s.ThemePreset, "Classic", "Ocean", "Forest", "Violet", "Custom");
-        s.PrimaryColor = ValidColor(s.PrimaryColor, "#C2378F"); s.BackgroundColor = ValidColor(s.BackgroundColor, "#F3F5FA");
+        if (s.CaptureDeskPalette == "Original" && s.ThemePreset is "Ocean" or "Forest" or "Violet")
+        {
+            s.CaptureDeskPalette = s.ThemePreset;
+            s.ThemePreset = "Classic";
+        }
+        s.PrimaryColor = ValidColor(s.PrimaryColor, "#4F6D9A"); s.BackgroundColor = ValidColor(s.BackgroundColor, "#F4F5F7");
         s.Theme = Known(s.Theme, "System", "Light", "Dark");
+        s.CornerStyle = Known(s.CornerStyle, AppSettings.CornerStyles);
+        s.AnimationStyle = Known(s.AnimationStyle, AppSettings.AnimationStyles);
         s.AiDevice = Known(s.AiDevice, "Processor", "GraphicsCard");
         s.AiModelsFolder = (s.AiModelsFolder ?? "").Trim();
         if (s.AiModelsFolder.Length > 0 && (s.AiModelsFolder.Length > 240 || !Path.IsPathFullyQualified(s.AiModelsFolder) || s.AiModelsFolder.IndexOfAny(Path.GetInvalidPathChars()) >= 0)) s.AiModelsFolder = "";
@@ -150,7 +170,7 @@ public sealed class SettingsStore
         s.CaptureOutput = Known(s.CaptureOutput, "Clipboard", "Save", CaptureAutoSave.Mode);
         s.CaptureFileNames = Known(s.CaptureFileNames, "Date and time", "Smart");
         s.CaptureMonitorMode = Known(s.CaptureMonitorMode, "All", "Selected");
-        s.CaptureDelaySeconds = new[] { 0, 3, 5, 10 }.Contains(s.CaptureDelaySeconds) ? s.CaptureDelaySeconds : 0;
+        s.CaptureDelaySeconds = AppSettings.CaptureDelays.Contains(s.CaptureDelaySeconds) ? s.CaptureDelaySeconds : 0;
         s.Color = ValidColor(s.Color, "#FF2870FF"); s.LaserColor = ValidColor(s.LaserColor, "#FFFF4545");
         s.ClickColor = ValidColor(s.ClickColor, "#63D0FF");
         s.ShortcutDisplaySeconds = Number(s.ShortcutDisplaySeconds, .5, 5, 1.6);
@@ -168,7 +188,7 @@ public sealed class SettingsStore
         s.TranslationShortcut = Shortcut(s.TranslationShortcut, "Ctrl+Alt+R"); s.ScreenTextShortcut = Shortcut(s.ScreenTextShortcut, "Ctrl+Alt+E");
         if (s.TranslationDirection == null || !System.Text.RegularExpressions.Regex.IsMatch(s.TranslationDirection, "^[a-z]{2}-[a-z]{2}$") ||
             s.TranslationDirection[..2] == s.TranslationDirection[3..]) s.TranslationDirection = "en-ru";
-        if (string.IsNullOrWhiteSpace(s.ScreenTextLanguage) || s.ScreenTextLanguage.Length > 32) s.ScreenTextLanguage = "en-US";
+        if (string.IsNullOrWhiteSpace(s.ScreenTextLanguage) || s.ScreenTextLanguage.Length > 32) s.ScreenTextLanguage = "auto";
         s.DrawShortcut = Shortcut(s.DrawShortcut, "Ctrl+Alt+D"); s.CaptureShortcut = Shortcut(s.CaptureShortcut, "Ctrl+Alt+S");
         s.HidePaletteShortcut = Shortcut(s.HidePaletteShortcut, "Ctrl+Alt+H"); s.LaserShortcut = Shortcut(s.LaserShortcut, "Ctrl+Alt+L");
         s.SpotlightShortcut = Shortcut(s.SpotlightShortcut, "Ctrl+Alt+O"); s.FreezeShortcut = Shortcut(s.FreezeShortcut, "Ctrl+Alt+F");

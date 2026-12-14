@@ -23,6 +23,35 @@ internal static class RenderingTests
             check(document.Items.Count == 0 && document.Crop.Width == 80, "Clear changed crop or retained ink");
             document.Undo(); check(document.Items.Count == 1 && document.Crop.Width == 80, "Clear undo lost annotations or crop");
         });
+        test("Closing or clearing the drawing tool keeps prior strokes out of captures", () =>
+        {
+            var machine = new OverlayStateMachine();
+            var document = new AnnotationDocument();
+            var desktop = White(60, 40);
+            Color Capture()
+            {
+                machine.BeginCapture();
+                var result = CaptureComposition.Composite(desktop, machine.CaptureHasVisibleInk ? document.Items : [],
+                    1, 1, new Vector(), new Int32Rect(10, 5, 40, 30));
+                machine.EndCapture();
+                return Pixel(result, 10, 5);
+            }
+            machine.ToggleDraw();
+            document.Add(new Annotation { Kind = AnnotationKind.Line, Points = [new(10, 10), new(30, 10)], Color = Colors.Red, Thickness = 4 });
+            check(Capture() == Colors.Red, "Visible drawing missing");
+            machine.ToggleDraw();
+            check(Capture() == Colors.Red, "Visible interact-mode drawing missing");
+            machine.Hide();
+            check(Capture() == Colors.White && Capture() == Colors.White && document.Items.Count == 1, "Hidden drawing leaked or was deleted");
+            machine.ToggleDraw();
+            check(Capture() == Colors.Red, "Reopened drawing missing");
+            document.Clear();
+            check(Capture() == Colors.White, "Cleared stroke reappeared");
+            document.Undo();
+            machine.BeginCapture();
+            machine.Hide();
+            check(!machine.CaptureHasVisibleInk, "Closing during capture retained visible ink");
+        });
         test("Virtual desktop composition maps negative monitor origin and scaled ink once", () =>
         {
             // Virtual origin (-200,-100), annotation monitor (-100,-60): offset (100,40).

@@ -1,0 +1,16 @@
+{
+  "Navigation": "Навігація",
+  "Navigation layout": "Розташування навігації",
+  "Left sidebar": "Ліва бічна панель",
+  "Top bar": "Верхня панель",
+  "Choose up to eight tools to pin on Home.": "Закріпіть до восьми інструментів на головній сторінці.",
+  "No pinned tools": "Немає закріплених інструментів",
+  "Enable the tool to use its shortcut.": "Увімкніть інструмент, щоб використовувати його сполучення клавіш.",
+  "Saved notifications are available offline.": "Збережені сповіщення доступні без мережі.",
+  "Checking notifications…": "Перевірка сповіщень…",
+  "Notifications are up to date.": "Сповіщення оновлено.",
+  "Could not check for notifications. Showing saved announcements.": "Не вдалося перевірити сповіщення. Показано збережені оголошення.",
+  "Open notifications": "Відкрити сповіщення",
+  "Check for notifications automatically": "Автоматично перевіряти сповіщення",
+  "Check for notifications": "Перевірити сповіщення"
+}

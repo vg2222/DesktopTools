@@ -6,8 +6,6 @@
   "Keep current settings": "Geçerli ayarları koru",
   "Show my windows": "Pencerelerimi göster",
   "Reset all app data": "Tüm uygulama verilerini sıfırla",
-  "Deletes local settings, profiles and notes after DesktopTools closes. Exported files stay where you saved them.": "DesktopTools kapandıktan sonra yerel ayarları, profilleri ve notları siler. Dışa aktarılan dosyalar kaydettiğiniz yerde kalır.",
   "Delete app data": "Uygulama verilerini sil",
-  "Delete all local DesktopTools settings, profiles and notes? This cannot be undone. Files you exported elsewhere will remain.": "Tüm yerel DesktopTools ayarları, profilleri ve notları silinsin mi? Bu geri alınamaz. Başka yere dışa aktardığınız dosyalar kalır.",
   "Could not remove all app data: ": "Tüm uygulama verileri kaldırılamadı: "
 }

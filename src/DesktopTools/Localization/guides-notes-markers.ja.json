@@ -1,4 +1,10 @@
 {
+  "Recent": "最近",
+  "Select screenshot": "スクリーンショットを選択",
+  "Add selected": "選択した画像を追加",
+  "First step": "最初のステップ",
+  "Last step": "最後のステップ",
+  "Restore removed step": "削除したステップを復元",
   "Add marker": "マーカーを追加",
   "Recording markers": "録画マーカー",
   "Recording saved, but markers could not be saved for later: ": "録画は保存されましたが、マーカーを後で使えるように保存できませんでした: ",

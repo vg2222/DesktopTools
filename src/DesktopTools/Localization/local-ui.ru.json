@@ -1,0 +1,16 @@
+{
+  "Navigation": "Навигация",
+  "Navigation layout": "Расположение навигации",
+  "Left sidebar": "Боковая панель слева",
+  "Top bar": "Верхняя панель",
+  "Choose up to eight tools to pin on Home.": "Закрепите до восьми инструментов на главной странице.",
+  "No pinned tools": "Нет закреплённых инструментов",
+  "Enable the tool to use its shortcut.": "Включите инструмент, чтобы использовать его сочетание клавиш.",
+  "Saved notifications are available offline.": "Сохранённые уведомления доступны без сети.",
+  "Checking notifications…": "Проверка уведомлений…",
+  "Notifications are up to date.": "Уведомления обновлены.",
+  "Could not check for notifications. Showing saved announcements.": "Не удалось проверить уведомления. Показаны сохранённые объявления.",
+  "Open notifications": "Открыть уведомления",
+  "Check for notifications automatically": "Проверять уведомления автоматически",
+  "Check for notifications": "Проверить уведомления"
+}

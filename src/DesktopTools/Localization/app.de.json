@@ -25,7 +25,6 @@
   "Shortcut conflict: {0} is already used by drawing action {1}.": "Tastenkürzelkonflikt: {0} wird bereits von der Zeichenaktion {1} verwendet.",
   "Shortcut conflict. Previous bindings kept.": "Tastenkürzelkonflikt. Bisherige Belegungen beibehalten.",
   "Settings could not be saved: ": "Einstellungen konnten nicht gespeichert werden: ",
-  "Applied {0} profile.": "Profil {0} angewendet.",
   "Could not restore shortcuts.": "Tastenkürzel konnten nicht wiederhergestellt werden.",
   "Screenshot copied to clipboard.": "Screenshot in die Zwischenablage kopiert.",
   "Could not start drawing: ": "Zeichnen konnte nicht gestartet werden: ",

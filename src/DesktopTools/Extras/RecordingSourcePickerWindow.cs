@@ -35,7 +35,7 @@ internal sealed class RecordingSourcePickerWindow : Window
     {
         getWindows = windows ?? (() => RecordingWindows.GetAll()); Title = L.T("Recording source"); Width = 820; Height = 530; MinWidth = 720; MinHeight = 480;
         WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent; WindowStartupLocation = WindowStartupLocation.CenterScreen; Topmost = true;
-        var root = new DockPanel(); var header = UtilityWindowChrome.Header(this, "DesktopTools — " + Title, Close, L.T("Close"), 13); DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
+        var root = new DockPanel(); var header = UtilityWindowChrome.Header(this, Title, Close, L.T("Close"), 13, icon: "Monitor"); DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
         var top = new StackPanel(); top.Children.Add(Ui.Text(Title, 22, true)); top.Children.Add(Ui.Text(L.T("Choose what to record."), 12, muted: true));
         var strip = new Grid { Margin = new Thickness(0, 14, 0, 14) };
         var labels = new[] { "Display", "Window", "Region" }; var icons = new[] { "Monitor", "Window", "Crop" };
@@ -52,8 +52,8 @@ internal sealed class RecordingSourcePickerWindow : Window
         var frame = new FrameworkElementFactory(typeof(Border)); frame.Name = "Frame"; frame.SetValue(Border.CornerRadiusProperty, new CornerRadius(9)); frame.SetValue(Border.PaddingProperty, new Thickness(12)); frame.SetValue(Border.BorderThicknessProperty, new Thickness(1)); frame.SetValue(Border.BorderBrushProperty, Brushes.Transparent); frame.SetValue(Border.BackgroundProperty, Brushes.Transparent);
         var content = new FrameworkElementFactory(typeof(ContentPresenter)); content.SetBinding(ContentPresenter.ContentProperty, new Binding("Content") { RelativeSource = RelativeSource.TemplatedParent }); frame.AppendChild(content);
         var template = new ControlTemplate(typeof(ListBoxItem)) { VisualTree = frame };
-        var selectedTrigger = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true }; selectedTrigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Selected"), "Frame")); selectedTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("Accent"), "Frame")); template.Triggers.Add(selectedTrigger);
-        var focusTrigger = new Trigger { Property = ListBoxItem.IsKeyboardFocusWithinProperty, Value = true }; focusTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("Accent"), "Frame")); template.Triggers.Add(focusTrigger);
+        var selectedTrigger = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true }; selectedTrigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Selected"), "Frame")); selectedTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("AccentOnSurface"), "Frame")); template.Triggers.Add(selectedTrigger);
+        var focusTrigger = new Trigger { Property = ListBoxItem.IsKeyboardFocusWithinProperty, Value = true }; focusTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("AccentOnSurface"), "Frame")); template.Triggers.Add(focusTrigger);
         var itemStyle = new Style(typeof(ListBoxItem)); itemStyle.Setters.Add(new Setter(Control.TemplateProperty, template)); list.ItemContainerStyle = itemStyle;
         var right = new DockPanel(); Grid.SetColumn(right, 1); columns.Children.Add(right); var descriptions = new StackPanel { Margin = new Thickness(0, 10, 0, 0) }; descriptions.Children.Add(caption); descriptions.Children.Add(hint); DockPanel.SetDock(descriptions, Dock.Bottom); right.Children.Add(descriptions); stage.Child = image; stage.SetResourceReference(Border.BackgroundProperty, "Card"); right.Children.Add(stage);
         var card = Ui.Card(root, 18); card.Margin = new Thickness(0); card.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(Border.BorderBrushProperty, "GlassRim"); Content = card;
@@ -63,7 +63,14 @@ internal sealed class RecordingSourcePickerWindow : Window
     }
     internal void SetMode(int value)
     {
-        if (busy) return; mode = value; for (int i = 0; i < tabs.Count; i++) tabs[i].SetResourceReference(Control.BackgroundProperty, i == mode ? "Accent" : "Card"); Reload();
+        if (busy) return;
+        mode = value;
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            tabs[i].SetResourceReference(Control.BackgroundProperty, i == mode ? "Selected" : "Card");
+            tabs[i].SetResourceReference(Control.BorderBrushProperty, i == mode ? "AccentOnSurface" : "Stroke");
+        }
+        Reload();
     }
     private void Reload()
     {

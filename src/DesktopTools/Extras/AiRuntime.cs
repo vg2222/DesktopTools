@@ -109,7 +109,7 @@ internal static class AiRuntime
                     return use(sessions);
                 }
                 finally { lastUse = Clock(); }
-            }, token);
+            }, token).ConfigureAwait(false);
         }
         finally
         {
@@ -180,6 +180,19 @@ internal static class AiRuntime
             finally { gate.Release(); }
         }
         else releaseRequested = true;
+    }
+
+    // Never block the dispatcher behind inference. A busy owner releases its own
+    // sessions in RunAsync's finally. Dispose idle native sessions off the UI thread.
+    internal static Task ReleaseForExitAsync()
+    {
+        releaseRequested = true;
+        if (!gate.Wait(0)) return Task.CompletedTask;
+        return Task.Run(() =>
+        {
+            try { ReleaseLocked(); }
+            finally { gate.Release(); }
+        });
     }
 
     private static void ReleaseLocked()

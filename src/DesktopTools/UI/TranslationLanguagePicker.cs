@@ -10,6 +10,7 @@ internal sealed class TranslationLanguagePicker : Grid
     private readonly ComboBox from = new(), to = new();
     private readonly Action<string> changed;
     private bool synchronizing;
+    private readonly List<string> recent = [];
     internal string Direction => ((TranslationLanguage)from.SelectedItem).Code + "-" + ((TranslationLanguage)to.SelectedItem).Code;
     internal TranslationLanguagePicker(string direction, Action<string> changed)
     {
@@ -31,8 +32,23 @@ internal sealed class TranslationLanguagePicker : Grid
         });
         SetColumn(swap, 1); Children.Add(swap); SetColumn(to, 2); Children.Add(to);
         SetDirection(direction);
+        RankRecent();
         from.SelectionChanged += (_, _) => Changed(from);
         to.SelectionChanged += (_, _) => Changed(to);
+    }
+    private void RankRecent()
+    {
+        var direction = Direction;
+        foreach (var code in direction.Split('-'))
+        {
+            recent.Remove(code); recent.Insert(0, code);
+        }
+        if (recent.Count > 6) recent.RemoveRange(6, recent.Count - 6);
+        var ordered = TranslationPacks.Languages.OrderBy(language =>
+            recent.IndexOf(language.Code) is int index && index >= 0 ? index : int.MaxValue).ToArray();
+        synchronizing = true;
+        try { from.ItemsSource = to.ItemsSource = ordered; SetDirection(direction); }
+        finally { synchronizing = false; }
     }
     internal void SetDirection(string direction)
     {
@@ -59,5 +75,6 @@ internal sealed class TranslationLanguagePicker : Grid
             finally { synchronizing = false; }
         }
         changed(Direction);
+        RankRecent();
     }
 }

@@ -1,11 +1,11 @@
 # Sharing blackout (experimental)
 
-**Present → Screen blackout**, or **Settings → Privacy**, has a shared toggle:
+Before presenting, use a harmless test screen and check the receiving device. Open **Screen blackout** from the tool list or go to **Settings → Privacy**. Both places control the sharing-only option.
 
 - Off (default): opaque black windows cover all monitors locally and in compatible full-monitor shares.
 - On: transparent click-through masks request blank capture content while leaving the desktop visible locally.
 
-Changing this setting stops active blackout; activate it again to use the new mode. Escape, a display configuration change or quitting DesktopTools removes all masks. The preference is saved locally and included in profiles. No masks activate automatically at startup.
+Changing this setting stops active blackout; activate it again to use the new mode. Escape, a display configuration change or quitting DesktopTools removes all masks. The preference is saved locally. No masks activate automatically at startup.
 
 The settings permanently warn that the screen may still be visible in screen-sharing apps and recommend first checking the viewer's output. Activation also displays a warning. Test using another viewer/device with the exact sharing application and source type you will use. Sharing an individual application window may bypass the mask entirely. Apps that ignore affinity, elevated/topmost windows appearing above masks, different capture backends and display changes can expose content. This is not a security guarantee or a replacement for stopping a share.
 

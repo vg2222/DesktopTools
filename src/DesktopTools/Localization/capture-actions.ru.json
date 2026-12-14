@@ -1,0 +1,16 @@
+{
+  "Move toolbar between top and bottom": "Переместить панель инструментов вверх или вниз",
+  "Original image": "Исходное изображение",
+  "Share": "Поделиться",
+  "Marked copy": "Копия с пометками",
+  "Copy original PNG path": "Скопировать путь к исходному PNG-файлу",
+  "Read QR": "Считать QR-код",
+  "No QR code found.": "QR-код не найден.",
+  "Check the source and target languages, then choose Translate.": "Проверьте язык оригинала и язык перевода, затем нажмите «Перевести».",
+  "Copy file": "Скопировать файл",
+  "Off": "Выкл.",
+  "{0}s": "{0} с",
+  "3 s": "3 с",
+  "Restore default": "Восстановить исходное значение",
+  "Unsaved changes": "Несохранённые изменения"
+}

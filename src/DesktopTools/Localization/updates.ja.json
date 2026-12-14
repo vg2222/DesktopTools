@@ -33,5 +33,7 @@
   "The background update could not be completed. Your previous installation was kept where possible.": "バックグラウンド更新を完了できませんでした。以前のインストールは可能な限り維持されました。",
   "Starts after mouse or keyboard activity. Pauses while you interact with a notification.": "マウスまたはキーボードの操作後に開始します。通知を操作している間は一時停止します。",
   "DesktopTools will download the update, close and restart. Unsaved edits and current drawings will be lost. Saved notes and settings will be kept.": "DesktopTools は更新をダウンロードし、終了して再起動します。保存していない編集と現在の描画は失われます。保存したメモと設定は保持されます。",
-  "This portable copy will close after downloading. Setup will open so you can install DesktopTools. Unsaved edits and current drawings will be lost; saved notes and settings will be kept.": "このポータブル版はダウンロード後に終了します。セットアップが開くので、DesktopTools をインストールしてください。保存していない編集と現在の描画は失われます。保存したメモと設定は保持されます。"
+  "DesktopTools will update in this folder and restart as a portable app. Unsaved edits and drawings will be lost. Saved notes and settings will be kept.": "このフォルダーで DesktopTools を更新し、ポータブル版として再起動します。未保存の編集や描画は失われます。保存済みのメモと設定は保持されます。",
+  "This folder contains extra or changed files. Extract the latest portable ZIP into a new folder to update safely.": "追加または変更されたファイルがあります。最新のポータブル版 ZIP を新しいフォルダーに展開してください。",
+  "Dismiss": "閉じる"
 }

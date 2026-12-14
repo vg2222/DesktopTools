@@ -19,16 +19,34 @@ if ([IO.Path]::GetFileName($releaseRoot) -notmatch ('^' + [regex]::Escape($versi
 }
 if (Test-Path -LiteralPath $releaseRoot) { throw "Preview folder already exists: $releaseRoot. Preserve or move it before rebuilding." }
 
+$recorder = $env:RecorderBackendPath
+if (!$recorder) {
+    & (Join-Path $PSScriptRoot 'build-recorder-backend.ps1')
+    $recorder = Join-Path $repo 'artifacts/ScreenRecorderLib/ScreenRecorderLib/bin/x64/Release/ScreenRecorderLib.dll'
+}
+$recorder = (Get-Item -LiteralPath $recorder).FullName
+$verifyRecorder = Join-Path $PSScriptRoot 'verify-recorder-backend.ps1'
+$recorderHash = & $verifyRecorder -Path $recorder
+Write-Host "Release recorder SHA-256: $recorderHash"
+
 $archiveName = "DesktopTools-$version-win-x64-portable.zip"
-$artifactArchive = Join-Path $repo ('artifacts/' + $archiveName)
+$stageArchiveName = 'portable-' + [Guid]::NewGuid().ToString('N') + '.zip'
+$artifactArchive = Join-Path $repo ('artifacts/' + $stageArchiveName)
 $before = @(Get-ChildItem -LiteralPath (Join-Path $repo 'artifacts') -Directory -Filter 'publish-*' | ForEach-Object FullName)
-& (Join-Path $PSScriptRoot 'publish.ps1') -ArchiveName $archiveName
-if ($LASTEXITCODE -ne 0) { throw "Portable publish failed with exit code $LASTEXITCODE." }
+$previousRecorder = $env:RecorderBackendPath
+try {
+    $env:RecorderBackendPath = $recorder
+    & (Join-Path $PSScriptRoot 'publish.ps1') -ArchiveName $stageArchiveName
+    if ($LASTEXITCODE -ne 0) { throw "Portable publish failed with exit code $LASTEXITCODE." }
+} finally { $env:RecorderBackendPath = $previousRecorder }
 $portableSource = Get-ChildItem -LiteralPath (Join-Path $repo 'artifacts') -Directory -Filter 'publish-*' |
     Where-Object { $_.FullName -notin $before } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
 if (-not $portableSource) { throw 'Could not identify the new portable staging directory.' }
 $portableSource = Join-Path $portableSource.FullName 'DesktopTools-win-x64'
 if (-not (Test-Path -LiteralPath (Join-Path $portableSource 'DesktopTools.exe'))) { throw 'Published executable is missing.' }
+$null = & $verifyRecorder -Path (Join-Path $portableSource 'ScreenRecorderLib.dll') -ExpectedHash $recorderHash
+# The installer embeds this exact archive. Check the payload before invoking its build.
+$null = & $verifyRecorder -Archive $artifactArchive -ExpectedHash $recorderHash
 
 & (Join-Path $portableSource 'DesktopTools.exe') --smoke
 if ($LASTEXITCODE -ne 0) { throw "Published smoke check failed with exit code $LASTEXITCODE." }
@@ -78,7 +96,7 @@ Portable:    $archiveName or the DesktopTools-portable folder
 
 The installer is per-user, lets you choose a writable installation folder, creates Start Menu and Desktop shortcuts, and registers an uninstaller. Existing installations offer update, repair and uninstall. Uninstall keeps notes and settings by default, with an explicit option to delete DesktopTools-managed data. External original media is preserved. The default location requires no administrator rights.
 
-Updates: Settings > Updates checks stable GitHub releases at startup and hourly by default, with configurable intervals or an off switch. Background updating confirms restart and unsaved-work loss before downloading a checksum-verified installer.
+Updates: Settings > Updates checks stable GitHub releases at startup and hourly by default, with configurable intervals or an off switch. Background updating confirms restart and unsaved-work loss before downloading a checksum-verified installer. Portable builds update in place without installing. Keep them in a dedicated writable folder. If files have been added or changed, extract the new ZIP to a fresh folder.
 
 This release is unsigned. Windows SmartScreen may show a warning. Verify SHA256SUMS.txt before running downloaded files.
 
@@ -102,7 +120,7 @@ if ($sourceModified) { $commit = $null }
 $metadata = [ordered]@{
     product = 'DesktopTools'; version = $version; platform = 'Windows 11 x64'; generatedUtc = [DateTime]::UtcNow.ToString('o')
     installer = $assets[0].Name; portableArchive = $assets[1].Name; portableFolder = 'DesktopTools-portable'
-    signed = $false; commit = $commit; sourceModified = $sourceModified
+    signed = $false; commit = $commit; sourceModified = $sourceModified; recorderSha256 = $recorderHash
 }
 $metadata | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $releaseRoot 'release.json') -Encoding utf8
 # Keep only the reviewable bundle; the publish output and intermediate ZIP are reproducible.

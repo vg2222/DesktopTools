@@ -5,12 +5,14 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DesktopTools;
 using DesktopTools.Extras;
 using DesktopTools.Localization;
 using DesktopTools.Native;
+using DesktopTools.UI;
 
 internal static class EditorChromeChecks
 {
@@ -27,8 +29,19 @@ internal static class EditorChromeChecks
     }
 
     private static Button Caption(Window window, string label) => Walk(window)
-        .OfType<Button>().SingleOrDefault(button => AutomationProperties.GetName(button) == L.T(label))
+        .OfType<Button>().SingleOrDefault(button => button.IsVisible && AutomationProperties.GetName(button) == L.T(label))
         ?? throw new Exception(window.GetType().Name + " has no " + label + " caption control");
+
+    private static void CheckEmbedded(MainWindow main, ToolWorkspaceWindow tool)
+    {
+        Check(tool.IsHosted && tool.WorkspaceVisible && ReferenceEquals(tool.WorkspaceOwner, main),
+            tool.GetType().Name + " did not share the main window");
+        Check(!tool.IsVisible && new WindowInteropHelper(tool).Handle == IntPtr.Zero,
+            tool.GetType().Name + " created independent window chrome");
+        Caption(main, "Close to system tray");
+    }
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static void Render(Window window, string name)
     {
@@ -49,40 +62,49 @@ internal static class EditorChromeChecks
             settings.VideoEditorEnabled = true;
             settings.ImageToolsEnabled = true;
         });
+        MainWindow? main = null;
         try
         {
             controller.OpenVideoEditor();
             var video = Application.Current.Windows.OfType<VideoEditorWindow>().Single();
-            Check(video.WindowState == WindowState.Maximized, "Video editor did not open maximized");
-            Render(video, "editor-chrome-video.png");
-            var videoMaximize = Caption(video, "Maximize or restore");
-            videoMaximize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(video.WindowState == WindowState.Normal, "Video editor did not restore to a resizable window");
-            videoMaximize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(video.WindowState == WindowState.Maximized, "Video editor did not maximize again");
-            Caption(video, "Minimize").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(video.WindowState == WindowState.Minimized, "Video editor minimize button did not work");
+            main = Application.Current.Windows.OfType<MainWindow>().Single(window => window.IsVisible);
+            main.WindowState = WindowState.Normal;
+            main.UpdateLayout();
+            CheckEmbedded(main, video);
+            Render(main, "editor-chrome-video.png");
+            var maximize = Caption(main, "Maximize or restore");
+            Click(maximize);
+            Check(main.WindowState == WindowState.Maximized, "Shared caption did not maximize the video workspace");
+            Click(maximize);
+            Check(main.WindowState == WindowState.Normal, "Shared caption did not restore the video workspace");
+            Click(maximize);
+            Click(Caption(main, "Minimize"));
+            Check(main.WindowState == WindowState.Minimized, "Shared minimize did not work in the video workspace");
             controller.OpenVideoEditor();
-            Check(video.WindowState == WindowState.Maximized, "Reopening the editor lost its maximized state");
-            video.Close();
+            Check(main.WindowState == WindowState.Maximized, "Reopening the video workspace lost the shell's maximized state");
+            CheckEmbedded(main, video);
 
             controller.OpenImageTools();
             var image = Application.Current.Windows.OfType<ImageToolsWindow>().Single();
-            Check(image.WindowState == WindowState.Maximized, "Image editor did not open maximized");
-            Render(image, "editor-chrome-image.png");
-            Caption(image, "Maximize or restore").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(image.WindowState == WindowState.Normal, "Image editor did not restore to a resizable window");
-            Caption(image, "Minimize").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(image.WindowState == WindowState.Minimized, "Image editor minimize button did not work");
+            CheckEmbedded(main, image);
+            Check(main.WindowState == WindowState.Maximized, "Switching to Image Editor changed the main window state");
+            Render(main, "editor-chrome-image.png");
+            Click(Caption(main, "Maximize or restore"));
+            Check(main.WindowState == WindowState.Normal, "Shared caption did not restore the image workspace");
+            Click(Caption(main, "Minimize"));
+            Check(main.WindowState == WindowState.Minimized, "Shared minimize did not work in the image workspace");
             controller.OpenImageTools();
-            Check(image.WindowState == WindowState.Normal, "Reopening a restored image editor changed its window size");
-            image.Close();
+            Check(main.WindowState == WindowState.Normal, "Reopening the image workspace changed its restored window state");
+            Click(Caption(main, "Close to system tray"));
+            Check(!main.IsVisible, "Closing from the image workspace did not hide the main window");
+            controller.OpenImageTools();
+            Check(main.IsVisible && ReferenceEquals(main.ActiveToolWorkspace, image), "Reopening after hiding lost the image workspace");
 
             var qr = new QrCodeWindow(_ => { });
             try
             {
                 qr.Show();
-                Caption(qr, "Minimize").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Click(Caption(qr, "Minimize"));
                 Check(qr.WindowState == WindowState.Minimized, "Feature window minimize button did not work");
                 NativeWindowService.ShowForeground(qr);
                 Check(qr.WindowState == WindowState.Normal, "Feature window could not be restored from the app");
@@ -104,13 +126,16 @@ internal static class EditorChromeChecks
                     window.Show();
                     Caption(window, "Minimize");
                 }
-                finally { window.Close(); }
+                finally
+                {
+                    if (window is FileShelfWindow shelf) shelf.Shutdown();
+                    else window.Close();
+                }
             }
         }
         finally
         {
-            foreach (var window in Application.Current.Windows.OfType<VideoEditorWindow>().Cast<Window>()
-                .Concat(Application.Current.Windows.OfType<ImageToolsWindow>()).ToArray()) window.Close();
+            main?.Hide();
         }
         return Task.CompletedTask;
     }

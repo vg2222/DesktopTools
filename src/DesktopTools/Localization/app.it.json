@@ -25,7 +25,6 @@
   "Shortcut conflict: {0} is already used by drawing action {1}.": "Conflitto di scorciatoie: {0} è già usata dall’azione di disegno «{1}».",
   "Shortcut conflict. Previous bindings kept.": "Conflitto di scorciatoie. Le assegnazioni precedenti sono state mantenute.",
   "Settings could not be saved: ": "Impossibile salvare le impostazioni: ",
-  "Applied {0} profile.": "Profilo «{0}» applicato.",
   "Could not restore shortcuts.": "Impossibile ripristinare le scorciatoie.",
   "Screenshot copied to clipboard.": "Screenshot copiato negli appunti.",
   "Could not start drawing: ": "Impossibile avviare il disegno: ",

@@ -5,7 +5,7 @@
 Reads the release's SHA256SUMS.txt from GitHub, so the hashes always come from the files users download. Output goes to packaging/.
 Nothing is submitted anywhere; see docs/packaging.md for the publishing steps.
 """
-import json, re, sys, urllib.request
+import hashlib, json, re, sys, urllib.request
 from datetime import date
 from pathlib import Path
 
@@ -18,13 +18,26 @@ zip_name = f"DesktopTools-{version}-win-x64-portable.zip"
 def fetch(url):
     with urllib.request.urlopen(url, timeout=60) as r: return r.read()
 
-sums = {}
-for line in fetch(f"{base}/SHA256SUMS.txt").decode().splitlines():
-    parts = line.split()
-    if len(parts) == 2: sums[parts[1].lstrip("*")] = parts[0].upper()
-if zip_name not in sums: sys.exit(f"{zip_name} is not listed in SHA256SUMS.txt")
-sha = sums[zip_name]
-released = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/tags/v{version}"))["published_at"][:10]
+# Finish all network and integrity checks before changing any catalog files.
+release = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/tags/v{version}"))
+if (release.get("tag_name") != f"v{version}" or release.get("draft") is not False
+        or release.get("prerelease") is not False or not release.get("published_at")):
+    sys.exit("A published stable release with the matching tag is required.")
+released = date.fromisoformat(release["published_at"][:10]).isoformat()
+assets = {asset["name"] for asset in release["assets"] if asset.get("state") == "uploaded"}
+if not {"SHA256SUMS.txt", zip_name, f"DesktopTools-{version}-win-x64-setup.exe"} <= assets:
+    sys.exit("The stable release is missing required assets.")
+matches = [parts[0] for line in fetch(f"{base}/SHA256SUMS.txt").decode("utf-8-sig").splitlines()
+           if len(parts := line.split()) == 2 and parts[1] in (zip_name, "*" + zip_name)]
+if len(matches) != 1 or not re.fullmatch(r"[a-fA-F0-9]{64}", matches[0]):
+    sys.exit(f"Expected one valid SHA-256 entry for {zip_name}.")
+sha = matches[0].upper()
+digest = hashlib.sha256()
+with urllib.request.urlopen(f"{base}/{zip_name}", timeout=60) as archive:
+    while chunk := archive.read(1024 * 1024):
+        digest.update(chunk)
+if digest.hexdigest().upper() != sha:
+    sys.exit("Published portable ZIP does not match SHA256SUMS.txt.")
 root = Path(__file__).resolve().parents[1] / "packaging"
 
 # --- winget (portable zip: the installer is a graphical wizard without silent switches, which winget requires)

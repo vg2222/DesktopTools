@@ -42,23 +42,36 @@ internal sealed class ImageExportDialog : Window
         this.source = source; this.original = original; this.choosePath = choosePath; format = initialFormat;
         Title = L.T("Export image"); Width = 850; Height = 560; MinWidth = 780; MinHeight = 530;
         WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent; WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var root = new DockPanel(); var header = UtilityWindowChrome.Header(this, "DesktopTools — " + Title, Close, L.T("Close"), 13); DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
-        var bottom = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 14, 0, 0) };
+        var root = new DockPanel(); var header = UtilityWindowChrome.Header(this, Title, Close, L.T("Close"), 13, icon: "Save"); DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
+        var bottom = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
         save = Ui.Button(L.T("Save copy"), async () => await SaveAsync(), true); save.Name = "SaveCopy"; save.MinWidth = 150; DockPanel.SetDock(save, Dock.Right); bottom.Children.Add(save);
         var cancel = Ui.Button(L.T("Cancel"), Close); cancel.MinWidth = 110; DockPanel.SetDock(cancel, Dock.Right); bottom.Children.Add(cancel); DockPanel.SetDock(bottom, Dock.Bottom); root.Children.Add(bottom);
-        var columns = new Grid(); columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(370) }); columns.ColumnDefinitions.Add(new ColumnDefinition()); root.Children.Add(columns);
-        controls.Margin = new Thickness(0, 0, 22, 0); columns.Children.Add(controls); controls.Children.Add(Ui.Text(Title, 22, true)); controls.Children.Add(Ui.Text(L.T("Review the copy before saving."), 12, muted: true));
-        filename.Text = Path.GetFileNameWithoutExtension(original) + "-edited"; var nameRow = new DockPanel(); extension.Margin = new Thickness(10, 0, 0, 0); DockPanel.SetDock(extension, Dock.Right); nameRow.Children.Add(extension); nameRow.Children.Add(filename); controls.Children.Add(Label("File name", nameRow));
+        status.VerticalAlignment = VerticalAlignment.Center; status.Margin = new Thickness(0, 0, 12, 0);
+        status.TextWrapping = TextWrapping.Wrap; bottom.Children.Add(status);
+        var columns = new Grid(); columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(380) }); columns.ColumnDefinitions.Add(new ColumnDefinition()); root.Children.Add(columns);
+        columns.Children.Add(new ScrollViewer
+        {
+            Content = controls, Margin = new Thickness(0, 0, 16, 0),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        });
+        controls.Margin = new Thickness(0, 0, 8, 0);
+        controls.Children.Add(Ui.Text(L.T("Review the copy before saving."), 13, true));
+        filename.Text = (original.Length == 0 ? L.T("Image") : Path.GetFileNameWithoutExtension(original)) + "-edited"; var nameRow = new DockPanel(); extension.Margin = new Thickness(10, 0, 0, 0); DockPanel.SetDock(extension, Dock.Right); nameRow.Children.Add(extension); nameRow.Children.Add(filename); controls.Children.Add(Label("File name", nameRow));
         var choice = Ui.Choice(new[] { "PNG", "JPEG", "BMP" }, format, value => { format = value; RefreshPreview(); }, translate: false); choice.Width = 210; controls.Children.Add(Label("Format", choice));
         var sizeChoice = Ui.Choice(new[] { "Original size", "75%", "50%", "25%", "Custom size" }, size, value => { size = value; RefreshPreview(); }); sizeChoice.Width = 210; controls.Children.Add(Label("Size", sizeChoice));
         customWidth.Text = source.PixelWidth.ToString(); customHeight.Text = source.PixelHeight.ToString(); var custom = new StackPanel { Orientation = Orientation.Horizontal }; custom.Children.Add(customWidth); var cross = Ui.Text("×", 13); cross.Margin = new Thickness(8, 0, 8, 0); custom.Children.Add(cross); custom.Children.Add(customHeight); customRow = custom; controls.Children.Add(customRow);
         quality.Value = initialQuality; quality.Width = 154; var qualityContent = new StackPanel { Orientation = Orientation.Horizontal }; qualityContent.Children.Add(quality); var qualityValue = Ui.Text(initialQuality + "%", 12); qualityValue.Margin = new Thickness(10, 0, 0, 0); qualityContent.Children.Add(qualityValue); qualityRow = Label("Quality", qualityContent); controls.Children.Add(qualityRow);
-        dimensions.Margin = new Thickness(0, 10, 0, 0); controls.Children.Add(dimensions); status.Margin = new Thickness(0, 6, 0, 0); controls.Children.Add(status);
+        customRow.Margin = new Thickness(108, 8, 0, 0);
+        System.Windows.Automation.AutomationProperties.SetName(customWidth, L.T("Width"));
+        System.Windows.Automation.AutomationProperties.SetName(customHeight, L.T("Height"));
         var originalHint = Ui.Text(L.T("The original image is preserved."), 12, muted: true); originalHint.Margin = new Thickness(0, 10, 0, 0); controls.Children.Add(originalHint);
         // What the source file carries; removal applies to the saved copy only, never to the original.
         hiddenDetails.Show(sourceDetails ?? (File.Exists(original) ? ImageHiddenDetails.Describe(original) : null), removeHiddenDetails, null);
         hiddenDetails.View.Margin = new Thickness(0, 12, 0, 0); controls.Children.Add(hiddenDetails.View);
-        var stage = new Border { Child = preview, CornerRadius = new CornerRadius(12), Padding = new Thickness(12) }; stage.SetResourceReference(Border.BackgroundProperty, "Card"); Grid.SetColumn(stage, 1); columns.Children.Add(stage);
+        var previewPanel = new DockPanel();
+        dimensions.Margin = new Thickness(0, 10, 0, 0); dimensions.HorizontalAlignment = HorizontalAlignment.Center;
+        DockPanel.SetDock(dimensions, Dock.Bottom); previewPanel.Children.Add(dimensions); previewPanel.Children.Add(preview);
+        var stage = new Border { Child = previewPanel, CornerRadius = new CornerRadius(12), Padding = new Thickness(12) }; stage.SetResourceReference(Border.BackgroundProperty, "Card"); Grid.SetColumn(stage, 1); columns.Children.Add(stage);
         var card = Ui.Card(root, 18); card.Margin = new Thickness(0); card.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(Border.BorderBrushProperty, "GlassRim"); Content = card;
         quality.ValueChanged += (_, _) => { qualityValue.Text = ((int)quality.Value) + "%"; RefreshPreview(); };
         customWidth.TextChanged += (_, _) => RefreshPreview(); customHeight.TextChanged += (_, _) => RefreshPreview();

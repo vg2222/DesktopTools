@@ -1,0 +1,8 @@
+{
+  "Folder": "文件夹",
+  "Open .md files in DesktopTools?": "使用 DesktopTools 打开 .md 文件？",
+  "Set DesktopTools as your default Markdown app in Windows Settings.": "在 Windows 设置中将 DesktopTools 设为 Markdown 文件的默认应用。",
+  "Open Settings": "打开设置",
+  "Save changes to {0}?": "保存对 {0} 的更改？",
+  "Your edits will be lost if you close this file without saving.": "如果关闭文件而不保存，所做的更改将会丢失。"
+}

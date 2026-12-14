@@ -1,0 +1,18 @@
+{
+  "Default app for .md files": ".md ファイルの既定のアプリ",
+  "Open Windows Settings to choose DesktopTools for .md files?": "Windows の設定を開いて .md ファイルに DesktopTools を選択しますか？",
+  "Could not open Windows Settings.": "Windows の設定を開けませんでした。",
+  "Could not open the file in DesktopTools.": "DesktopTools でファイルを開けませんでした。",
+  "Markdown · TXT · LOG": "Markdown · TXT · LOG",
+  "Remove from recent": "最近の項目から削除",
+  "Windows Settings": "Windows の設定",
+  "Optional. Choose DesktopTools in Windows Settings or keep your current app.": "任意です。Windows の設定で DesktopTools を選ぶか、現在のアプリをそのまま使えます。",
+  "Try the Markdown editor": "Markdown エディターを試す",
+  "Edit the example to see your changes in the preview. You can also open .txt and .log files.": "サンプルを編集すると、プレビューに反映されます。.txt や .log ファイルも開けます。",
+  "Weekend plans": "週末の予定",
+  "Pack the camera": "カメラを準備する",
+  "Choose a hiking trail": "ハイキングコースを選ぶ",
+  "Edit example": "サンプルを編集",
+  "Reset example": "サンプルをリセット",
+  "Choose which app opens Markdown files when you double-click them.": "Markdown ファイルをダブルクリックしたときに開くアプリを選びます。"
+}

@@ -1,6 +1,6 @@
 # Audio controls
 
-Choose an output device at the top of the mixer. The master slider and application columns then follow that device. Each application has its own volume and mute control; microphone volume is below the columns. Opening or refreshing the mixer does not change audio settings.
+Open **Audio controls** from **All tools** or search for it with **Ctrl+K** in the main window. Choose an output device at the top of the mixer. The master slider and application columns then follow that device. Each application has its own volume and mute control; microphone volume is below the columns. Opening or refreshing the mixer does not change audio settings.
 
 Device lists and volume values refresh every three seconds while the window is visible. Refresh waits while dragging a slider or choosing a device. If Windows rejects a device change, the selector returns to the actual default and shows an error. The settings icon opens Windows sound settings.
 

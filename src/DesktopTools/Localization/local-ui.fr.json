@@ -1,0 +1,16 @@
+{
+  "Navigation": "Navigation",
+  "Navigation layout": "Disposition de la navigation",
+  "Left sidebar": "Barre latérale gauche",
+  "Top bar": "Barre supérieure",
+  "Choose up to eight tools to pin on Home.": "Épinglez jusqu’à huit outils à l’accueil.",
+  "No pinned tools": "Aucun outil épinglé",
+  "Enable the tool to use its shortcut.": "Activez l’outil pour utiliser son raccourci.",
+  "Saved notifications are available offline.": "Les notifications enregistrées sont disponibles hors ligne.",
+  "Checking notifications…": "Recherche de notifications…",
+  "Notifications are up to date.": "Les notifications sont à jour.",
+  "Could not check for notifications. Showing saved announcements.": "Impossible de vérifier les notifications. Les annonces enregistrées sont affichées.",
+  "Open notifications": "Ouvrir les notifications",
+  "Check for notifications automatically": "Vérifier automatiquement les notifications",
+  "Check for notifications": "Vérifier les notifications"
+}

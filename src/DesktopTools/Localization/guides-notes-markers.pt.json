@@ -1,4 +1,10 @@
 {
+  "Recent": "Recentes",
+  "Select screenshot": "Selecionar captura",
+  "Add selected": "Adicionar seleção",
+  "First step": "Primeiro passo",
+  "Last step": "Último passo",
+  "Restore removed step": "Restaurar passo removido",
   "Add marker": "Adicionar marcador",
   "Recording markers": "Marcadores de gravação",
   "Recording saved, but markers could not be saved for later: ": "Gravação salva, mas os marcadores não puderam ser salvos para depois: ",

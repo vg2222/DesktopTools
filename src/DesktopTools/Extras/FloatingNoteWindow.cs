@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -12,10 +13,10 @@ namespace DesktopTools.Extras;
 /// <summary>A small note kept above other work. Its title lives in the header; the body uses the whole sheet.</summary>
 internal sealed class FloatingNoteWindow : Window
 {
-    private readonly TextBlock status = Ui.Text("", 11, muted: true);
+    private readonly TextBlock status = Ui.Text("", 12);
     private readonly Button retry;
     private readonly FloatingNote note;
-    private readonly DockPanel footer = new() { Margin = new Thickness(10, 10, 10, 0), Visibility = Visibility.Collapsed };
+    private readonly Border footer;
     private bool removing;
 
     internal FloatingNoteWindow(FloatingNote note, bool topmost, Action openLibrary, Func<bool> flush)
@@ -23,16 +24,17 @@ internal sealed class FloatingNoteWindow : Window
         this.note = note;
         Tag = "Floating notes"; Width = 410; Height = 380; MinWidth = 320; MinHeight = 260;
         WindowStyle = WindowStyle.None; UtilityWindowChrome.EnableBackdrop(this); Background = Brushes.Transparent;
-        ResizeMode = ResizeMode.CanResizeWithGrip; Topmost = topmost; ShowInTaskbar = false;
+        ResizeMode = ResizeMode.CanResize; Topmost = topmost; ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var editor = new NoteEditorView { ShowTitle = false }; editor.SetNote(note);
         var layout = new DockPanel();
         var header = UtilityWindowChrome.Header(this, L.T("Note"), Close, L.T("Close"), 14);
-        header.Margin = new Thickness(0, 0, 0, 4);
+        header.Margin = new Thickness(0, 0, 0, 8);
         var options = UtilityWindowChrome.CaptionButton("More", L.T("Note options"), () => { });
         DockPanel.SetDock(options, Dock.Right); header.Children.Insert(1, options);
         var library = UtilityWindowChrome.CaptionButton("Notes", L.T("All notes"), openLibrary);
         DockPanel.SetDock(library, Dock.Right); header.Children.Insert(2, library);
+        foreach (var button in header.Children.OfType<Button>()) button.Width = 36;
 
         // The note's own title replaces the fixed "Note" caption and stays editable in place.
         var titleBox = new TextBox
@@ -57,7 +59,15 @@ internal sealed class FloatingNoteWindow : Window
             syncingTitle = true; titleBox.Text = note.Title; syncingTitle = false;
         }
         note.PropertyChanged += FromNote; ShowHint();
-        if (header.Children[^1] is Border dragArea) dragArea.Child = titleHost;
+        if (header.Children[^1] is Border dragArea)
+        {
+            var titleRow = new DockPanel();
+            var handle = DialogPresentation.Symbol("Notes", 28, "AccentOnSurface");
+            handle.Margin = new Thickness(0, 0, 7, 0);
+            DockPanel.SetDock(handle, Dock.Left);
+            titleRow.Children.Add(handle); titleRow.Children.Add(titleHost);
+            dragArea.Child = titleRow;
+        }
 
         var menu = new ContextMenu();
         var sizes = new MenuItem { Header = L.T("Text size"), Icon = Ui.Icon("Text", 16) };
@@ -80,8 +90,15 @@ internal sealed class FloatingNoteWindow : Window
 
         // Saving is automatic, so the footer only appears when something needs attention.
         retry = Ui.Button(L.T("Retry saving"), () => { flush(); }); retry.Visibility = Visibility.Collapsed;
-        DockPanel.SetDock(retry, Dock.Right); footer.Children.Add(retry); footer.Children.Add(status);
-        DockPanel.SetDock(footer, Dock.Bottom); layout.Children.Add(footer); layout.Children.Add(editor);
+        retry.Margin = new Thickness(0);
+        var recovery = new DockPanel();
+        DockPanel.SetDock(retry, Dock.Right); recovery.Children.Add(retry);
+        status.Margin = new Thickness(0, 0, 8, 0); recovery.Children.Add(status);
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Assertive);
+        footer = DialogPresentation.Panel(recovery, new Thickness(8), "Card", "Danger");
+        footer.Margin = new Thickness(0, 8, 0, 0); footer.Visibility = Visibility.Collapsed;
+        DockPanel.SetDock(footer, Dock.Bottom); layout.Children.Add(footer);
+        layout.Children.Add(DialogPresentation.Panel(editor, new Thickness(2), "Field"));
         var card = Ui.Card(layout, 14); card.Margin = new Thickness(0); card.SetResourceReference(Border.BackgroundProperty, "Surface"); Content = card;
         void UpdateTitle(object? sender, PropertyChangedEventArgs e) => Title = string.IsNullOrWhiteSpace(note.Title) ? L.T("Note · DesktopTools") : note.Title + " · DesktopTools";
         UpdateTitle(null, new(nameof(FloatingNote.Title))); note.PropertyChanged += UpdateTitle;

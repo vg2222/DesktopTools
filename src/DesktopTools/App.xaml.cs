@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
 using DesktopTools.UI;
+using DesktopTools.Native;
 
 namespace DesktopTools;
 
@@ -14,6 +15,7 @@ public partial class App : Application
     private Mutex? mutex;
     private EventWaitHandle? activation;
     private RegisteredWaitHandle? wait;
+    private readonly CancellationTokenSource documentLifetime = new();
     internal AppController? Controller { get; private set; }
 
     internal static int? ResetParentPid(string[] args)
@@ -60,11 +62,22 @@ public partial class App : Application
         }
 
         bool smoke = e.Args.Contains("--smoke");
+        var document = DocumentActivation.Parse(e.Args);
         if (!smoke)
         {
             mutex = new Mutex(true, "Local\\DesktopTools.App", out bool first);
             if (!first)
             {
+                if (document != null)
+                {
+                    using var timeout = new CancellationTokenSource(6000);
+                    try { DocumentActivation.SendAsync(document, timeout.Token).GetAwaiter().GetResult(); }
+                    catch (Exception ex) when (ex is IOException or TimeoutException or OperationCanceledException or UnauthorizedAccessException)
+                    {
+                        MessageBox.Show(L.T("Could not open the file in DesktopTools."), L.T("Text editor"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
+                    Shutdown(); return;
+                }
                 try { using var existing = EventWaitHandle.OpenExisting("Local\\DesktopTools.Activate"); existing.Set(); } catch (WaitHandleCannotBeOpenedException) { }
                 Shutdown(); return;
             }
@@ -74,12 +87,18 @@ public partial class App : Application
         try
         {
             Controller = new AppController(smoke);
+            if (!smoke) _ = DocumentActivation.ListenAsync(path => Dispatcher.BeginInvoke(() => Controller.OpenDocument(path)), documentLifetime.Token);
             if (e.Args.Contains("--update-error") && !smoke) Controller.ShowBackgroundUpdateError();
             else
             {
-                if (!e.Args.Contains("--startup")) Controller.OpenMain();
-                if (!smoke) Controller.OpenSetup(restart: e.Args.Contains("--setup"));
+                bool restartSetup = e.Args.Contains("--setup");
+                if (smoke || !Controller.TryOpenFirstRunSetup(restartSetup))
+                {
+                    if (document == null && !e.Args.Contains("--startup")) Controller.OpenMain();
+                    if (!smoke) Controller.OpenSetup(restart: restartSetup);
+                }
             }
+            if (document != null) Controller.OpenDocument(document);
             if (!smoke) Controller.StartUpdateChecks();
             if (smoke) _ = Controller.RunSmokeAsync();
         }
@@ -88,6 +107,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        documentLifetime.Cancel();
+        documentLifetime.Dispose();
         Controller?.Dispose();
         bool restart = Controller?.CompleteDataReset() == true;
         bool restartLanguage = Controller?.RestartForLanguage == true;

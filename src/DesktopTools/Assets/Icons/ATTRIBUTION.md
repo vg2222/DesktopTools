@@ -1,5 +1,7 @@
-Fluent System Icons 1.1.341, Microsoft Corporation. MIT license.
-Source: https://github.com/microsoft/fluentui-system-icons
-Package: https://registry.npmjs.org/@fluentui/svg-icons/-/svg-icons-1.1.341.tgz
-SVG assets are unchanged. geometry.json concatenates their paths for WPF, retaining the 24-unit viewbox.
-AppIcon.svg is DesktopTools artwork based on the project's three-facet logo. scripts/generate-icon.ps1 rasterizes it into DesktopTools.ico, AppIcon.png, and the website's app-icon.png.
+# DesktopTools icon sources
+
+The interface uses [Microsoft Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) 1.1.341 under the [MIT license](LICENSE.txt). The unchanged 24-unit SVGs come from the [published SVG package](https://registry.npmjs.org/@fluentui/svg-icons/-/svg-icons-1.1.341.tgz).
+
+`scripts/import-fluent-icons.ps1` combines the SVG paths for WPF in `geometry.json`. The Warning, Redaction and Heart entries use the separate WPF paths defined in the importer. They have no corresponding Fluent SVG in this directory.
+
+[AppIcon.svg](AppIcon.svg) is DesktopTools artwork depicting a capture frame with a central focus point. `scripts/generate-icon.ps1` renders the Windows ICO, the app PNG and the matching website PNG.

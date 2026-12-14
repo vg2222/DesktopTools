@@ -23,12 +23,16 @@
     <EmbeddedResource Include="$(UninstallerExe)" LogicalName="DesktopTools.Uninstall.exe" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../shared/MarkdownRegistration.cs" Link="MarkdownRegistration.cs" />
     <Compile Include="../src/DesktopTools/Localization/L.cs" Link="Localization/L.cs" />
     <EmbeddedResource WithCulture="false" Include="../src/DesktopTools/Localization/*.json" Link="Localization/%(Filename)%(Extension)" />
     <Compile Include="../shared/GitHubReleaseClient.cs" Link="Updates/GitHubReleaseClient.cs" />
+    <Compile Include="../shared/PortablePackage.cs" Link="Updates/PortablePackage.cs" />
     <Compile Include="../shared/WindowDismissal.cs" Link="UI/WindowDismissal.cs" />
     <Resource Include="../src/DesktopTools/Assets/DesktopTools.ico" Link="Assets/DesktopTools.ico" />
     <Resource Include="../src/DesktopTools/Assets/Icons/AppIcon.png" Link="Assets/Icons/AppIcon.png" />
+    <Resource Include="../src/DesktopTools/Assets/Fonts/Inter-SemiBold.otf" Link="Assets/Fonts/Inter-SemiBold.otf" />
+    <EmbeddedResource Include="../src/DesktopTools/Assets/Fonts/Inter-LICENSE.txt" LogicalName="DesktopTools.Installer.Inter-LICENSE.txt" />
     <Resource Include="../src/DesktopTools/Assets/Flags/*.png" Link="Assets/Flags/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../src/DesktopTools/Assets/Icons/*_24_regular.svg" LogicalName="DesktopTools.Installer.Icons.%(Filename)%(Extension)" />
   </ItemGroup>

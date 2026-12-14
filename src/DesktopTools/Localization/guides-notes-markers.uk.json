@@ -1,4 +1,10 @@
 {
+  "Recent": "Нещодавні",
+  "Select screenshot": "Вибрати знімок екрана",
+  "Add selected": "Додати вибрані",
+  "First step": "Перший крок",
+  "Last step": "Останній крок",
+  "Restore removed step": "Відновити видалений крок",
   "Add marker": "Додати позначку",
   "Recording markers": "Позначки запису",
   "Recording saved, but markers could not be saved for later: ": "Запис збережено, але позначки не вдалося зберегти на потім: ",

@@ -1,8 +1,31 @@
-# Text tools: local translation and screen OCR
+# Text editor, screen OCR and translation
 
-- **Ctrl+Alt+R** opens selected text for review and translation. Choose English→Russian or Russian→English, then Translate. Source edits and direction changes cancel obsolete work. Unsupported applications get an explicit paste fallback. Clipboard contents are untouched until you click Copy.
+Use the **Text editor** for local documents, **Scan screen text** for words in a picture and **Text tools** for translation. The document editor is part of the [2.0 preview](releases/2.0.0.md).
+
+## Text editor
+
+Open a local `.md`, `.txt` or `.log` file with **Ctrl+O**. Markdown opens in a reading view. Press **Ctrl+E** to edit the source or return to the preview. The preview formats headings, lists and tables locally without fetching linked images or running embedded code. To make DesktopTools the default for Markdown, use **Default app for .md files** and confirm the choice in Windows Settings. You can keep your existing default.
+
+| Task | Shortcut or action |
+| --- | --- |
+| Start a document in another window | Ctrl+N |
+| Save or save a separate copy | Ctrl+S or Ctrl+Shift+S |
+| Find text | Select a phrase and press Ctrl+F. Use **Aa** to match case. |
+| Move between results | F3 or Shift+F3. Esc closes the search bar. |
+| Replace text | Ctrl+H, then **Replace** or **Replace all**. Selecting a match in a Markdown preview opens the source. |
+| Undo or redo in the editor | Ctrl+Z, then Ctrl+Y or Ctrl+Shift+Z |
+| Mark selected Markdown as bold, italic or a link | Ctrl+B, Ctrl+I or Ctrl+K while editing source |
+| Wrap long lines or reset zoom | Alt+Z in source view or Ctrl+0 for 100% zoom |
+
+**If a file won’t open**, check its size, location and encoding. The editor accepts up to 1 MiB (1,048,576 bytes) on a local fixed or removable drive. Use UTF-8 or UTF-16 with a byte-order mark for UTF-16. Keep line endings consistent throughout the file. Network paths and files reached through junctions or symbolic links are unsupported.
+
+Windows may mark a downloaded file as coming from the internet. Check the displayed path and open it only if you trust the source. A changed copy can prompt again. Saving preserves the original encoding and line endings. If the file changed on disk while you were editing, use **Save as** with a new name and compare the copies.
+
+## Read or translate screen text
+
+- **Ctrl+Alt+R** opens selected text for review and translation. Choose the source and target languages, then select **Translate**. English and Russian are bundled. See [offline languages](offline-languages.md) for additional pairs. Source edits and direction changes cancel obsolete work. Unsupported applications get an explicit paste fallback. Clipboard contents are untouched until you click Copy.
 - **Ctrl+Alt+E** lets you select an area of the current screen and opens it in the text view (see below): the picture is dimmed, every recognized word is outlined and can be selected and copied straight from the picture; translating hands the text to this window. No screenshot file, screenshot-history entry or automatic clipboard write is made. This uses temporary captured pixels internally; it does not require taking/saving a screenshot first.
-- Both shortcuts are editable using the existing recorder on Shortcuts. Independent enable toggles live in Utilities; Home and the quick wheel expose launch actions. Direction and OCR language preferences save locally and are included in profiles.
+- Both shortcuts are editable using the existing recorder on Shortcuts. The tools can also be launched from Home or the quick wheel. Direction and OCR language preferences save locally.
 
 **Text reader** in the text-tools window chooses how text is read: By default text is read with the DesktopTools OCR pack once its alphabet is downloaded and with Windows OCR until then; choosing one of the two keeps it. **Windows OCR** uses Windows-installed language packs; install missing OCR languages in Windows Settings. **DesktopTools OCR pack** uses optional models (about 13–21 MB per alphabet) that read small text more accurately; its language list shows the Latin, Cyrillic and Chinese/Japanese alphabets. **Download** asks you to accept each missing model's licence first and then downloads it from the publisher; nothing is downloaded before you accept. Until the pack is downloaded, or if it is damaged, text is read with Windows OCR and the result says so. The choice applies to Scan screen text and Extract text too. Details, sizes and accuracy: [Optional AI models](ai-models.md#ocr-pack). Region selection follows the capture monitor setting, including the default all-monitor desktop. Escape cancels region selection and prior drawing mode is restored. Freeze-frame content is ignored for screen-text recognition: it reads the live desktop. DesktopTools control windows are temporarily hidden while reading pixels.
 
@@ -10,7 +33,7 @@ The processing indicator pulses only while work is active and visible, and respe
 
 ## Translation limits
 
-Translation runs on the CPU without network requests or accounts. Both directions are bundled (about 228 MB including model support files). Input is limited to 20,000 characters and 256 tokens per sentence part; generated output is capped at 256 tokens per part. Over-limit output is rejected rather than presented as complete. Paragraph separators are retained. A progress bar under the text shows how far a long passage is; Cancel stops it. Each sentence part is translated with beam search (the publisher's beam count, at most 4), which on the Intel Core i5-11600K, 16 GB RAM, Windows 11 Pro build 26300.9711 development PC (ONNX Runtime 1.31.1 CPU) scored slightly better than the earlier greedy search on 40 own-written sentence pairs each way (chrF: English→Russian 69.7 → 70.2, Russian→English 72.9 → 74.0) at about 1.45 times the time. Translation works sentence by sentence and can mistranslate ambiguous words, names, numbers or technical terms. Review output; it is not professional translation.
+Translation runs on the CPU without network requests or accounts. Both directions are bundled (about 228 MB including model support files). Input is limited to 20,000 characters and 256 tokens per sentence part; generated output is capped at 256 tokens per part. Over-limit output is rejected rather than presented as complete. Paragraph separators are retained. A progress bar under the text shows how far a long passage is; Cancel stops it. Each sentence part is translated with beam search (the publisher's beam count, at most 4), which on the Intel Core i5-11600K, 16 GB RAM, Windows 11 Pro build 26300.9711 development PC (ONNX Runtime 1.31.1 CPU) scored slightly better than the earlier greedy search on 40 own-written sentence pairs each way (chrF: English→Russian 69.7 → 70.2, Russian→English 72.9 → 74.0) at about 2.05 times the time. Translation works sentence by sentence and can mistranslate ambiguous words, names, numbers or technical terms. Review output; it is not professional translation.
 
 The encoder and decoder of a direction (four models for a direction translated through English) stay loaded for 60 seconds after the last translation, so repeated requests do not reload them, and are then released. Quit releases them at once; removing a translation pack releases its models. Requests are serialized and stale UI results are discarded. On the development PC: three sentences 0.8 s with the models loaded; 1,980 characters about 22 s; 20,000 characters about 3.6 minutes.
 
@@ -20,7 +43,7 @@ The encoder and decoder of a direction (four models for a direction translated t
 
 Run `./scripts/fetch-translation-models.ps1` before building from a clean checkout. ONNX weights are excluded from Git history; the script fetches only pinned manifest URLs and verifies SHA256. Portable users need no separate .NET installation; English–Russian models are included, while other translation directions and the OCR pack are optional downloads. Package creation checks every model asset and required notices. CI downloads the pinned models before building.
 
-Attribution and licenses: `Assets/Translation/ATTRIBUTION.md`. EN→RU model: Apache-2.0; RU→EN: CC BY 4.0. Conversion/quantization by Xenova. ONNX Runtime and Microsoft.ML.Tokenizers are MIT. App source remains MIT.
+See the translation credits in [third-party notices](../THIRD-PARTY-NOTICES.md). EN→RU model: Apache-2.0; RU→EN: CC BY 4.0. Conversion/quantization by Xenova. ONNX Runtime and Microsoft.ML.Tokenizers are MIT. App source remains MIT.
 
 ## Verification
 

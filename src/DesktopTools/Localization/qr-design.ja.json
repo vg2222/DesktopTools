@@ -1,0 +1,11 @@
+{
+  "Extra round": "強い丸み",
+  "QR foreground": "QRコードの前景色",
+  "Module style": "モジュールの形状",
+  "Error correction": "誤り訂正レベル",
+  "Square": "四角形",
+  "Soft corners": "緩やかな角丸",
+  "Dots": "ドット",
+  "PNG size": "PNGサイズ",
+  "Choose a darker foreground and a lighter background so the code can be scanned.": "コードを読み取れるよう、前景色を濃くし、背景色を明るくしてください。"
+}

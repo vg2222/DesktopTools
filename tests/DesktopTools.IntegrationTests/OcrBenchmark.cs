@@ -17,8 +17,8 @@ using DesktopTools.Extras;
 
 /// <summary>
 /// Wide OCR benchmark on text drawn the way real programs draw it (GDI ClearType, coloured sub-pixel edges): many fonts, sizes, weights,
-/// colour schemes and everyday user-interface phrases. Reports how often a phrase comes back exactly right, per size, scheme and font,
-/// and lists the worst misreadings. Knobs: OCR_BENCH_IMAGES (default 120), OCR_BENCH_SEED (default 7), OCR_BENCH_MODES (comma list).
+/// colour schemes and everyday user-interface phrases. Reports phrase hits, whole-image transcription and the worst misreadings.
+/// Knobs: OCR_BENCH_IMAGES (default 120), OCR_BENCH_SEED (default 7), OCR_BENCH_MODES (single,current,auto,pack).
 /// </summary>
 internal static class OcrBenchmark
 {
@@ -141,13 +141,14 @@ internal static class OcrBenchmark
     {
         public int Phrases, Exact; public double Score;
         public void Add(double score) { Phrases++; if (score >= 1) Exact++; Score += score; }
-        public override string ToString() => $"{Exact * 100.0 / Math.Max(1, Phrases),5:0.0}% exact  {Score * 100.0 / Math.Max(1, Phrases),5:0.0}% chars  ({Phrases})";
+        public override string ToString() => $"{Exact * 100.0 / Math.Max(1, Phrases),5:0.0}% hits  {Score * 100.0 / Math.Max(1, Phrases),5:0.0}% chars  ({Exact}/{Phrases})";
     }
 
     private static Func<BitmapSource, string, Task<string>> Mode(string name)
     {
         if (name == "single") return (image, tag) => LocalOcr.RecognizeSinglePassAsync(image, tag);
         if (name == "current") return (image, tag) => LocalOcr.RecognizeAsync(image, tag);
+        if (name == "auto") return (image, _) => LocalOcr.RecognizeAsync(image, LocalOcr.AutomaticTag);
         // The optional OCR pack, called directly so a missing pack fails instead of falling back to Windows OCR.
         if (name == "pack") return async (image, tag) => OcrEnhancer.Compose(OcrEnhancer.Lines(
             await OcrPackEngine.RecognizeWordsAsync(image, DesktopTools.Core.OcrPackPipeline.ScriptForLanguage(tag), System.Threading.CancellationToken.None)));
@@ -163,11 +164,16 @@ internal static class OcrBenchmark
     {
         int images = int.TryParse(Environment.GetEnvironmentVariable("OCR_BENCH_IMAGES"), out int n) ? n : 120;
         int seed = int.TryParse(Environment.GetEnvironmentVariable("OCR_BENCH_SEED"), out int s) ? s : 7;
-        string[] modes = (Environment.GetEnvironmentVariable("OCR_BENCH_MODES") ?? "single,current").Split(',', StringSplitOptions.RemoveEmptyEntries);
-        var languages = LocalOcr.Languages;
-        var english = LocalOcr.SelectLanguage(languages, "en-US") ?? throw new Exception("No English OCR language installed");
-        var russian = languages.FirstOrDefault(l => l.Tag.StartsWith("ru", StringComparison.OrdinalIgnoreCase));
-        var samples = Build(images, seed);
+        string[] modes = (Environment.GetEnvironmentVariable("OCR_BENCH_MODES") ?? "single,current").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (images < 1 || modes.Length == 0) throw new ArgumentException("Choose at least one OCR image and mode.");
+        bool windows = modes.Any(mode => mode != "pack");
+        var languages = windows ? LocalOcr.Languages : [];
+        string? english = windows ? OcrQualityChecks.InstalledTag(languages, "en-US") : "en-US";
+        string? russian = windows ? OcrQualityChecks.InstalledTag(languages, "ru-RU") : "ru-RU";
+        // Every mode must read the same images. Pack-only runs do not depend on Windows language components.
+        var samples = Build(images, seed).Where(sample => (sample.Russian ? russian : english) != null).ToArray();
+        if (samples.Length == 0) throw new Exception("No matching OCR languages installed for this sample.");
+        if (samples.Length != images) Console.WriteLine($"NOT TESTED {images - samples.Length} images without matching Windows OCR languages.");
         string? packRoot = null; IDisposable? packs = null;
         if (modes.Contains("pack"))
         {
@@ -177,7 +183,7 @@ internal static class OcrBenchmark
         }
         try
         {
-        Console.WriteLine($"Benchmark: {samples.Count} images, {samples.Sum(x => x.Lines.Length)} phrases, seed {seed}, language {english.Name}");
+        Console.WriteLine($"Benchmark: {samples.Length} images, {samples.Sum(x => x.Lines.Length)} phrases, seed {seed}, languages {english} {russian}");
         string folder = Path.Combine(Environment.CurrentDirectory, "ocr-bench"); Directory.CreateDirectory(folder);
         var report = new System.Text.StringBuilder();
         var bestScores = new Dictionary<(int, string), double>();   // oracle: the best reading any mode produced for every phrase
@@ -186,18 +192,26 @@ internal static class OcrBenchmark
         {
             var read = Mode(modeName);
             var total = new Tally(); var bySize = new SortedDictionary<int, Tally>(); var byScheme = new SortedDictionary<string, Tally>(); var byFont = new SortedDictionary<string, Tally>();
+            var byLanguage = new SortedDictionary<string, Tally>();
+            int exactImages = 0;
+            double imageAccuracy = 0;
             var failures = new List<(double Score, string Truth, string Got, Sample Sample)>();
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            for (int index = 0; index < samples.Count; index++)
+            for (int index = 0; index < samples.Length; index++)
             {
                 var sample = samples[index];
-                var language = sample.Russian ? russian : english; if (language == null) continue;
-                string text = await read(sample.Image, language.Tag);
+                string language = (sample.Russian ? russian : english)!;
+                string text = await read(sample.Image, language);
+                string expected = Normalize(string.Join(" ", sample.Lines)), actual = Normalize(text);
+                if (expected == actual) exactImages++;
+                imageAccuracy += Math.Max(0, 1 - Distance(expected, actual) / (double)expected.Length);
+                if (!byLanguage.TryGetValue(language, out var languageTally)) byLanguage[language] = languageTally = new();
                 var outputLines = text.Split('\n').Select(l => l.Trim('\r')).Where(l => l.Length > 0).ToArray();
                 foreach (string phrase in sample.Lines)
                 {
                     double score = LineScore(phrase, outputLines);
                     total.Add(score);
+                    languageTally.Add(score);
                     if (!bestScores.TryGetValue((index, phrase), out double seen) || score > seen) bestScores[(index, phrase)] = score;
                     if (!bySize.TryGetValue(sample.Size, out var a)) bySize[sample.Size] = a = new(); a.Add(score);
                     if (!byScheme.TryGetValue(sample.Scheme, out var b)) byScheme[sample.Scheme] = b = new(); b.Add(score);
@@ -211,6 +225,8 @@ internal static class OcrBenchmark
                 if (index == 0 && modeName == modes[0]) { var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(sample.Image)); using var f = File.Create(Path.Combine(folder, "first-sample.png")); enc.Save(f); }
             }
             report.AppendLine($"=== {modeName}: {total}   [{clock.Elapsed.TotalSeconds:0} s]");
+            report.AppendLine($"  whole images after whitespace normalization: {exactImages}/{samples.Length} exact, {imageAccuracy / samples.Length:P2} mean character accuracy");
+            report.AppendLine("  by language: " + string.Join("  ", byLanguage.Select(p => $"{p.Key} {p.Value}")));
             report.AppendLine("  by size:   " + string.Join("  ", bySize.Select(p => $"{p.Key}px {p.Value.Exact * 100.0 / p.Value.Phrases:0}%")));
             report.AppendLine("  by scheme: " + string.Join("  ", byScheme.Select(p => $"{p.Key} {p.Value.Exact * 100.0 / p.Value.Phrases:0}%")));
             report.AppendLine("  by font:   " + string.Join("  ", byFont.Select(p => $"{p.Key} {p.Value.Exact * 100.0 / p.Value.Phrases:0}%")));
@@ -220,7 +236,7 @@ internal static class OcrBenchmark
         }
         if (modes.Length > 1)
         {
-            for (int index = 0; index < samples.Count; index++)
+            for (int index = 0; index < samples.Length; index++)
                 foreach (string phrase in samples[index].Lines)
                     if (bestScores.TryGetValue((index, phrase), out double best)) { oracleTotal.Add(best); if (!oracleBySize.TryGetValue(samples[index].Size, out var t)) oracleBySize[samples[index].Size] = t = new(); t.Add(best); }
             report.AppendLine($"=== oracle (best of {modes.Length} readings per phrase): {oracleTotal}");

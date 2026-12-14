@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media.Animation;
@@ -16,30 +17,38 @@ internal sealed partial class MainWindow
     {
         updateIndicator = Ui.Button(L.T("Update available"), () => { settingsTab = "Updates"; Navigate("Settings"); });
         updateIndicator.Tag = "update-indicator"; updateIndicator.HorizontalContentAlignment = HorizontalAlignment.Left;
-        updateIndicator.Margin = new Thickness(0, 4, 0, 0); footer.Children.Add(updateIndicator);
+        updateIndicator.Margin = new Thickness(0, 0, 0, 14);
+        updateIndicator.Padding = new Thickness(16, 12, 16, 12);
+        updateIndicator.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        footer.Children.Add(updateIndicator);
         controller.UpdateChanged += RefreshUpdateUi; Closed += (_, _) => controller.UpdateChanged -= RefreshUpdateUi;
         RefreshUpdateUi();
     }
     private FrameworkElement UpdateCard(bool preferences)
     {
         var body = new StackPanel();
-        var heading = new StackPanel { Orientation = Orientation.Horizontal };
-        var icon = Ui.Icon("Refresh", 22); icon.Margin = new Thickness(0, 0, 12, 0); heading.Children.Add(icon);
-        heading.Children.Add(Ui.Text(L.T("Updates"), 20, true)); body.Children.Add(heading);
-        var intro = Ui.Text(L.T("Stable releases from GitHub. Notes and settings are kept when updating."), 12, muted: true);
-        intro.Margin = new Thickness(0, 8, 0, 20); body.Children.Add(intro);
+        var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
+        var icon = DialogPresentation.Symbol("Refresh", 42, "AccentOnSurface"); icon.Margin = new Thickness(0, 0, 12, 0);
+        DockPanel.SetDock(icon, Dock.Left); heading.Children.Add(icon);
+        var headingLabels = new StackPanel();
+        headingLabels.Children.Add(Ui.Text(L.T("Updates"), 22, true));
+        var intro = Ui.Text(L.T("Stable releases from GitHub. Notes and settings are kept when updating."), 13, muted: true);
+        intro.Margin = new Thickness(0, 3, 0, 0); headingLabels.Children.Add(intro);
+        heading.Children.Add(headingLabels); body.Children.Add(heading);
 
-        var overview = new Grid { Margin = new Thickness(0, 0, 0, 18) };
+        var overview = new Grid();
         overview.ColumnDefinitions.Add(new ColumnDefinition()); overview.ColumnDefinitions.Add(new ColumnDefinition());
         var installed = new StackPanel { Margin = new Thickness(0, 0, 16, 0) };
         installed.Children.Add(Ui.Text(L.T("Installed version"), 11, muted: true));
-        installed.Children.Add(Ui.Text(AppController.CurrentVersion, 18, true)); overview.Children.Add(installed);
+        var installedVersion = VersionValue(AppController.CurrentVersion);
+        installed.Children.Add(installedVersion); overview.Children.Add(installed);
         var latest = new StackPanel(); latest.Children.Add(Ui.Text(L.T("Available version"), 11, muted: true));
-        updateVersionText = Ui.Text("—", 18, true); latest.Children.Add(updateVersionText); Grid.SetColumn(latest, 1); overview.Children.Add(latest);
-        var versionSurface = new Border { Child = overview, Padding = new Thickness(18, 15, 18, 0), CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 0, 16) };
-        versionSurface.SetResourceReference(Border.BackgroundProperty, "Field"); body.Children.Add(versionSurface);
+        updateVersionText = VersionValue("—"); latest.Children.Add(updateVersionText); Grid.SetColumn(latest, 1); overview.Children.Add(latest);
+        var versionSurface = DialogPresentation.Panel(overview, new Thickness(16), "Field");
+        versionSurface.Margin = new Thickness(0, 0, 0, 14); body.Children.Add(versionSurface);
 
         updateStatusText = Ui.Text("", 13, true); updateStatusText.Tag = "update-status";
+        AutomationProperties.SetLiveSetting(updateStatusText, AutomationLiveSetting.Polite);
         updateStatusText.Margin = new Thickness(0, 0, 0, 10); body.Children.Add(updateStatusText);
         updateProgressBar = NotificationSurface.CreateProgressBar(0, null);
         updateProgressBar.Margin = new Thickness(0, 0, 0, 14);
@@ -61,16 +70,37 @@ internal sealed partial class MainWindow
             var interval = Ui.Choice(labels, labels[Math.Max(0, selected)], value => Change(s => s.UpdateCheckHours = hours[Array.IndexOf(labels, value)]));
             interval.Tag = "update-interval";
             body.Children.Add(Ui.Row(L.T("Check interval"), null, interval));
+            foreach (Grid row in body.Children.OfType<Grid>()) BindSetting(L.T("Updates"), row);
         }
         RefreshUpdateUi(); return Ui.Card(body);
     }
+
+    private static TextBlock VersionValue(string value)
+    {
+        var version = Ui.Text(value, 18, true);
+        version.Margin = new Thickness(0, 5, 0, 0);
+        version.SetResourceReference(TextBlock.FontFamilyProperty, "MonoFont");
+        return version;
+    }
+
     private void RefreshUpdateUi()
     {
+        RefreshNotificationUpdate();
+        if (currentPage == "Notifications" && renderedSafeSecurityRelease != controller.SafeSecurityReleaseAvailable)
+            RenderNewsContent();
         bool available = controller.AvailableUpdate != null;
         if (updateIndicator != null)
         {
             updateIndicator.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
-            updateIndicator.Content = Ui.IconLabel("Refresh", L.T(controller.DownloadingUpdate ? "Updating…" : "Update available"));
+            if (controller.AvailableUpdate is { } release)
+            {
+                var row = new DockPanel();
+                var action = Ui.Text(controller.DownloadingUpdate ? $"{controller.UpdateDownloadProgress:P0}" : L.T("View details"), 13, true);
+                DockPanel.SetDock(action, Dock.Right);
+                row.Children.Add(action);
+                row.Children.Add(Ui.IconLabel("Refresh", L.T(controller.DownloadingUpdate ? "Updating…" : "Update available") + "  ·  " + release.Version, 18));
+                updateIndicator.Content = row;
+            }
         }
         if (updateStatusText != null) updateStatusText.Text = L.T(controller.UpdateStatus);
         if (updateVersionText != null) updateVersionText.Text = controller.AvailableUpdate?.Version ?? "—";
@@ -81,6 +111,7 @@ internal sealed partial class MainWindow
             double target = Math.Clamp(controller.UpdateDownloadProgress, 0, 1);
             updateProgressBar.BeginAnimation(RangeBase.ValueProperty, null);
             updateProgressBar.Value = target;
+            AutomationProperties.SetHelpText(updateProgressBar, $"{Math.Round(target * 100)}%");
             if (Motion.Enabled && controller.DownloadingUpdate && Math.Abs(target - from) > .001)
                 updateProgressBar.BeginAnimation(RangeBase.ValueProperty,
                     new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(200))

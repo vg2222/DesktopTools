@@ -1,0 +1,19 @@
+{
+  "Previous match": "Önceki eşleşme",
+  "Next match": "Sonraki eşleşme",
+  "Match case": "Büyük/küçük harfe duyarlı",
+  "Replace all": "Tümünü değiştir",
+  "Replacement is too large.": "Değiştirme sonucu çok büyük.",
+  "Word wrap": "Sözcük kaydırma",
+  "Zoom in": "Yakınlaştır",
+  "Zoom out": "Uzaklaştır",
+  "Reset zoom": "Yakınlaştırmayı sıfırla",
+  "Ln {0}, Col {1}": "Satır {0}, sütun {1}",
+  "Text editor": "Metin düzenleyici",
+  "Find text": "Metin bul",
+  "Text not found.": "Metin bulunamadı.",
+  "Markdown preview": "Markdown önizlemesi",
+  "Too large for preview.": "Metin önizleme için çok uzun.",
+  "Only open files from sources you trust. Continue?": "Yalnızca güvendiğiniz kaynaklardan gelen dosyaları açın. Devam edilsin mi?",
+  "Cannot open file. Use local MD, TXT or LOG, up to 1 MB, UTF-8 or UTF-16 with BOM and consistent line endings.": "Dosya açılamadı. En fazla 1 MB, UTF-8 veya BOM içeren UTF-16 kodlamalı ve tutarlı satır sonlarına sahip yerel bir MD, TXT ya da LOG dosyası seçin."
+}

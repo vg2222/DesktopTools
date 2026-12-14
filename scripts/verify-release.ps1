@@ -25,6 +25,12 @@ foreach ($name in $expected) {
         throw "Release asset failed integrity verification: $name"
     }
 }
+if ($metadata.recorderSha256 -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Release metadata lacks the patched recorder SHA-256.' }
+$verifyRecorder = Join-Path $PSScriptRoot 'verify-recorder-backend.ps1'
+$null = & $verifyRecorder -Archive (Join-Path $bundle $expected[1]) -ExpectedHash $metadata.recorderSha256
+if ($env:RecorderBackendPath) {
+    $null = & $verifyRecorder -Path $env:RecorderBackendPath -ExpectedHash $metadata.recorderSha256
+}
 if ($metadata.sourceModified -or !$metadata.commit) {
     Write-Warning 'Bundle records uncommitted source. This verifies integrity, not final release provenance.'
 }

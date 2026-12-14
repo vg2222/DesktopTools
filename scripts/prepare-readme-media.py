@@ -3,11 +3,13 @@
 Run the integration harness with --github-gallery first so the gallery shows the current interface.
 The animated hero has its own script, scripts/make-readme-hero.py.
 """
+import os
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets/readme"
+GALLERY = Path(os.environ.get("GALLERY_OUT", ROOT / "docs/screenshots/gallery"))
 OUT.mkdir(parents=True, exist_ok=True)
 
 
@@ -29,7 +31,7 @@ for source, name in (
     ("05-screenshot-editor-dark.png", "editor.png"),
     ("09-screen-recorder-dark.png", "recorder.png"),
 ):
-    with Image.open(ROOT / "docs/screenshots/gallery" / source) as image:
+    with Image.open(GALLERY / source) as image:
         rounded(image).save(OUT / name, optimize=True)
 
 print("Created three rounded PNGs in assets/readme. The animated hero is built by scripts/make-readme-hero.py.")

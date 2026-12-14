@@ -1,4 +1,10 @@
 {
+  "Recent": "Recenti",
+  "Select screenshot": "Seleziona schermata",
+  "Add selected": "Aggiungi selezione",
+  "First step": "Primo passaggio",
+  "Last step": "Ultimo passaggio",
+  "Restore removed step": "Ripristina il passaggio rimosso",
   "Add marker": "Aggiungi indicatore",
   "Recording markers": "Indicatori di registrazione",
   "Recording saved, but markers could not be saved for later: ": "Registrazione salvata, ma non è stato possibile salvare gli indicatori per dopo: ",

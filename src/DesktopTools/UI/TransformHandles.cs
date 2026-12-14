@@ -17,6 +17,9 @@ internal sealed class TransformHandles : FrameworkElement
     private TransformHandle active;
     private Rect initial;
     private Point origin;
+    private static readonly Pen OuterLine = new(Brushes.Black, 3.5);
+    private static readonly Pen InnerLine = new(Brushes.WhiteSmoke, 1.5);
+    private static readonly Pen HandleLine = new(Brushes.Black, 1);
     internal bool IsDragging => active != TransformHandle.None;
     public TransformHandles() { Focusable = true; Cursor = Cursors.Cross; }
     private static (TransformHandle Handle, Point Point)[] Points(Rect rect) =>
@@ -35,8 +38,9 @@ internal sealed class TransformHandles : FrameworkElement
             var outside = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(Bounds), new RectangleGeometry(Selection));
             dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(125, 0, 0, 0)), null, outside);
         }
-        var outline = new Pen(Brushes.DodgerBlue, 2); dc.DrawRectangle(null, outline, Selection);
-        foreach (var (_, point) in Points(Selection)) dc.DrawRectangle(Brushes.White, outline, new Rect(point.X - 4, point.Y - 4, 8, 8));
+        dc.DrawRectangle(null, OuterLine, Selection);
+        dc.DrawRectangle(null, InnerLine, Selection);
+        foreach (var (_, point) in Points(Selection)) dc.DrawRoundedRectangle(Brushes.WhiteSmoke, HandleLine, new Rect(point.X - 4, point.Y - 4, 8, 8), 1.5, 1.5);
     }
     internal bool BeginDrag(Point point)
     {

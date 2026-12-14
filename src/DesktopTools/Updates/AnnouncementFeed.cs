@@ -7,13 +7,28 @@ using DesktopTools.Localization;
 
 namespace DesktopTools.Updates;
 
+internal sealed record AnnouncementButton(IReadOnlyDictionary<string, string> Label, Uri Url)
+{
+    internal string LocalLabel => Label.TryGetValue(L.Language, out var value) ? value : Label["en"];
+}
+
 internal sealed record Announcement(string Id, string Kind, DateTimeOffset PublishedUtc,
     IReadOnlyDictionary<string, string> Title, IReadOnlyDictionary<string, string> Message,
     Uri? Url, string? MinimumSafeVersion)
 {
+    internal IReadOnlyList<AnnouncementButton> Buttons { get; init; } = [];
     internal bool IsSecurity => Kind == "security";
     internal string LocalTitle => Title.TryGetValue(L.Language, out var value) ? value : Title["en"];
-    internal string LocalMessage => Message.TryGetValue(L.Language, out var value) ? value : Message["en"];
+    internal string LocalMessage
+    {
+        get
+        {
+            string text = Message.TryGetValue(L.Language, out var value) ? value : Message["en"];
+            // 1.x joins the title and message in one text block. In 2.0 the
+            // separate title already supplies spacing. Keep internal Markdown breaks.
+            return text.StartsWith('\n') ? text[1..] : text;
+        }
+    }
     internal bool Affects(string version) => IsSecurity && MinimumSafeVersion != null &&
         GitHubReleaseClient.IsNewer(MinimumSafeVersion, version);
 }
@@ -39,20 +54,29 @@ internal sealed record AnnouncementFeed(IReadOnlyList<Announcement> Items)
             if (!Regex.IsMatch(id, "^[a-z0-9][a-z0-9-]{0,79}$") || !ids.Add(id))
                 throw new InvalidDataException("Invalid or duplicate announcement ID.");
             string kind = Required(entry, "kind", 16);
-            if (kind is not ("news" or "security")) throw new InvalidDataException("Invalid announcement kind.");
+            if (kind is not ("news" or "warning" or "error" or "security")) throw new InvalidDataException("Invalid announcement kind.");
             var published = DateTimeOffset.Parse(Required(entry, "publishedUtc", 40),
                 System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal);
             if (published > now.AddDays(1)) throw new InvalidDataException("Announcement date is in the future.");
             var title = Localized(entry, "title", 100);
             var message = Localized(entry, "message", 500);
-            Uri? url = null;
-            if (entry.TryGetProperty("url", out var link) && link.ValueKind != JsonValueKind.Null)
+            Uri? url = entry.TryGetProperty("url", out var link) && link.ValueKind != JsonValueKind.Null
+                ? RequiredLink(link.GetString()) : null;
+            var buttons = new List<AnnouncementButton>();
+            if (entry.TryGetProperty("buttons", out var actions))
             {
-                string value = link.GetString() ?? "";
-                if (!Uri.TryCreate(value, UriKind.Absolute, out url) || url.Scheme != "https" ||
-                    url.Host != "github.com" || !(url.AbsoluteUri == GitHubReleaseClient.RepositoryUrl ||
-                    url.AbsoluteUri.StartsWith(GitHubReleaseClient.RepositoryUrl + "/", StringComparison.Ordinal)))
-                    throw new InvalidDataException("Announcement link must stay in the DesktopTools repository.");
+                if (actions.ValueKind != JsonValueKind.Array || actions.GetArrayLength() > 3)
+                    throw new InvalidDataException("An announcement supports up to three buttons.");
+                foreach (var action in actions.EnumerateArray())
+                {
+                    if (action.ValueKind != JsonValueKind.Object || !action.TryGetProperty("label", out _) ||
+                        !action.TryGetProperty("url", out var target) || target.ValueKind != JsonValueKind.String)
+                        throw new InvalidDataException("Invalid announcement button.");
+                    var labels = Localized(action, "label", 36);
+                    if (labels.Values.Any(text => text.Contains('\n')))
+                        throw new InvalidDataException("Button labels must fit on one line.");
+                    buttons.Add(new(labels, RequiredLink(target.GetString())));
+                }
             }
             string? safeVersion = null;
             if (kind == "security")
@@ -65,10 +89,23 @@ internal sealed record AnnouncementFeed(IReadOnlyList<Announcement> Items)
             else if (entry.TryGetProperty("expiresUtc", out var expiry) && expiry.ValueKind == JsonValueKind.String &&
                      DateTimeOffset.Parse(expiry.GetString()!, System.Globalization.CultureInfo.InvariantCulture,
                          System.Globalization.DateTimeStyles.AssumeUniversal) <= now) continue;
-            items.Add(new Announcement(id, kind, published, title, message, url, safeVersion));
+            items.Add(new Announcement(id, kind, published, title, message, url, safeVersion) { Buttons = buttons });
         }
         return new(items.OrderByDescending(item => item.PublishedUtc).ToArray());
     }
+
+    internal static Uri? RepositoryLink(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 2048 || value.Any(char.IsControl) ||
+            !Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            uri.Host != "github.com" || !uri.IsDefaultPort || uri.UserInfo.Length != 0) return null;
+        string repository = GitHubReleaseClient.RepositoryUrl;
+        return uri.GetLeftPart(UriPartial.Path) == repository ||
+            uri.AbsoluteUri.StartsWith(repository + "/", StringComparison.Ordinal) ? uri : null;
+    }
+
+    private static Uri RequiredLink(string? value) => RepositoryLink(value) ??
+        throw new InvalidDataException("Announcement link must stay in the DesktopTools repository.");
 
     private static string Required(JsonElement entry, string name, int maximum)
     {

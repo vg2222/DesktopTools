@@ -33,5 +33,7 @@
   "The background update could not be completed. Your previous installation was kept where possible.": "Arka plan güncellemesi tamamlanamadı. Önceki kurulumunuz mümkün olduğunca korundu.",
   "Starts after mouse or keyboard activity. Pauses while you interact with a notification.": "Fare veya klavye etkinliğinden sonra başlar. Bir bildirimle etkileşirken duraklar.",
   "DesktopTools will download the update, close and restart. Unsaved edits and current drawings will be lost. Saved notes and settings will be kept.": "DesktopTools güncellemeyi indirecek, kapanacak ve yeniden başlayacak. Kaydedilmemiş düzenlemeler ve geçerli çizimler kaybolur. Kayıtlı notlar ve ayarlar korunur.",
-  "This portable copy will close after downloading. Setup will open so you can install DesktopTools. Unsaved edits and current drawings will be lost; saved notes and settings will be kept.": "Bu taşınabilir kopya indirmeden sonra kapanacak. DesktopTools’u kurabilmeniz için kurulum açılacak. Kaydedilmemiş düzenlemeler ve geçerli çizimler kaybolur; kayıtlı notlar ve ayarlar korunur."
+  "DesktopTools will update in this folder and restart as a portable app. Unsaved edits and drawings will be lost. Saved notes and settings will be kept.": "DesktopTools bu klasörde güncellenip taşınabilir modda yeniden başlatılacak. Kaydedilmemiş değişiklikler ve çizimler kaybolacak. Kayıtlı notlar ve ayarlar korunacak.",
+  "This folder contains extra or changed files. Extract the latest portable ZIP into a new folder to update safely.": "Bu klasörde ek veya değiştirilmiş dosyalar var. En yeni taşınabilir ZIP dosyasını yeni bir klasöre çıkarın.",
+  "Dismiss": "Kapat"
 }

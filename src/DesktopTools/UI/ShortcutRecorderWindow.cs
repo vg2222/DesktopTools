@@ -1,5 +1,6 @@
 using DesktopTools.Localization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using DesktopTools.Native;
@@ -8,7 +9,7 @@ namespace DesktopTools.UI;
 
 internal sealed class ShortcutRecorderWindow : Window
 {
-    private readonly ContentControl preview = new();
+    private readonly ContentControl preview = new() { Focusable = true };
     private readonly TextBlock status = Ui.Text(L.T("Press your new shortcut now."), 13, muted: true);
     private readonly TextBlock error = Ui.Text("", 12);
     private readonly Button saveButton;
@@ -28,15 +29,12 @@ internal sealed class ShortcutRecorderWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
         Motion.WindowEntrance(this);
 
-        var panel = new StackPanel { Margin = new Thickness(4) };
-        var heading = new DockPanel();
-        var close = Ui.IconButton("Close", L.T("Close shortcut recorder"), Close); close.Margin = new Thickness(12, 0, 0, 0);
-        DockPanel.SetDock(close, Dock.Right); heading.Children.Add(close);
-        var title = Ui.Text(L.T("Record shortcut"), 24, true);
-        title.MouseLeftButtonDown += (_, e) => { if (!Embedded && e.ButtonState == MouseButtonState.Pressed) DragMove(); };
-        heading.Children.Add(title); panel.Children.Add(heading);
-        var currentLabel = Ui.Text(L.T("Current shortcut"), 12, muted: true); currentLabel.Margin = new Thickness(0, 16, 0, 6); panel.Children.Add(currentLabel);
-        panel.Children.Add(Ui.Shortcut(current));
+        var panel = new StackPanel();
+        var heading = DialogPresentation.Header(this, Title, "Shortcuts", L.T("Close shortcut recorder"));
+        var currentRow = new StackPanel();
+        var currentLabel = Ui.Text(L.T("Current shortcut"), 12, muted: true);
+        currentLabel.Margin = new Thickness(0, 0, 0, 6);
+        currentRow.Children.Add(currentLabel); currentRow.Children.Add(Ui.Shortcut(current));
         if (!allowUnmodified && HotkeyGesture.TryParse(current, out var gesture, out _))
         {
             var choices = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
@@ -48,16 +46,25 @@ internal sealed class ShortcutRecorderWindow : Window
                 choice.Tag = "suggest-" + label; choice.Margin = new Thickness(0, 0, 6, 6);
                 choices.Children.Add(choice);
             }
-            panel.Children.Add(choices);
+            currentRow.Children.Add(choices);
         }
-        status.Margin = new Thickness(0, 22, 0, 12); panel.Children.Add(status);
-        preview.Content = Ui.Text(L.T("Waiting for keys…"), 16, true); preview.MinHeight = 44; panel.Children.Add(preview);
-        error.Margin = new Thickness(0, 8, 0, 12); error.Visibility = Visibility.Collapsed; panel.Children.Add(error);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0) };
+        panel.Children.Add(DialogPresentation.Panel(currentRow, new Thickness(12), "Card"));
+        status.Margin = new Thickness(0, 14, 0, 6);
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        panel.Children.Add(status);
+        preview.Content = Ui.Text(L.T("Waiting for keys…"), 16, true);
+        AutomationProperties.SetName(preview, L.T("Record shortcut"));
+        var previewSurface = DialogPresentation.Panel(preview, new Thickness(12), "Field", "Accent");
+        previewSurface.MinHeight = 50; panel.Children.Add(previewSurface);
+        error.Margin = new Thickness(0, 8, 0, 0); error.Visibility = Visibility.Collapsed;
+        error.SetResourceReference(TextBlock.ForegroundProperty, "Danger");
+        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
+        panel.Children.Add(error);
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         actions.Children.Add(Ui.Button(L.T("Record again"), () =>
         {
             recording = true; candidate = null; saveButton!.IsEnabled = false; error.Visibility = Visibility.Collapsed;
-            status.Text = L.T("Press your new shortcut now."); preview.Content = Ui.Text(L.T("Waiting for keys…"), 16, true); Focus();
+            status.Text = L.T("Press your new shortcut now."); preview.Content = Ui.Text(L.T("Waiting for keys…"), 16, true); preview.Focus();
         }));
         saveButton = Ui.Button(L.T("Save"), () =>
         {
@@ -66,10 +73,11 @@ internal sealed class ShortcutRecorderWindow : Window
             error.Text = lastError?.Invoke() ?? L.T("This shortcut could not be saved. Your current shortcut is unchanged.");
             error.Visibility = Visibility.Visible;
         }, true);
-        saveButton.IsEnabled = false; saveButton.IsDefault = false; actions.Children.Add(saveButton);
-        actions.Children.Add(Ui.Button(L.T("Cancel"), () => Complete(false))); panel.Children.Add(actions);
-        var scroll = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; SmoothScroll.Enable(scroll);
-        var card = Ui.Card(scroll, 28); card.Margin = new Thickness(0); card.SetResourceReference(Border.BackgroundProperty, "Surface"); Content = card;
+        saveButton.IsEnabled = false; saveButton.IsDefault = false; saveButton.Margin = new Thickness(0);
+        actions.Children.Add(Ui.Button(L.T("Cancel"), () => Complete(false), ButtonKind.Ghost));
+        actions.Children.Add(saveButton);
+        var card = UtilityWindowChrome.DialogCard(this, heading, panel, DialogPresentation.Footer(actions), 22);
+        Content = card;
         card.PreviewKeyDown += (_, e) =>
         {
             var key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
@@ -82,7 +90,7 @@ internal sealed class ShortcutRecorderWindow : Window
             if (e.IsRepeat || ShortcutRecording.IsModifier(key)) return;
             RecordGesture(key, modifiers);
         };
-        Loaded += (_, _) => Focus();
+        Loaded += (_, _) => preview.Focus();
     }
     internal void RecordGesture(Key key, ModifierKeys modifiers)
     {

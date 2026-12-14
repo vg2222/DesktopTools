@@ -14,7 +14,7 @@ using DesktopTools.UI;
 namespace DesktopTools.Extras;
 
 /// <summary>A local, single-clip editor. Edited playback uses the same render path as export.</summary>
-internal sealed class VideoEditorWindow : Window, IUnsavedWork
+internal sealed class VideoEditorWindow : ToolWorkspaceWindow, IUnsavedWork
 {
     private readonly Action<string> report;
     private readonly Func<string, IReadOnlyList<RecordingMarker>> loadMarkers;
@@ -36,6 +36,9 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
     private readonly TextBlock previewLabel = Ui.Text(L.T("Original video"), 13, true);
     private readonly TextBlock status = Ui.Text(L.T("Trim, remove a section, crop, rotate, and save a copy."), 12, muted: true);
     private readonly Button empty;
+    private readonly TextBlock keptDuration = Ui.Text("", 13, true);
+    private readonly Border importSurface;
+    private readonly DockPanel editorArea = new();
     private readonly TextBox trimStart = NumberBox(), trimEnd = NumberBox();
     private readonly TextBox cutStart = NumberBox(), cutEnd = NumberBox();
     private readonly TextBox cropX = NumberBox(), cropY = NumberBox(), cropWidth = NumberBox(), cropHeight = NumberBox();
@@ -55,7 +58,7 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
     private readonly VideoTrimTimeline timeline = new();
     private readonly TransformHandles cropHandles = new() { Visibility = Visibility.Collapsed, DimOutsideSelection = true };
     private readonly Expander cropExpander;
-    private readonly StackPanel cutFields = new() { Orientation = Orientation.Horizontal };
+    private readonly UniformGrid cutFields = new() { Columns = 2, Visibility = Visibility.Collapsed };
     private readonly ProgressBar progress = new() { Minimum = 0, Maximum = 100, Height = 3, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 5, 0, 5) };
     private readonly Button openButton, playButton, resetButton, previewButton, originalButton, exportButton, cancelButton, saveFrameButton;
     private readonly HashSet<string> scratchFiles = new(StringComparer.OrdinalIgnoreCase);
@@ -83,27 +86,34 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
     public VideoEditorWindow(Action<string> report, Func<string, IReadOnlyList<RecordingMarker>>? loadMarkers = null, TranscriptStore? transcripts = null, AppController? controller = null)
     {
         this.report = report; this.loadMarkers = loadMarkers ?? (_ => []); this.transcripts = transcripts;
-        Title = L.T("Video editor"); Width = 1120; Height = 740; MinWidth = 900; MinHeight = 600;
+        UseWorkspaceFrame = false;
+        Title = L.T("Video Editor"); Width = 1120; Height = 740; MinWidth = 900; MinHeight = 600;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.CanResize; Background = Brushes.Transparent;
         UtilityWindowChrome.EnableBackdrop(this);
 
         var root = new Grid();
-        for (int i = 0; i < 7; i++) root.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-        AddRow(root, UtilityWindowChrome.Header(this, Title, Close, L.T("Close video editor"), allowMinimize: true, allowMaximize: true), 0);
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition());
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var header = UtilityWindowChrome.Header(this, Title, Close, L.T("Close video editor"), allowMinimize: true, allowMaximize: true, icon: "Video");
+        SetWorkspaceHeader(header); AddRow(root, header, 0);
 
         var toolbar = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         openButton = Ui.Button(L.T("Open video"), async () => await OpenAsync()); openButton.Content = Ui.IconLabel("Folder", L.T("Open video")); openButton.Tag = "import-video";
-        DockPanel.SetDock(openButton, Dock.Left); toolbar.Children.Add(openButton);
+        DockPanel.SetDock(openButton, Dock.Right);
         fileLabel.TextTrimming = TextTrimming.CharacterEllipsis; fileLabel.TextWrapping = TextWrapping.NoWrap;
-        fileLabel.VerticalAlignment = VerticalAlignment.Center; toolbar.Children.Add(fileLabel);
+        fileLabel.VerticalAlignment = VerticalAlignment.Center;
         var mediaHeader = new StackPanel(); mediaHeader.Children.Add(toolbar);
         mediaHeader.Children.Add(new ScrollViewer { Content = markerBar, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        AddRow(root, mediaHeader, 1);
 
         var stage = new Grid { MinHeight = 140 };
-        empty = Ui.ImportPrompt("Video", L.T("Open video"), L.T("Choose a video to trim, crop and save a copy."), async () => await OpenAsync()); empty.Tag = "import-video-empty";
-        stage.Children.Add(media); empty.HorizontalAlignment = HorizontalAlignment.Center; empty.VerticalAlignment = VerticalAlignment.Center; stage.Children.Add(empty);
+        empty = Ui.ImportPrompt("Video", L.T("Open video"), L.T("Choose or drop a video to edit a copy."), async () => await OpenAsync()); empty.Tag = "import-video-empty";
+        stage.Children.Add(media);
+        empty.HorizontalAlignment = HorizontalAlignment.Center;
+        empty.VerticalAlignment = VerticalAlignment.Center;
+        importSurface = MediaWorkspaceLayout.Stage(empty);
+        importSurface.Margin = new Thickness(0, 0, 0, 4);
         stage.Children.Add(cropHandles); stage.SizeChanged += (_, _) => UpdateCropHandles();
         cropHandles.Changed += (rect, _) =>
         {
@@ -116,10 +126,9 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
             updating = true; cropX.Text = x.ToString(); cropY.Text = y.ToString(); cropWidth.Text = (right - x).ToString(); cropHeight.Text = (bottom - y).ToString(); updating = false; CropChanged();
         };
         var stageFrame = new Border { Child = stage, Background = Brushes.Black, CornerRadius = new CornerRadius(12), Padding = new Thickness(4) };
-        AddRow(root, stageFrame, 2);
         AutomationProperties.SetName(media, L.T("Video playback"));
 
-        var playback = new Grid { Margin = new Thickness(0, 9, 0, 12) };
+        var playback = new Grid { Margin = new Thickness(0, 4, 0, 4) };
         playback.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         playback.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         playback.ColumnDefinitions.Add(new ColumnDefinition());
@@ -130,59 +139,89 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
         Grid.SetColumn(seek, 2); playback.Children.Add(seek);
         playbackSpeed = Ui.Choice(new[] { "0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×" }, "1×",
             value => media.SpeedRatio = double.Parse(value.TrimEnd('×'), CultureInfo.InvariantCulture), translate: false);
-        playbackSpeed.Width = 88; playbackSpeed.MinWidth = 88; playbackSpeed.Margin = new Thickness(0, 0, 12, 0); playbackSpeed.ToolTip = L.T("Preview playback speed; export keeps the original speed.");
+        playbackSpeed.Width = playbackSpeed.MinWidth = 108; playbackSpeed.MinHeight = 38; playbackSpeed.Margin = new Thickness(0, 0, 12, 0); playbackSpeed.ToolTip = L.T("Preview playback speed; export keeps the original speed.");
         AutomationProperties.SetName(playbackSpeed, L.T("Preview speed")); Grid.SetColumn(playbackSpeed, 3); playback.Children.Add(playbackSpeed);
         clock.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(clock, 4); playback.Children.Add(clock);
-        AutomationProperties.SetName(seek, L.T("Playback position")); AddRow(root, playback, 3);
+        AutomationProperties.SetName(seek, L.T("Playback position"));
 
-        editPanel.ColumnDefinitions.Add(new ColumnDefinition()); editPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) }); editPanel.ColumnDefinitions.Add(new ColumnDefinition());
-        var timing = new StackPanel(); timing.Children.Add(Ui.Text(L.T("Keep range"), 15, true));
-        var trim = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
+        var timing = new StackPanel();
+        var trimHeading = new DockPanel();
+        DockPanel.SetDock(keptDuration, Dock.Right);
+        trimHeading.Children.Add(keptDuration);
+        trimHeading.Children.Add(Ui.Text(L.T("Keep range"), 15, true));
+        timing.Children.Add(trimHeading);
+        var trimHint = Ui.Text(L.T("Drag the timeline ends to keep a range. Click inside it to move the playhead."), 12, muted: true);
+        trimHint.Margin = new Thickness(0, 6, 0, 2);
+        timing.Children.Add(trimHint);
+        var trim = new UniformGrid { Columns = 2, Margin = new Thickness(-5, 12, -5, 0) };
         trim.Children.Add(Field(L.T("Start (seconds)"), trimStart)); trim.Children.Add(Field(L.T("End (seconds)"), trimEnd)); timing.Children.Add(trim);
-        var markers = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var markers = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(-3, 0, -3, 10) };
         foreach (var (label, box) in new[] { ("Start at playhead", trimStart), ("End at playhead", trimEnd) })
         {
-            var target = box; var marker = Ui.ActionButton("Timer", L.T(label), () => { if (source != null) target.Text = seek.Value.ToString("0.###", CultureInfo.CurrentCulture); }, ButtonKind.Secondary, 12);
-            marker.Margin = new Thickness(0, 0, 8, 6); marker.MinHeight = 32; marker.Padding = new Thickness(10, 4, 12, 4); markers.Children.Add(marker);
+            var target = box;
+            var marker = Ui.Button(L.T(label), () =>
+            {
+                // The timeline tracks source time even when playing a trimmed copy.
+                if (source != null) target.Text = timeline.Position.ToString("0.###", CultureInfo.CurrentCulture);
+            });
+            marker.Margin = new Thickness(3, 0, 3, 6); marker.MinHeight = 36; marker.Padding = new Thickness(4);
+            marker.Content = Ui.Text(L.T(label), 12, true);
+            markers.Children.Add(marker);
         }
         timing.Children.Add(markers);
         removeSection = Ui.Toggle(false, _ => Changed());
         timing.Children.Add(ToggleLabel(L.T("Remove a middle section"), removeSection));
-        cutFields.Margin = new Thickness(0, 6, 0, 0);
+        cutFields.Margin = new Thickness(-5, 12, -5, 0);
         cutFields.Children.Add(Field(L.T("Remove from (seconds)"), cutStart)); cutFields.Children.Add(Field(L.T("Remove to (seconds)"), cutEnd)); timing.Children.Add(cutFields);
-        editPanel.Children.Add(timing);
+        removeSection.Checked += (_, _) =>
+        {
+            cutFields.Visibility = Visibility.Visible;
+            Motion.Reveal(cutFields);
+            if (!updating) cutFields.BringIntoView();
+        };
+        removeSection.Unchecked += (_, _) => cutFields.Visibility = Visibility.Collapsed;
 
-        var frame = new StackPanel(); frame.Children.Add(Ui.Text(L.T("Crop in original pixels"), 15, true));
-        var crop = new WrapPanel { Margin = new Thickness(0, 6, 0, 6) };
-        crop.Children.Add(Field(L.T("Crop X"), cropX, 68)); crop.Children.Add(Field(L.T("Crop Y"), cropY, 68));
-        crop.Children.Add(Field(L.T("Width"), cropWidth, 80)); crop.Children.Add(Field(L.T("Height"), cropHeight, 80)); frame.Children.Add(crop);
-        var transform = new WrapPanel();
+        var frame = new StackPanel();
+        var crop = new UniformGrid { Columns = 2, Margin = new Thickness(-5, 0, -5, 0) };
+        crop.Children.Add(Field(L.T("Crop X"), cropX)); crop.Children.Add(Field(L.T("Crop Y"), cropY));
+        crop.Children.Add(Field(L.T("Width"), cropWidth)); crop.Children.Add(Field(L.T("Height"), cropHeight));
         rotation = Ui.Choice(new[] { "0°", "90°", "180°", "270°" }, "0°", _ => Changed(), translate: false);
-        rotation.MinWidth = 82; rotation.Width = 92;
-        transform.Children.Add(Field(L.T("Clockwise rotation"), rotation, 144));
         mute = Ui.Toggle(false, _ => Changed());
-        var muteRow = ToggleLabel(L.T("Mute audio"), mute); muteRow.VerticalAlignment = VerticalAlignment.Bottom; muteRow.Margin = new Thickness(0, 22, 0, 0); transform.Children.Add(muteRow); frame.Children.Add(transform);
-        Grid.SetColumn(frame, 2); editPanel.Children.Add(frame);
-        var editorScroll = new ScrollViewer { Content = editPanel, MaxHeight = 198, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        AddRow(root, editorScroll, 4);
+        var muteRow = ToggleLabel(L.T("Mute audio"), mute); muteRow.Margin = new Thickness(0, 0, 0, 12); frame.Children.Add(muteRow);
+        var editorContent = new StackPanel(); editorContent.Children.Add(editPanel);
+        var editorScroll = new ScrollViewer { Content = editorContent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        SmoothScroll.Enable(editorScroll);
 
-        var feedback = new StackPanel { Margin = new Thickness(0, 8, 0, 6) }; feedback.Children.Add(progress); feedback.Children.Add(status); AddRow(root, feedback, 5);
-        var actions = new WrapPanel();
+        var feedback = new StackPanel(); feedback.Children.Add(progress); feedback.Children.Add(status);
         resetButton = Ui.ActionButton("RotateLeft", L.T("Reset"), Reset, ButtonKind.Ghost);
         originalButton = Ui.ActionButton("Video", L.T("Show original"), ToggleBeforeAfter, ButtonKind.Ghost);
-        previewButton = Ui.Button(L.T("Update preview"), async () => await RenderAsync(previewOnly: true)); previewButton.Content = Ui.IconLabel("Refresh", L.T("Update preview"));
+        previewButton = Ui.Button(L.T("Refresh preview"), async () => await RenderAsync(previewOnly: true));
+        previewButton.Content = Ui.IconLabel("Refresh", L.T("Refresh preview"));
         exportButton = Ui.Button(L.T("Export MP4"), async () => await RenderAsync(previewOnly: false), true);
         cancelButton = Ui.ActionButton("Close", L.T("Cancel"), () => { previewPending = false; previewTimer.Stop(); operation?.Cancel(); }, ButtonKind.Ghost);
-        foreach (var button in new[] { resetButton, originalButton, previewButton, exportButton, cancelButton }) actions.Children.Add(button);
-        AddRow(root, actions, 6);
-        // Preserve the existing editing model while placing controls in the selected C composition.
-        var caption = (UIElement)root.Children[0]; root.Children.Clear(); root.RowDefinitions.Clear();
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); root.RowDefinitions.Add(new RowDefinition()); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        AddRow(root, caption, 0);
-        var workspace = new Grid(); workspace.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 350 });
+        var workspace = new Grid(); workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.7, GridUnitType.Star), MinWidth = 260 });
         workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
-        workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(transcripts != null ? 400 : 350), MinWidth = 280, MaxWidth = 580 }); AddRow(root, workspace, 1);
-        var viewer = new DockPanel { Margin = new Thickness(0, 0, 8, 0) }; DockPanel.SetDock(mediaHeader, Dock.Top); viewer.Children.Add(mediaHeader); DockPanel.SetDock(playback, Dock.Bottom); viewer.Children.Add(playback); viewer.Children.Add(stageFrame); workspace.Children.Add(viewer);
+        workspace.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 320, MaxWidth = 580 });
+        AddRow(root, editorArea, 1);
+        DockPanel.SetDock(mediaHeader, Dock.Top); editorArea.Children.Add(mediaHeader);
+        exportButton.Content = Ui.IconLabel("Save", L.T("Export MP4"), primary: true); exportButton.MinHeight = 37;
+        DockPanel.SetDock(exportButton, Dock.Right); toolbar.Children.Add(exportButton); toolbar.Children.Add(openButton);
+        var identity = Ui.Icon("Video", 22); identity.Margin = new Thickness(4, 0, 9, 0); DockPanel.SetDock(identity, Dock.Left); toolbar.Children.Add(identity);
+        toolbar.Children.Add(fileLabel);
+        var viewer = new DockPanel();
+        var previewBar = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+        DockPanel.SetDock(originalButton, Dock.Right); previewBar.Children.Add(originalButton);
+        var heading = Ui.Text(L.T("Preview"), 14, true); heading.VerticalAlignment = VerticalAlignment.Center; previewBar.Children.Add(heading);
+        DockPanel.SetDock(previewBar, Dock.Top); viewer.Children.Add(previewBar);
+        var timelineTools = new StackPanel();
+        timelineTools.Children.Add(playback);
+        AutomationProperties.SetName(timelineTools, L.T("Timeline"));
+        timelineTools.Children.Add(timeline);
+        var transportSurface = MediaWorkspaceLayout.Status(timelineTools);
+        transportSurface.Margin = new Thickness(0, 8, 0, 0);
+        DockPanel.SetDock(transportSurface, Dock.Bottom); editorArea.Children.Add(transportSurface);
+        editorArea.Children.Add(workspace);
+        viewer.Children.Add(stageFrame); workspace.Children.Add(MediaWorkspaceLayout.Panel(viewer));
         var splitter = new GridSplitter { Width = 10, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
             ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext, Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.SizeWE };
         var splitterSurface = new FrameworkElementFactory(typeof(Grid)); splitterSurface.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
@@ -198,16 +237,6 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
         splitterTemplate.Triggers.Add(hover); splitter.Template = splitterTemplate;
         Ui.Tip(splitter, L.T("Drag to resize editor settings"));
         AutomationProperties.SetName(splitter, L.T("Resize editor settings")); Grid.SetColumn(splitter, 1); workspace.Children.Add(splitter);
-        editPanel.Children.Clear(); editPanel.ColumnDefinitions.Clear(); editPanel.RowDefinitions.Clear();
-        foreach (var box in trim.Children.OfType<StackPanel>()) box.Width = 106;
-        foreach (var box in cutFields.Children.OfType<StackPanel>()) box.Width = 106;
-        timing.Children.Remove(cutFields);
-        cutFields.Visibility = Visibility.Collapsed; timing.Children.Add(cutFields);
-        removeSection.Checked += (_, _) => cutFields.Visibility = Visibility.Visible;
-        removeSection.Unchecked += (_, _) => cutFields.Visibility = Visibility.Collapsed;
-        frame.Children.Clear(); frame.Margin = new Thickness(0);
-        if (rotation.Parent is Panel rotationParent) rotationParent.Children.Remove(rotation);
-        transform.Children.Clear(); muteRow.Margin = new Thickness(0, 0, 0, 8); frame.Children.Add(muteRow);
         var volumeHeading = new DockPanel(); DockPanel.SetDock(audioVolumeLabel, Dock.Right); volumeHeading.Children.Add(audioVolumeLabel);
         volumeHeading.Children.Add(Ui.Text(L.T("Audio volume"), 12, true)); frame.Children.Add(volumeHeading);
         audioVolume.Margin = new Thickness(0, 5, 0, 15); frame.Children.Add(audioVolume);
@@ -217,32 +246,32 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
         cropRatio = Ui.Choice(new[] { "Free", "Original", "1:1", "4:3", "16:9", "9:16" }, "Free", ApplyCropRatio);
         AutomationProperties.SetName(cropRatio, L.T("Aspect ratio"));
         var cropOptions = new StackPanel();
-        var cropHelp = Ui.Text(L.T("Drag the blue handles to keep an area, or drag inside to move it. Apply crop when ready."), 12, muted: true); cropHelp.Margin = new Thickness(0, 0, 0, 10); cropOptions.Children.Add(cropHelp);
+        var cropHelp = Ui.Text(L.T("Drag the handles to resize the crop or drag inside to move it."), 12, muted: true); cropHelp.Margin = new Thickness(0, 0, 0, 10); cropOptions.Children.Add(cropHelp);
         editCropButton = Ui.Button(L.T("Edit crop"), BeginCrop); editCropButton.Content = Ui.IconLabel("Crop", L.T("Edit crop")); editCropButton.Margin = new Thickness(0, 0, 0, 10); cropOptions.Children.Add(editCropButton);
-        cropOptions.Children.Add(Field(L.T("Aspect ratio"), cropRatio, 240));
-        foreach (var field in crop.Children.OfType<StackPanel>()) { field.Width = 110; field.Margin = new Thickness(0, 0, 10, 8); }
+        cropOptions.Children.Add(Field(L.T("Aspect ratio"), cropRatio));
         cropOptions.Children.Add(crop);
-        cropExpander = new Expander { Header = Ui.IconLabel("Crop", L.T("Crop")), Content = cropOptions, IsExpanded = true, Margin = new Thickness(0, 0, 0, 8) }; frame.Children.Add(cropExpander);
-        var rotationRow = new StackPanel { Orientation = Orientation.Horizontal };
-        rotationRow.Children.Add(Field(L.T("Clockwise rotation"), rotation, 180));
-        rotateAction.VerticalAlignment = VerticalAlignment.Bottom; rotationRow.Children.Add(rotateAction);
+        cropExpander = new Expander { Header = Ui.IconLabel("Crop", L.T("Crop")), Content = cropOptions, IsExpanded = false, Margin = new Thickness(0, 0, 0, 8) }; frame.Children.Add(cropExpander);
+        var rotationRow = new DockPanel();
+        rotateAction.VerticalAlignment = VerticalAlignment.Bottom; rotateAction.Margin = new Thickness(8, 0, 0, 12);
+        DockPanel.SetDock(rotateAction, Dock.Right); rotationRow.Children.Add(rotateAction);
+        rotationRow.Children.Add(Field(L.T("Clockwise rotation"), rotation));
         frame.Children.Add(rotationRow);
         var applyCrop = Ui.Button(L.T("Apply crop"), ApplyCrop, true); applyCrop.Content = Ui.IconLabel("Check", L.T("Apply crop"), primary: true); applyCrop.Margin = new Thickness(0, 0, 0, 8); cropActions.Children.Add(applyCrop);
         var cropSecondary = new WrapPanel(); cropSecondary.Children.Add(Ui.Button(L.T("Reset crop"), ResetCrop)); cropSecondary.Children.Add(Ui.Button(L.T("Cancel"), CancelCrop)); cropActions.Children.Add(cropSecondary);
         var outputSettings = new StackPanel(); outputSettings.Children.Add(Ui.Text(L.T("Output size"), 13, true));
-        var presets = new WrapPanel { Margin = new Thickness(0, 8, 0, 8) };
+        var presets = new UniformGrid { Columns = 4, Margin = new Thickness(0, 8, 0, 8) };
         foreach (int percent in new[] { 25, 50, 75, 100 }) { int value = percent; var preset = Ui.Button($"{percent}%", () => outputPercent.Value = value); preset.Padding = new Thickness(8, 5, 8, 5); preset.MinWidth = 0; presets.Children.Add(preset); }
-        outputSettings.Children.Add(presets); outputSettings.Children.Add(outputPercent); outputSize.Margin = new Thickness(0, 8, 0, 0); outputSettings.Children.Add(outputSize);
+        outputSettings.Children.Add(presets); outputSettings.Children.Add(outputPercent); outputSettings.Children.Add(outputSize);
         outputQuality = Ui.Choice(new[] { "Standard", "High", "Maximum" }, "Standard", _ => Changed());
-        outputQuality.Margin = new Thickness(0, 7, 0, 0); outputSettings.Children.Add(Field(L.T("Export quality"), outputQuality, 240));
+        outputSize.Margin = new Thickness(0, 8, 0, 14); outputSettings.Children.Add(Field(L.T("Export quality"), outputQuality));
         // Share as a short looping animation instead of a video: README images, bug reports, chat.
         saveAs = Ui.Choice(new[] { FormatMp4, FormatGif, FormatWebp }, FormatMp4, _ => AnimationChoiceChanged());
-        saveAs.Margin = new Thickness(0, 12, 0, 0); outputSettings.Children.Add(Field(L.T("Save as"), saveAs, 240));
+        outputSettings.Children.Add(Field(L.T("Save as"), saveAs));
         animationRate = Ui.Choice(new[] { "10", "15", "20", "25" }, "15", _ => AnimationChoiceChanged(), translate: false);
         animationWidth = Ui.Choice(new[] { "480", "640", "800", "1024", "Original" }, "640", _ => AnimationChoiceChanged());
         animationOptionsPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 7, 0, 0) };
-        animationOptionsPanel.Children.Add(Field(L.T("Frames per second"), animationRate, 240));
-        animationWidth.Margin = new Thickness(0, 7, 0, 0); animationOptionsPanel.Children.Add(Field(L.T("Maximum width"), animationWidth, 240));
+        animationOptionsPanel.Children.Add(Field(L.T("Frames per second"), animationRate));
+        animationOptionsPanel.Children.Add(Field(L.T("Maximum width"), animationWidth));
         animationEstimate.Margin = new Thickness(0, 8, 0, 0); animationEstimate.TextWrapping = TextWrapping.Wrap; animationOptionsPanel.Children.Add(animationEstimate);
         outputSettings.Children.Add(animationOptionsPanel);
         estimateTimer.Tick += async (_, _) => { estimateTimer.Stop(); await UpdateAnimationEstimateAsync(); };
@@ -251,13 +280,17 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
         Ui.Tip(saveFrameButton, L.T("Save current frame as PNG"));
         AutomationProperties.SetName(outputPercent, L.T("Output size")); outputPercent.ValueChanged += (_, _) => Changed();
         cropExpander.Expanded += (_, _) => { if (!frameInspectorActive) return; BeginCrop(); };
-        cropExpander.Collapsed += (_, _) => cropHandles.Visibility = Visibility.Collapsed;
-        var timingSection = MediaWorkspaceLayout.Section("Timer", "Timing", "Drag the timeline or enter exact seconds.", timing);
-        var frameSection = MediaWorkspaceLayout.Section("Crop", "Frame and sound", "Crop, rotate, or remove audio from the exported copy.", frame);
-        var outputSection = MediaWorkspaceLayout.Section("File", "Output", "Scale the final frame while keeping the source unchanged.", outputSettings);
+        cropExpander.Collapsed += (_, _) =>
+        {
+            cropHandles.Visibility = Visibility.Collapsed;
+            if (cropEditing) CancelCrop();
+        };
+        var timingSection = new Border { Child = timing, Padding = new Thickness(6, 8, 6, 8) };
+        var frameSection = MediaWorkspaceLayout.Section("Frame and sound", "Crop, rotate, or remove audio from the exported copy.", frame);
+        var outputSection = MediaWorkspaceLayout.Section("Output", "Scale the final frame while keeping the source unchanged.", outputSettings);
         editPanel.Children.Add(timingSection); editPanel.Children.Add(frameSection); editPanel.Children.Add(outputSection);
         var tabButtons = new Dictionary<string, Button>();
-        var inspectorTabs = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var inspectorTabs = new System.Windows.Controls.Primitives.UniformGrid { Columns = transcripts == null ? 3 : 2, Margin = new Thickness(-3, 0, -3, 12) };
         var exportActions = new StackPanel();
         if (transcripts != null)
         {
@@ -268,9 +301,16 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
                 QueueSeek(position.TotalSeconds);
             }, report) { Visibility = Visibility.Collapsed };
         }
+        string? lastInspector = null;
         void InspectorMode(string mode)
         {
             if (mode == "Transcript" && transcriptPanel == null) mode = "Timing";
+            if (lastInspector == mode) return;
+            if (cropEditing && mode != "Frame")
+            {
+                if (!CommitCrop()) return;
+                Changed();
+            }
             bool transcript = mode == "Transcript";
             editorScroll.Visibility = exportActions.Visibility = transcript ? Visibility.Collapsed : Visibility.Visible;
             if (transcriptPanel != null) transcriptPanel.Visibility = transcript ? Visibility.Visible : Visibility.Collapsed;
@@ -279,36 +319,55 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
             frameSection.Visibility = mode == "Frame" ? Visibility.Visible : Visibility.Collapsed;
             outputSection.Visibility = mode == "Output" ? Visibility.Visible : Visibility.Collapsed;
             MediaWorkspaceLayout.SelectTab(tabButtons, mode);
+            SmoothScroll.ScrollToOffset(editorScroll, 0);
+            if (lastInspector != null && lastInspector != mode)
+                Motion.Transition(transcript ? transcriptPanel! : editPanel);
+            lastInspector = mode;
             if (mode != "Frame") cropHandles.Visibility = Visibility.Collapsed;
-            else if (cropExpander.IsExpanded) BeginCrop();
+            else if (cropExpander.IsExpanded && !cropEditing) cropExpander.IsExpanded = false;
         }
         var tabs = new List<(string, string, string)> { ("Timing", "Timer", "Timing"), ("Frame", "Crop", "Frame"), ("Output", "File", "Output") };
         if (transcriptPanel != null) tabs.Add(("Transcript", "Text", "Transcript"));
         foreach (var (key, icon, label) in tabs)
         {
             string selected = key; var button = MediaWorkspaceLayout.Tab(icon, label, () => InspectorMode(selected));
+            button.Margin = new Thickness(3);
             tabButtons[key] = button; inspectorTabs.Children.Add(button);
         }
-        editorScroll.Content = editPanel; editorScroll.MaxHeight = double.PositiveInfinity;
-        var inspector = new DockPanel(); Grid.SetColumn(inspector, 2); workspace.Children.Add(inspector);
-        actions.Children.Clear();
-        exportActions.Children.Add(cropActions); exportButton.Content = Ui.IconLabel("Save", L.T("Export MP4"), primary: true); exportButton.Height = 40; exportButton.Margin = new Thickness(0, 12, 0, 0); exportActions.Children.Add(exportButton);
-        previewButton.Content = Ui.IconLabel("Refresh", L.T("Refresh preview")); previewButton.Margin = new Thickness(0, 8, 0, 0); exportActions.Children.Add(previewButton);
-        var utilityActions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) }; foreach (var button in new[] { saveFrameButton, resetButton, originalButton, cancelButton }) { button.Margin = new Thickness(0, 0, 6, 0); utilityActions.Children.Add(button); } exportActions.Children.Add(utilityActions);
-        DockPanel.SetDock(exportActions, Dock.Bottom); inspector.Children.Add(exportActions); DockPanel.SetDock(inspectorTabs, Dock.Top); inspector.Children.Add(inspectorTabs);
+        var inspector = new DockPanel(); var inspectorCard = MediaWorkspaceLayout.Panel(inspector); Grid.SetColumn(inspectorCard, 2); workspace.Children.Add(inspectorCard);
+        var inspectorTitle = Ui.Text(L.T("Edit video"), 14, true); inspectorTitle.Margin = new Thickness(0, 4, 0, 12); DockPanel.SetDock(inspectorTitle, Dock.Top); inspector.Children.Add(inspectorTitle);
+        DockPanel.SetDock(cropActions, Dock.Bottom);
+        inspector.Children.Add(cropActions);
+        previewButton.Margin = new Thickness(0, 8, 0, 0); exportActions.Children.Add(previewButton);
+        var utilityActions = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) }; foreach (var button in new[] { saveFrameButton, resetButton }) { button.Margin = new Thickness(0, 0, 6, 0); utilityActions.Children.Add(button); } exportActions.Children.Add(utilityActions);
+        editorContent.Children.Add(exportActions); DockPanel.SetDock(inspectorTabs, Dock.Top); inspector.Children.Add(inspectorTabs);
         var inspectorBody = new Grid(); inspectorBody.Children.Add(editorScroll); if (transcriptPanel != null) inspectorBody.Children.Add(transcriptPanel); inspector.Children.Add(inspectorBody);
-        var feedbackSurface = MediaWorkspaceLayout.Status(feedback); feedbackSurface.Margin = new Thickness(0, 10, 0, 0); AddRow(root, feedbackSurface, 2);
+        var statusRow = new DockPanel();
+        DockPanel.SetDock(cancelButton, Dock.Right);
+        cancelButton.Margin = new Thickness(10, 0, 0, 0);
+        statusRow.Children.Add(cancelButton);
+        feedback.VerticalAlignment = VerticalAlignment.Center;
+        statusRow.Children.Add(feedback);
+        var feedbackSurface = MediaWorkspaceLayout.Status(statusRow); feedbackSurface.Margin = new Thickness(0, 10, 0, 0); AddRow(root, feedbackSurface, 2);
         InspectorMode("Timing"); showInspector = InspectorMode;
-        var card = Ui.Card(root, 20); card.Margin = new Thickness(0); card.CornerRadius = new CornerRadius(20); card.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(Border.BorderBrushProperty, "GlassRim"); Content = card;
-
-        feedback.Children.Insert(0, timeline); AutomationProperties.SetName(timeline, L.T("Keep range"));
-        var guide = FeatureTourButton.Create(this, "video-editor", () => new GuidedTour.Step[]
+        // Keep the unloaded workspace measured, but out of the focus and hit-test paths.
+        editorArea.Visibility = Visibility.Hidden;
+        AddRow(root, importSurface, 1);
+        root.KeyDown += (_, e) =>
         {
-            new(() => openButton, "Open video", "Open a video to edit a copy. The source file stays unchanged."),
-            new(() => feedback, "Keep range", "Drag the timeline ends to keep a range. Click inside it to move the playhead."),
-            new(() => inspector, "Crop and sound", "Expand Crop to adjust the frame. Mute removes the audio from the exported copy."),
-            new(() => exportActions, "Export MP4", "Preview your changes, then export to a new MP4 file.")
-        }); DockPanel.SetDock(guide, Dock.Right); toolbar.Children.Insert(0, guide);
+            if (e.Handled || source == null || busy || !mediaOpened ||
+                System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None ||
+                e.OriginalSource is TextBoxBase or ButtonBase or ComboBox or Slider) return;
+            if (e.Key == System.Windows.Input.Key.Space)
+            {
+                if (!e.IsRepeat) TogglePlayback();
+                e.Handled = true;
+            }
+        };
+        var card = Ui.Card(root, 20); card.Margin = new Thickness(0); card.CornerRadius = new CornerRadius(20); card.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(Border.BorderBrushProperty, "GlassRim"); Content = card;
+        MediaDrop.AttachTarget(card, MediaDropKind.Videos, ImportDropAsync, () => !busy && !closed);
+
+        AutomationProperties.SetName(timeline, L.T("Keep range"));
         timeline.RangeChanged += (start, end) => { updating = true; trimStart.Text = start.ToString("0.###", CultureInfo.CurrentCulture); trimEnd.Text = end.ToString("0.###", CultureInfo.CurrentCulture); updating = false; Changed(); };
         timeline.CutChanged += (start, end) => { updating = true; cutStart.Text = start.ToString("0.###", CultureInfo.CurrentCulture); cutEnd.Text = end.ToString("0.###", CultureInfo.CurrentCulture); updating = false; Changed(); };
         timeline.SeekRequested += position => { if (source == null || busy) return; if (showingEdited) ShowOriginal(); QueueSeek(position); };
@@ -328,7 +387,7 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
         previewTimer.Tick += async (_, _) =>
         {
             previewTimer.Stop();
-            if (!previewPending || cropEditing || busy || closed || !IsVisible || WindowState == WindowState.Minimized || source == null) return;
+            if (!previewPending || cropEditing || busy || closed || !WorkspaceVisible || WorkspaceOwner.WindowState == WindowState.Minimized || source == null) return;
             try { ReadEdit(); } catch (ArgumentException) { return; }
             await RenderAsync(previewOnly: true);
         };
@@ -346,8 +405,7 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
             CancelPendingSeek(); PausePlayback(); mediaOpened = false; RefreshEnabled();
             status.Text = L.T("Windows could not play this video. You can still try exporting it.");
         };
-        IsVisibleChanged += (_, _) => { if (!IsVisible) { CancelPendingSeek(); PausePlayback(); PausePreview(); } else SchedulePreview(); };
-        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) { CancelPendingSeek(); PausePlayback(); PausePreview(); } else SchedulePreview(); };
+        WorkspaceVisibility += () => { if (!WorkspaceVisible) { CancelPendingSeek(); PausePlayback(); PausePreview(); } else SchedulePreview(); };
         Closed += (_, _) =>
         {
             closed = true; previewTimer.Stop(); operation?.Cancel(); transcriptPanel?.Flush(); transcriptPanel?.Cancel(); transcriptPanel?.Detach(); thumbnailLoading?.Cancel(); ReleaseMedia(); playbackTimer.Tick -= OnPlaybackTick; seekTimer.Tick -= OnSeekTick;
@@ -369,10 +427,12 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
         var host = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ContentHost"); host.SetValue(FocusableProperty, false);
         border.AppendChild(host); box.Template = new ControlTemplate(typeof(TextBox)) { VisualTree = border }; return box;
     }
-    private static StackPanel Field(string label, FrameworkElement input, double width = 155)
+    private static StackPanel Field(string label, FrameworkElement input)
     {
-        var field = new StackPanel { Width = width, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 10, 0) };
-        var caption = Ui.Text(label, 11, muted: true); caption.Margin = new Thickness(0, 0, 0, 4);
+        double inset = input is TextBox ? 5 : 0;
+        var field = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(inset, 0, inset, 12) };
+        if (input is ComboBox choice) { choice.MinWidth = 0; choice.MinHeight = 40; choice.FontSize = 14; }
+        var caption = Ui.Text(label, 12, muted: true); caption.Margin = new Thickness(0, 0, 0, 6);
         field.Children.Add(caption); field.Children.Add(input); AutomationProperties.SetName(input, label); return field;
     }
     private static StackPanel ToggleLabel(string label, CheckBox toggle)
@@ -390,7 +450,14 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
         {
             Title = L.T("Open video"), Filter = L.T("Video files|*.mp4;*.mov;*.m4v;*.avi;*.wmv;*.mkv|All files|*.*"), CheckFileExists = true
         };
-        if (dialog.ShowDialog(this) == true) await LoadAsync(dialog.FileName);
+        if (dialog.ShowDialog(WorkspaceOwner) == true) await ImportDropAsync(new MediaDropItems([dialog.FileName]));
+    }
+
+    internal async Task<bool> ImportDropAsync(MediaDropItems items)
+    {
+        if (busy || closed || items.Paths.Count != 1) return false;
+        if (HasUnsavedChanges && !MediaDrop.ConfirmReplacement(WorkspaceOwner)) return false;
+        return await LoadAsync(items.Paths[0]);
     }
 
     private async Task SaveFrameAsync()
@@ -404,7 +471,7 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
             FileName = Path.GetFileNameWithoutExtension(source.Path) + "-frame-" + Math.Max(0, position).ToString("0.000", CultureInfo.InvariantCulture) + ".png",
             OverwritePrompt = true
         };
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(WorkspaceOwner) != true) return;
         var cancellation = BeginOperation(L.T("Saving frame…"), indeterminate: true);
         try
         {
@@ -417,28 +484,35 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
         finally { EndOperation(cancellation); }
     }
 
-    internal async Task LoadAsync(string path)
+    internal async Task<bool> LoadAsync(string path)
     {
-        if (busy || closed) return;
+        if (busy || closed) return false;
         var cancellation = BeginOperation(L.T("Opening video…"), indeterminate: true);
         try
         {
             VideoInfo loaded = await VideoEditorService.ProbeAsync(path, cancellation.Token);
-            cancellation.Token.ThrowIfCancellationRequested(); if (closed) return;
+            cancellation.Token.ThrowIfCancellationRequested(); if (closed) return false;
             new VideoEdit(0, loaded.Duration).Validate(loaded);
             source = loaded; fileLabel.Text = Path.GetFileName(loaded.Path);
             ShowRecordingMarkers(loaded.Path);
             if (transcriptPanel != null) _ = transcriptPanel.LoadVideoAsync(loaded);
             fileLabel.ToolTip = L.F($"{loaded.Width} × {loaded.Height} px · {loaded.Duration:0.###} seconds");
-            empty.Visibility = Visibility.Collapsed; Reset(); savedEdit = ReadEdit();
+            bool firstLoad = importSurface.IsVisible;
+            importSurface.Visibility = Visibility.Collapsed;
+            editorArea.Visibility = Visibility.Visible;
+            if (firstLoad) Motion.Reveal(editorArea);
+            Reset();
             if ((Application.Current as App)?.Controller?.Settings.VideoMuteOnOpen == true) mute.IsChecked = true;
+            savedEdit = ReadEdit();
             status.Text = L.T("Original loaded. The preview updates automatically after you edit.");
             timeline.Thumbnails = Array.Empty<System.Windows.Media.Imaging.BitmapSource>();
             thumbnailTask = LoadThumbnailsAsync(loaded);
+            return true;
         }
         catch (OperationCanceledException) { if (!closed) status.Text = L.T("Operation canceled."); }
         catch (Exception ex) { ShowError(ex); }
         finally { EndOperation(cancellation); }
+        return false;
     }
     /// <summary>Shows the Transcript tab, when the editor has one.</summary>
     internal void ShowTranscriptTab() => showInspector("Transcript");
@@ -450,7 +524,7 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
         if (source?.Path == path)
         {
             QueueSeek(position.TotalSeconds);
-            if (IsVisible) ApplyPendingSeek();
+            if (WorkspaceVisible) ApplyPendingSeek();
         }
     }
     private void ShowRecordingMarkers(string path)
@@ -587,7 +661,7 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
     private void SchedulePreview()
     {
         previewTimer.Stop();
-        if (previewPending && !cropEditing && !busy && !closed && IsVisible && WindowState != WindowState.Minimized) previewTimer.Start();
+        if (previewPending && !cropEditing && !busy && !closed && WorkspaceVisible && WorkspaceOwner.WindowState != WindowState.Minimized) previewTimer.Start();
     }
     private void PausePreview()
     {
@@ -708,7 +782,7 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
                 Filter = animation == null ? L.T("MP4 video|*.mp4") : animation.Format == AnimatedFormat.Gif ? L.T("GIF animation|*.gif") : L.T("Animated WebP|*.webp"),
                 DefaultExt = extension, AddExtension = true, FileName = Path.GetFileNameWithoutExtension(source.Path) + "-edited" + extension, OverwritePrompt = true
             };
-            if (dialog.ShowDialog(dialogOwner ?? this) != true) return;
+            if (dialog.ShowDialog(dialogOwner ?? WorkspaceOwner) != true) return;
             output = dialog.FileName;
         }
         if (closed || busy || !ReferenceEquals(source, originalSource)) return;
@@ -762,10 +836,10 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
         if (lines == null || lines.Count == 0) return;
         var retimed = CaptionFiles.Retime(lines, edit, original);
         if (retimed.Count == 0) return;
-        if (!TranscriptPanel.Confirm(this, L.T("Save captions for the copy?"), L.T("Captions are matched to the edited video and saved next to it."), L.T("Save captions"))) return;
+        if (!TranscriptPanel.Confirm(WorkspaceOwner, L.T("Save captions for the copy?"), L.T("Captions are matched to the edited video and saved next to it."), L.T("Save captions"))) return;
         try
         {
-            string? written = transcripts.WriteCaptionFile(output, retimed, path => TranscriptPanel.Confirm(this, L.T("Replace the caption file?"),
+            string? written = transcripts.WriteCaptionFile(output, retimed, path => TranscriptPanel.Confirm(WorkspaceOwner, L.T("Replace the caption file?"),
                 L.F($"{Path.GetFileName(path)} is already next to the video and was not written by DesktopTools. Replace it with the new transcript?"), L.T("Replace")));
             if (written != null) status.Text += "\n" + L.F($"Captions saved: {written}");
         }
@@ -797,7 +871,18 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
     private void RefreshEnabled()
     {
         bool ready = source != null && !busy && !closed;
-        if (source != null) { try { var size = ReadEdit().OutputSize(source); outputSize.Text = $"{outputPercent.Value:0}% · {size.Width} × {size.Height} px"; } catch (ArgumentException) { outputSize.Text = "—"; } }
+        if (source != null)
+        {
+            try
+            {
+                var edit = ReadEdit();
+                var size = edit.OutputSize(source);
+                outputSize.Text = $"{outputPercent.Value:0}% · {size.Width} × {size.Height} px";
+                keptDuration.Text = FormatTime(edit.OutputDuration(source));
+                AutomationProperties.SetName(keptDuration, L.T("Duration") + " " + keptDuration.Text);
+            }
+            catch (ArgumentException) { keptDuration.Text = outputSize.Text = "—"; }
+        }
         empty.IsEnabled = openButton.IsEnabled = !busy && !closed; editPanel.IsEnabled = source != null && (!busy || previewRendering) && !closed;
         resetButton.IsEnabled = ready; previewButton.IsEnabled = ready; exportButton.IsEnabled = ready;
         saveFrameButton.IsEnabled = ready && mediaOpened;
@@ -844,7 +929,7 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
     }
     private void TogglePlayback()
     {
-        if (source == null || busy || !mediaOpened || !IsVisible) return;
+        if (source == null || busy || !mediaOpened || !WorkspaceVisible) return;
         if (playing) PausePlayback();
         else { media.Play(); playing = true; playButton.Content = Ui.Icon("Pause"); Ui.Tip(playButton, L.T("Pause")); AutomationProperties.SetName(playButton, L.T("Pause")); playbackTimer.Start(); }
     }
@@ -860,7 +945,7 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
     }
     private void QueueSeek(double position)
     {
-        if (source == null || busy || closed || !IsVisible || WindowState == WindowState.Minimized || !double.IsFinite(position)) return;
+        if (source == null || busy || closed || !WorkspaceVisible || WorkspaceOwner.WindowState == WindowState.Minimized || !double.IsFinite(position)) return;
         pendingSeek = Math.Clamp(position, 0, seek.Maximum);
         updating = true; seek.Value = pendingSeek.Value; updating = false; UpdateClock();
         if (mediaOpened) seekTimer.Start();
@@ -869,7 +954,7 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
     private void ApplyPendingSeek()
     {
         seekTimer.Stop();
-        if (closed || busy || !IsVisible || WindowState == WindowState.Minimized) { pendingSeek = null; return; }
+        if (closed || busy || !WorkspaceVisible || WorkspaceOwner.WindowState == WindowState.Minimized) { pendingSeek = null; return; }
         if (!mediaOpened || pendingSeek is not double position) return;
         pendingSeek = null;
         media.Position = TimeSpan.FromSeconds(Math.Clamp(position, 0, seek.Maximum));
@@ -877,7 +962,7 @@ internal sealed class VideoEditorWindow : Window, IUnsavedWork
     private void CancelPendingSeek() { seekTimer.Stop(); pendingSeek = null; seeking = false; }
     private void OnPlaybackTick(object? sender, EventArgs e)
     {
-        if (!IsVisible || !playing) { PausePlayback(); return; }
+        if (!WorkspaceVisible || !playing) { PausePlayback(); return; }
         if (!seeking && !timeline.IsScrubbing && pendingSeek == null) UpdatePosition();
     }
     private void UpdatePosition()

@@ -1,13 +1,15 @@
 # Roadmap
 
-DesktopTools 1.2.4 includes the drawing, capture, presentation, image, video, recording, OCR, translation, notes, file shelf, audio, profile, and localization features described in the README.
+See the [2.0 preview notes](releases/2.0.0.md) for changes under test and [GitHub Releases](https://github.com/vg2222/DesktopTools/releases/latest) for the latest published build. The items below describe test priorities and possible future work. They have no scheduled release dates.
 
 ## Release readiness
 
-The remaining release acceptance work is environmental rather than missing product scope:
+Use the [manual checklist](manual-testing.md) to record evidence for each candidate build.
 
+- Check local document opening, Markdown preview, find and replace, save conflicts and Windows default-app choices with disposable files.
+- Check first-run setup, confirmation dialogs, notification placement and keyboard navigation at minimum window size in all supported interface languages.
 - Observe rendering and pointer behavior on physical mixed-DPI 100%, 150%, and 200% displays, including monitor disconnects.
-- Reproduce the profile-specific Chrome pointer-drag/topmost report on the affected setup.
+- Reproduce the Chrome pointer-drag and window-ordering report on the affected setup.
 - Validate real microphone and system-audio synchronization, additional GPU/encoder combinations, hour-long recording, and unique-frame throughput at the 144 FPS target.
 - Observe capture exclusion, sharing-only blackout, controls, and ink from a separate Discord, Teams, or equivalent viewer.
 

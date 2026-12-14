@@ -85,12 +85,11 @@ internal static class MenuInteractionChecks
         NativeWindowService.CapturePrivacyResolver = window => AppCapturePrivacy.ShouldHide(window, settings);
         var confirm = new ConfirmationDialog("Confirm test", "No changes will be made.", "Confirm") { Owner = owner };
         var save = new SaveBeforeDisableDialog(() => Task.FromResult(false));
-        var setup = new FeatureSetupWindow("video-editor", settings, _ => false) { Owner = owner };
         var separate = new VideoEditorWindow(_ => { }) { Owner = owner };
         try
         {
-            confirm.Show(); save.Owner = confirm; save.Show(); setup.Show();
-            foreach (var dialog in new Window[] { confirm, save, setup })
+            confirm.Show(); save.Owner = confirm; save.Show();
+            foreach (var dialog in new Window[] { confirm, save })
             {
                 Check(AppCapturePrivacy.FeatureGroup(dialog) == "Audio controls" && !AppCapturePrivacy.ShouldHide(dialog, settings), "Shared dialog lost its owning tool exception");
                 AppCapturePrivacy.Apply(dialog, settings);
@@ -102,13 +101,13 @@ internal static class MenuInteractionChecks
             Check(AppCapturePrivacy.ShouldHide(save, settings), "Nested dialog ignored restored capture privacy");
             Check(GetWindowDisplayAffinity(new WindowInteropHelper(confirm).Handle, out uint hidden) && hidden == 0x11, "Dialog did not restore native exclusion");
             settings.HideControlsFromCapture = false;
-            Check(!AppCapturePrivacy.ShouldHide(setup, settings), "Shared dialog ignored disabled master privacy");
-            setup.Tag = "Text tools";
-            Check(AppCapturePrivacy.FeatureGroup(setup) == "Text tools", "Explicit dialog group was overridden");
+            Check(!AppCapturePrivacy.ShouldHide(confirm, settings), "Shared dialog ignored disabled master privacy");
+            confirm.Tag = "Text tools";
+            Check(AppCapturePrivacy.FeatureGroup(confirm) == "Text tools", "Explicit dialog group was overridden");
         }
         finally
         {
-            separate.Close(); setup.Close(); save.Close(); confirm.Close(); NativeWindowService.CapturePrivacyResolver = previous;
+            separate.Close(); save.Close(); confirm.Close(); NativeWindowService.CapturePrivacyResolver = previous;
         }
     }
     private static void Invoke(MenuItem item) => ((IInvokeProvider)new MenuItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)).Invoke();

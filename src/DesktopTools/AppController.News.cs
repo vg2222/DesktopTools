@@ -13,7 +13,7 @@ internal sealed partial class AppController
         .OrderByDescending(item => Version.Parse(item.MinimumSafeVersion!)).FirstOrDefault();
     internal bool HasUnreadNews => NewsItems.Any(item => !item.IsSecurity && !Settings.ReadNewsIds.Contains(item.Id));
     internal bool CheckingNews { get; private set; }
-    internal string NewsStatus { get; private set; } = "News is available offline. Check for newer announcements.";
+    internal string NewsStatus { get; private set; } = "Saved notifications are available offline.";
     internal DateTimeOffset? LastNewsCheck { get; private set; }
     internal event Action? NewsChanged;
 
@@ -35,7 +35,7 @@ internal sealed partial class AppController
         if (disposed || CheckingNews) return;
         string previousStatus = NewsStatus;
         CheckingNews = true; lastNewsAttempt = DateTimeOffset.UtcNow;
-        if (manual) NewsStatus = L.T("Checking news…");
+        if (manual) NewsStatus = L.T("Checking notifications…");
         NewsChanged?.Invoke();
         try
         {
@@ -43,14 +43,14 @@ internal sealed partial class AppController
             if (disposed) return;
             if (remote != null) NewsItems = remote.Items;
             LastNewsCheck = DateTimeOffset.Now;
-            NewsStatus = L.T(remote == null ? "Showing bundled news. No online feed is available yet." : "News is up to date.");
+            NewsStatus = L.T(remote == null ? "Saved notifications are available offline." : "Notifications are up to date.");
             NotifyNews();
         }
         catch (OperationCanceledException) when (disposed) { }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine(ex);
-            NewsStatus = manual ? L.T("Could not check news. Showing saved announcements.") : previousStatus;
+            NewsStatus = manual ? L.T("Could not check for notifications. Showing saved announcements.") : previousStatus;
             // Background failures should not interrupt the user. Bundled and previously fetched items remain visible.
             if (!manual) NotifyNews();
         }
@@ -64,17 +64,20 @@ internal sealed partial class AppController
             !Settings.NotifiedNewsIds.Contains(candidate.Id) && !notifiedThisSession.Contains(candidate.Id)).ToArray();
         if (unseen.Length == 0) return;
         var item = unseen[0];
+        var kind = NotificationSurface.AnnouncementKind(item.Kind);
         foreach (var candidate in unseen) notifiedThisSession.Add(candidate.Id);
         UpdateSettings(settings => settings.NotifiedNewsIds = settings.NotifiedNewsIds
             .Concat(unseen.Select(candidate => candidate.Id)).Distinct(StringComparer.Ordinal).TakeLast(50).ToArray());
         if (newsNotice != null)
         {
-            newsNotice.UpdateMessage(item.LocalTitle + "\n" + item.LocalMessage, seconds: Settings.NotificationSeconds);
+            newsNotice.UpdateMessage(item.LocalMessage, newsTitle: item.LocalTitle, kind: kind, seconds: Settings.NotificationSeconds,
+                presentNews: NewsContent.Presenter(item, uri => OpenUpdateLink(uri)));
             return;
         }
-        var notice = new NotificationWindow(item.LocalTitle + "\n" + item.LocalMessage,
-            NotificationKind.Info, main, Settings.MessageNotificationStyle,
-            actions: [("Open news", OpenNews), ("Dismiss", () => newsNotice?.Close())], seconds: Settings.NotificationSeconds);
+        var notice = new NotificationWindow(item.LocalMessage,
+            kind, main, Settings.MessageNotificationStyle,
+            actions: [("Open notifications", OpenNews), ("Dismiss", () => newsNotice?.Close())], newsTitle: item.LocalTitle, seconds: Settings.NotificationSeconds,
+            presentNews: NewsContent.Presenter(item, uri => OpenUpdateLink(uri)));
         notice.ClickAction = OpenNews;
         newsNotice = notice;
         notice.Closed += (_, _) => { if (ReferenceEquals(newsNotice, notice)) newsNotice = null; };
@@ -86,7 +89,7 @@ internal sealed partial class AppController
         if (alert == null)
         {
             var oldNotice = securityNotice; securityNotice = null; displayedSecurityId = null; oldNotice?.Close();
-            if (updateNotice?.Kind == NotificationKind.Warning && !updatePromptOpen && !DownloadingUpdate)
+            if (updateNotice?.Kind == NotificationKind.Security && !updatePromptOpen && !DownloadingUpdate)
             {
                 updateNotice.Close();
                 if (AvailableUpdate != null) { UpdateStatus = L.T("Update available") + " · " + AvailableUpdate.Version; ShowUpdateNotice(); }
@@ -103,15 +106,16 @@ internal sealed partial class AppController
         {
             var oldNotice = securityNotice; securityNotice = null; oldNotice?.Close();
             if (updatePromptOpen || DownloadingUpdate) return;
-            if (updateNotice == null || updateNotice.Kind != NotificationKind.Warning) ShowUpdateNotice();
+            if (updateNotice == null || updateNotice.Kind != NotificationKind.Security) ShowUpdateNotice();
             return;
         }
         if (updateNotice != null && !updatePromptOpen && !DownloadingUpdate) updateNotice.Close();
         if (securityNotice != null) return;
-        var notice = new NotificationWindow(alert.LocalTitle + "\n" + alert.LocalMessage,
-            NotificationKind.Warning, main, Settings.MessageNotificationStyle,
+        var notice = new NotificationWindow(alert.LocalMessage,
+            NotificationKind.Security, main, Settings.MessageNotificationStyle,
             actions: [("View details", () => OpenNewsLink(alert)), ("Check for updates", () => _ = CheckForUpdatesAsync()),
-                ("Remind me later", SnoozeSecurityNotice)], seconds: Settings.NotificationSeconds);
+                ("Remind me later", SnoozeSecurityNotice)], newsTitle: alert.LocalTitle, seconds: Settings.NotificationSeconds,
+            presentNews: NewsContent.Presenter(alert, uri => OpenUpdateLink(uri)));
         notice.HoldOpen = true; notice.ClickAction = OpenNews;
         securityNotice = notice;
         displayedSecurityId = alert.Id;
@@ -134,7 +138,7 @@ internal sealed partial class AppController
     }
     internal void OpenNews()
     {
-        OpenMain(); main?.Navigate("News");
+        OpenMain(); main?.Navigate("Notifications");
     }
     internal void MarkNewsRead()
     {

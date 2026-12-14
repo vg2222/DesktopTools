@@ -20,7 +20,7 @@ public sealed partial class ScreenshotEditorView
     private long _reviewDocumentRevision;
     private int _resizeHandle = -1;
     private ListBox _findings = null!;
-    private WrapPanel _selectionActions = null!;
+    private StackPanel _selectionActions = null!;
     private TextBlock _scanStatus = null!;
     private Border _detectionNotice = null!;
     private TextBlock _faceStatus = null!;
@@ -39,7 +39,7 @@ public sealed partial class ScreenshotEditorView
     internal Func<BitmapSource, string, IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlyList<SensitiveFinding>>> AnalyzeSensitiveData { get; set; }
         = (image, language, categories, token) => SensitiveDataAnalyzer.AnalyzeAsync(image, language, categories, token);
 
-    private void InitializeRedaction(StackPanel properties, WrapPanel tools, StackPanel actions, AutoRedactOptions? options,
+    private void InitializeRedaction(StackPanel properties, WrapPanel tools, Panel actions, AutoRedactOptions? options,
         bool automaticReview, Func<BitmapSource, ScreenshotExportAction, Task<bool>>? exportAsync)
     {
         _redactOptions = options == null ? new() : JsonSerializer.Deserialize<AutoRedactOptions>(JsonSerializer.Serialize(options))!;
@@ -48,11 +48,15 @@ public sealed partial class ScreenshotEditorView
         ExportCancellationToken = _exportCancellation.Token;
         _exportButtons.AddRange(actions.Children.OfType<Button>());
         _findButton = Ui.Button(L.T("Check screenshot"), async () => await FindSensitiveDataAsync());
-        _findButton.Name = "FindSensitiveData"; _findButton.Content = Ui.IconLabel("ScanText", L.T("Check screenshot")); tools.Children.Add(_findButton);
+        _findButton.Margin = new Thickness(3, 1, 3, 1);
+        _findButton.MinHeight = 32;
+        _findButton.Padding = new Thickness(9, 5, 9, 5);
+        Ui.Tip(_findButton, L.T("Check the screenshot, then hide all or choose areas."));
+        _findButton.Name = "FindSensitiveData"; _findButton.Content = Ui.IconLabel("Shield", L.T("Check screenshot"), 15, textSize: 13); tools.Children.Add(_findButton);
         var pane = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
         pane.Children.Add(Ui.Text(L.T("Hide private data"), 16, true));
-        pane.Children.Add(Ui.Text(L.T("Check the screenshot, then hide all or choose areas."), 12, muted: true));
-        _scanStatus = Ui.Text(L.T("Nothing hidden yet."), 12, muted: true); _scanStatus.Margin = new Thickness(0, 10, 0, 10); pane.Children.Add(_scanStatus);
+        _scanStatus = Ui.Text(L.T("Check the screenshot, then hide all or choose areas."), 12, muted: true);
+        _scanStatus.Margin = new Thickness(0, 6, 0, 10); pane.Children.Add(_scanStatus);
         // Optional face finder (spec section 9): suggests faces like text findings once its pack is downloaded with licence consent.
         var faceRow = new StackPanel { Margin = new Thickness(0, 0, 0, 10), Visibility = FaceDetector.Pack == null ? Visibility.Collapsed : Visibility.Visible };
         _faceStatus = Ui.Text("", 11, muted: true); _faceStatus.TextWrapping = TextWrapping.Wrap; faceRow.Children.Add(_faceStatus);
@@ -64,20 +68,29 @@ public sealed partial class ScreenshotEditorView
         _hideAllButton.Margin = new Thickness(0, 0, 0, 8); pane.Children.Add(_hideAllButton);
         _acceptButton = Ui.Button(L.T("Hide selected"), AcceptSensitiveData); _acceptButton.Name = "AcceptSensitiveData";
         _ignoreButton = Ui.Button(L.T("Keep selected visible"), IgnoreSensitiveData); _ignoreButton.Name = "IgnoreSensitiveData";
-        var choices = new WrapPanel(); _selectionActions = choices;
-        choices.Children.Add(_acceptButton); choices.Children.Add(_ignoreButton); pane.Children.Add(choices);
+        _selectionActions = new StackPanel();
+        _acceptButton.Margin = new Thickness(0, 0, 0, 6); _ignoreButton.Margin = new Thickness(0);
+        _selectionActions.Children.Add(_acceptButton); _selectionActions.Children.Add(_ignoreButton);
         _skipButton = Ui.Button(L.T("Keep remaining visible"), () => { _analysisCancellation?.Cancel(); _reviewState.SkipRemaining(); _scanStatus.Text = L.T("Remaining areas stay visible. Check the image before sharing."); RefreshFindings(); });
-        _skipButton.Margin = new Thickness(0, 8, 0, 8); pane.Children.Add(_skipButton);
+        _skipButton.Margin = new Thickness(0, 0, 0, 8);
         _cancelScan = Ui.Button(L.T("Cancel analysis"), () => { _analysisCancellation?.Cancel(); _reviewState.Invalidate(); _scanStatus.Text = L.T(_reviewState.RequiresScanToExport ? "Check cancelled. Check again or continue without checking." : "Check cancelled. Copy and Save still work."); RefreshFindings(); }); pane.Children.Add(_cancelScan);
         var manual = Ui.Button(L.T("Add cover manually"), () => { if (_showingOriginal) ToggleOriginal(); CommitText(); CancelGesture(); _tool = "Redaction"; Update(); });
-        manual.SetResourceReference(BorderBrushProperty, "Divider");
-        manual.Content = Ui.IconLabel("Redaction", L.T("Add cover manually")); manual.Margin = new Thickness(0, 0, 0, 8); pane.Children.Add(manual);
+        manual.SetResourceReference(BorderBrushProperty, "Muted");
+        manual.BorderThickness = new Thickness(1);
+        manual.Content = Ui.IconLabel("Redaction", L.T("Add cover manually")); manual.Margin = new Thickness(0, 0, 0, 8);
         var optionsPane = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 10, 0, 0) };
         optionsPane.Children.Add(Ui.Text(L.T("Text language"), 12, true));
         var languageChoice = new ComboBox { ItemsSource = LocalOcr.Languages, MinWidth = 140, Margin = new Thickness(0, 0, 0, 8) };
         languageChoice.SelectedItem = LocalOcr.SelectLanguage(LocalOcr.Languages, _redactOptions.Language);
         System.Windows.Automation.AutomationProperties.SetName(languageChoice, L.T("OCR language"));
-        languageChoice.SelectionChanged += (_, _) => { if (languageChoice.SelectedItem is OcrLanguage language) { _redactOptions.Language = language.Tag; _analysisCancellation?.Cancel(); _reviewState.Invalidate(); RefreshReviewControls(); } };
+        languageChoice.SelectionChanged += (_, _) =>
+        {
+            if (languageChoice.SelectedItem is not OcrLanguage language) return;
+            _redactOptions.Language = language.Tag; _analysisCancellation?.Cancel(); _reviewState.Invalidate();
+            _detectionNotice.Visibility = Visibility.Collapsed;
+            _scanStatus.Text = L.T("Check the screenshot, then hide all or choose areas.");
+            RefreshFindings();
+        };
         optionsPane.Children.Add(languageChoice);
         optionsPane.Children.Add(Ui.Text(L.T("Mixed text is also checked with installed English and app-language OCR."), 11, muted: true));
         optionsPane.Children.Add(Ui.Text(L.T("Redaction style"), 12, true));
@@ -93,7 +106,8 @@ public sealed partial class ScreenshotEditorView
         };
         optionsPane.Children.Add(style);
         optionsPane.Children.Add(Ui.Text(L.T("Solid cover removes visible text. Blur and pixelation offer weaker hiding."), 11, muted: true));
-        _findings = new ListBox { Name = "SensitiveFindings", SelectionMode = SelectionMode.Extended, MaxHeight = 190, Margin = new Thickness(0, 10, 0, 8), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        _findings = new ListBox { Name = "SensitiveFindings", SelectionMode = SelectionMode.Extended, MaxHeight = 160, Margin = new Thickness(0, 0, 0, 8), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        System.Windows.Automation.AutomationProperties.SetName(_findings, L.T("Sensitive data"));
         _findings.SetResourceReference(BackgroundProperty, "Card"); _findings.SetResourceReference(ForegroundProperty, "Text"); _findings.BorderThickness = new Thickness(0);
         ScrollViewer.SetHorizontalScrollBarVisibility(_findings, ScrollBarVisibility.Disabled);
         var frame = new FrameworkElementFactory(typeof(Border)); frame.Name = "FindingFrame";
@@ -104,13 +118,15 @@ public sealed partial class ScreenshotEditorView
         foreach (var property in new[] { ListBoxItem.IsSelectedProperty, ListBoxItem.IsKeyboardFocusWithinProperty })
         {
             var trigger = new Trigger { Property = property, Value = true };
-            trigger.Setters.Add(new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("Accent"), "FindingFrame"));
+            trigger.Setters.Add(new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("AccentOnSurface"), "FindingFrame"));
             if (property == ListBoxItem.IsSelectedProperty) trigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Selected"), "FindingFrame"));
             itemTemplate.Triggers.Add(trigger);
         }
         var itemStyle = new Style(typeof(ListBoxItem)); itemStyle.Setters.Add(new Setter(Control.TemplateProperty, itemTemplate)); _findings.ItemContainerStyle = itemStyle;
         _findings.SelectionChanged += (_, _) => { _drawing.SelectedFinding = (_findings.SelectedItem as ListBoxItem)?.Tag is SensitiveFinding f ? f.Id : null; RefreshReviewControls(); };
         pane.Children.Add(_findings);
+        pane.Children.Add(_selectionActions);
+        pane.Children.Add(_skipButton);
         // Detection is automatic and imperfect; say so every time a check has finished (below the list, so the list keeps its place).
         var noticeText = Ui.Text(L.T("Automatic detection can miss some private data, such as very small, blurred or unusual text, images and handwriting. Look through the picture yourself before you share it."), 11, muted: true);
         var noticeIcon = Ui.Icon("About", 15); noticeIcon.VerticalAlignment = VerticalAlignment.Top; noticeIcon.Margin = new Thickness(0, 1, 8, 0);
@@ -118,13 +134,12 @@ public sealed partial class ScreenshotEditorView
         _detectionNotice = new Border { Name = "DetectionNotice", Child = noticeRow, Padding = new Thickness(10, 8, 10, 8), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
         _detectionNotice.SetResourceReference(Border.BackgroundProperty, "Field"); _detectionNotice.SetResourceReference(Border.BorderBrushProperty, "Stroke");
         pane.Children.Add(_detectionNotice);
-        pane.Children.Add(faceRow);   // below the list: the findings must stay in the first viewport
-        // Keep the result list directly below the primary action. Secondary
-        // actions must not push all findings outside a short window's viewport.
-        foreach (var action in new UIElement[] { choices, _skipButton, manual }) { pane.Children.Remove(action); pane.Children.Add(action); }
+        pane.Children.Add(manual);
+        pane.Children.Add(faceRow);
         _hiddenDetails.View.Margin = new Thickness(0, 10, 0, 4); pane.Children.Add(_hiddenDetails.View);
         var optionsButton = Ui.Button(L.T("Detection options"), () => optionsPane.Visibility = optionsPane.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
-        optionsButton.SetResourceReference(BorderBrushProperty, "Divider");
+        optionsButton.SetResourceReference(BorderBrushProperty, "Muted");
+        optionsButton.BorderThickness = new Thickness(1);
         optionsButton.Content = Ui.IconLabel("Settings", L.T("Detection options")); optionsButton.Margin = new Thickness(0, 8, 0, 0);
         pane.Children.Add(optionsButton); pane.Children.Add(optionsPane);
         // Two clearly separate jobs share the side panel: styling what you draw, and hiding private data.
@@ -140,23 +155,27 @@ public sealed partial class ScreenshotEditorView
         var shownTabs = _hosted ? new[] { drawTab, privacyTab } : tabList;   // Style (frame, background, shadow) only applies to finished copies, not to Image tools
         for (int i = 0; i < tabList.Length; i++)
         {
-            tabList[i].SetResourceReference(StyleProperty, "ModeTab"); tabList[i].FontSize = 12; tabList[i].Padding = new Thickness(4, 8, 4, 7);
+            tabList[i].FontSize = 12; tabList[i].Padding = new Thickness(4, 8, 4, 7);
             if (shownTabs.Contains(tabList[i])) { Grid.SetColumn(tabList[i], Array.IndexOf(shownTabs, tabList[i])); tabs.Children.Add(tabList[i]); }
             string[] tabIcons = ["Draw", "Background", "Shield"];
             System.Windows.Automation.AutomationProperties.SetName(tabList[i], (string)tabList[i].Content);
             // Icon above the label: three equal tabs stay readable in every language, including long German or Polish words.
             var tabContent = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
             var tabIcon = Ui.Icon(tabIcons[i], 17); tabIcon.HorizontalAlignment = HorizontalAlignment.Center; tabContent.Children.Add(tabIcon);
-            var tabLabel = Ui.Text((string)tabList[i].Content, 11); tabLabel.Margin = new Thickness(0, 4, 0, 0); tabLabel.TextTrimming = TextTrimming.CharacterEllipsis; tabLabel.TextAlignment = TextAlignment.Center; tabContent.Children.Add(tabLabel);
+            var tabLabel = Ui.Text((string)tabList[i].Content, 12, true); tabLabel.Margin = new Thickness(0, 4, 0, 0); tabLabel.TextTrimming = TextTrimming.CharacterEllipsis; tabLabel.TextAlignment = TextAlignment.Center; tabContent.Children.Add(tabLabel);
             tabList[i].Content = tabContent; Ui.Tip(tabList[i], System.Windows.Automation.AutomationProperties.GetName(tabList[i]));
+            Ui.StyleModeTab(tabList[i]);
         }
         void ShowPanel(int index)
         {
+            FrameworkElement selected = index == 0 ? drawPane : index == 1 ? stylePane : pane;
+            bool entering = selected.Visibility != Visibility.Visible && properties.IsLoaded;
             drawPane.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
             stylePane.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
             pane.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
             if (tabList[index].IsChecked != true) tabList[index].IsChecked = true;
             if (index == 1) RefreshStylePreview();
+            if (entering) Motion.Transition(selected);
         }
         void ShowPrivacy(bool privacy) { if (privacy) ShowPanel(2); else if (pane.Visibility == Visibility.Visible) ShowPanel(0); }
         drawTab.Checked += (_, _) => { if (_tool == "Redaction") { _tool = "Pen"; Update(); } ShowPanel(0); };
@@ -178,6 +197,7 @@ public sealed partial class ScreenshotEditorView
         _analysisCancellation?.Cancel(); _analysisCancellation?.Dispose();
         var cancellation = new CancellationTokenSource(); _analysisCancellation = cancellation;
         long revision = _reviewState.BeginScan(), imageRevision = _document.Revision;
+        HideReviewReminder();
         _detectionNotice.Visibility = Visibility.Collapsed;
         _scanStatus.Text = L.T("Analyzing this image locally…"); RefreshFindings(); StartScanEffect();
         try
@@ -191,9 +211,16 @@ public sealed partial class ScreenshotEditorView
             if (_reviewClosed || imageRevision != _document.Revision) return;
             var full = result.Select(f => f with { Bounds = new(f.Bounds.X + crop.X, f.Bounds.Y + crop.Y, f.Bounds.Width, f.Bounds.Height) }).ToArray();
             if (!_reviewState.CompleteScan(revision, full)) return;
+            _scanOverlay?.Complete(_styleStack, _styleCard);
             _scanStatus.Text = full.Length == 0 ? L.T("Nothing found. Check the image or add a cover manually.") : L.F($"Found areas: {full.Length}");
             RefreshFaceRow(afterCheck: true);
-            _detectionNotice.Visibility = Visibility.Visible; _report(L.T("Check finished. Detection can miss some data, so look through the picture yourself before you share it."));
+            _detectionNotice.Visibility = Visibility.Visible;
+            string reminder = L.T("Check finished. Detection can miss some data, so look through the picture yourself before you share it.");
+            if (Window.GetWindow(this) is MainWindow { IsActive: true, HasModal: false } host && IsVisible)
+                host.ShowFeedback(reminder, 7, NotificationKind.Warning);
+            else if (IsVisible && Window.GetWindow(this) is { IsActive: true })
+                ShowReviewReminder(reminder);
+            else _report(reminder);
         }
         catch (OperationCanceledException) { if (!_reviewClosed) _reviewState.FailScan(revision); }
         catch (SensitiveDataAnalysisException ex) { if (!_reviewClosed) { _reviewState.FailScan(revision); _scanStatus.Text = ex.Message; } }
@@ -216,7 +243,13 @@ public sealed partial class ScreenshotEditorView
         _scanStatus.Text = L.F($"Hidden areas: {selected.Count}. Undo restores them."); RefreshFindings(); Update();
     }
     private SensitiveFinding[] SelectedFindings() => _findings.SelectedItems.OfType<ListBoxItem>().Select(i => (SensitiveFinding)i.Tag).ToArray();
-    private void IgnoreSensitiveData() { _reviewState.Resolve(SelectedFindings().Select(f => f.Id).ToArray()); RefreshFindings(); }
+    private void IgnoreSensitiveData()
+    {
+        _reviewState.Resolve(SelectedFindings().Select(f => f.Id).ToArray());
+        _scanStatus.Text = _reviewState.HasUnresolved ? L.F($"Found areas: {_reviewState.Findings.Count}")
+            : L.T("Remaining areas stay visible. Check the image before sharing.");
+        RefreshFindings();
+    }
     /// <summary>The face row under the check status: what the optional face finder adds, or how to get it.</summary>
     private void RefreshFaceRow(bool afterCheck = false)
     {
@@ -277,12 +310,14 @@ public sealed partial class ScreenshotEditorView
         if (!_reviewInitialized || _reviewClosed) return;
         _findButton.IsEnabled = !_reviewState.IsScanning && !_exporting;
         _hideAllButton.IsEnabled = _reviewState.HasUnresolved && !_reviewState.IsScanning && !_exporting;
+        _hideAllButton.Visibility = _reviewState.HasUnresolved ? Visibility.Visible : Visibility.Collapsed;
         _findings.Visibility = _reviewState.HasUnresolved ? Visibility.Visible : Visibility.Collapsed;
         _selectionActions.Visibility = _findings.SelectedItems.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _skipButton.Margin = new Thickness(0, _findings.SelectedItems.Count > 0 ? 8 : 0, 0, 8);
         _acceptButton.IsEnabled = _ignoreButton.IsEnabled = _findings.SelectedItems.Count > 0 && !_reviewState.IsScanning && !_exporting;
         // "Continue without checking" exists only where a missing check blocks output; the ordinary editor never needs it.
         _skipButton.IsEnabled = !_reviewState.IsScanning && !_exporting && (_reviewState.RequiresScanToExport || _reviewState.HasUnresolved);
-        _skipButton.Visibility = _reviewState.RequiresScanToExport || _reviewState.HasUnresolved ? Visibility.Visible : Visibility.Collapsed;
+        _skipButton.Visibility = !_reviewState.IsScanning && (_reviewState.RequiresScanToExport || _reviewState.HasUnresolved) ? Visibility.Visible : Visibility.Collapsed;
         _skipButton.Content = L.T(_reviewState.RequiresScanToExport ? "Continue without checking" : "Keep remaining visible");
         _cancelScan.Visibility = _reviewState.IsScanning ? Visibility.Visible : Visibility.Collapsed;
         foreach (var button in _exportButtons) button.IsEnabled = _reviewState.CanExport && !_exporting;

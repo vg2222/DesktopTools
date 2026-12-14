@@ -2,58 +2,89 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:ui="clr-namespace:DesktopTools.UI">
     <Style x:Key="DeskButton" TargetType="Button">
+        <Setter Property="FontFamily" Value="{DynamicResource BodyFont}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+        <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Foreground" Value="{DynamicResource DeskText}"/>
         <Setter Property="BorderBrush" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Padding" Value="8,3"/>
+        <Setter Property="Padding" Value="12,8"/>
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-        <Setter Property="ui:DesignTokens.ButtonRadius" Value="7"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(ui:DesignTokens.ButtonRadius)}">
-                        <Grid RenderTransformOrigin=".5,.5">
-                            <Grid.RenderTransform><ScaleTransform x:Name="PressScale" ScaleX="1" ScaleY="1"/></Grid.RenderTransform>
-                            <Border x:Name="Feedback" Background="{TemplateBinding Foreground}" Opacity="0"
-                                    CornerRadius="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(ui:DesignTokens.ButtonRadius)}"
-                                    IsHitTestVisible="False"/>
-                            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
-                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
-                            <Border BorderBrush="{DynamicResource DeskFocus}" BorderThickness="2" Margin="-1"
-                                    CornerRadius="6" IsHitTestVisible="False"
-                                    Opacity="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(ui:Motion.SelectionOpacity)}"/>
-                            <Border x:Name="FocusCue" BorderBrush="{TemplateBinding Foreground}" BorderThickness="2"
-                                    CornerRadius="5" Opacity="0" IsHitTestVisible="False"/>
-                        </Grid>
-                    </Border>
+                    <Grid Background="Transparent">
+                    <Grid x:Name="PressSurface" RenderTransformOrigin=".5,.5">
+                        <Grid.RenderTransform><ScaleTransform/></Grid.RenderTransform>
+                        <ui:ContourBorder x:Name="Chrome" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(ui:DesignTokens.ButtonRadius)}"/>
+                        <ui:ContourBorder x:Name="SelectionPlate" Background="{DynamicResource DeskSelected}" IsHitTestVisible="False"
+                                CornerRadius="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(ui:DesignTokens.ButtonRadius)}"
+                                Opacity="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(ui:Motion.NavigationFill)}"/>
+                        <ui:ContourBorder x:Name="Feedback" Background="{TemplateBinding Foreground}" Opacity="0"
+                                CornerRadius="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(ui:DesignTokens.ButtonRadius)}"
+                                IsHitTestVisible="False"/>
+                        <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        <ui:ContourBorder BorderBrush="{DynamicResource DeskFocus}" BorderThickness="1.5"
+                                CornerRadius="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(ui:DesignTokens.ButtonRadius)}"
+                                IsHitTestVisible="False"
+                                Opacity="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(ui:Motion.SelectionOpacity)}"/>
+                        <ui:ContourBorder x:Name="FocusCue" BorderBrush="{TemplateBinding Foreground}" BorderThickness="3"
+                                CornerRadius="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(ui:DesignTokens.ButtonRadius)}"
+                                Opacity="0" IsHitTestVisible="False"/>
+                    </Grid>
+                    </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value=".45"/>
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
     <Style x:Key="DeskFilmstripPage" TargetType="RepeatButton">
-        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value></Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border Background="Transparent"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
     <Style x:Key="DeskFilmstripBar" TargetType="ScrollBar">
-        <Setter Property="Height" Value="10"/>
+        <Setter Property="Height" Value="8"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ScrollBar">
                     <Track x:Name="PART_Track" Orientation="Horizontal" IsDirectionReversed="False">
-                        <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageLeftCommand" Focusable="False" Style="{StaticResource DeskFilmstripPage}"/></Track.DecreaseRepeatButton>
+                        <Track.DecreaseRepeatButton>
+                            <RepeatButton Command="ScrollBar.PageLeftCommand" Focusable="False" Style="{StaticResource DeskFilmstripPage}"/>
+                        </Track.DecreaseRepeatButton>
                         <Track.Thumb>
-                            <Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
-                                <Border Background="{DynamicResource DeskMuted}" CornerRadius="3" Margin="1,2" Opacity=".55"/>
-                            </ControlTemplate></Thumb.Template></Thumb>
+                            <Thumb>
+                                <Thumb.Template>
+                                    <ControlTemplate TargetType="Thumb">
+                                        <Border Background="{DynamicResource DeskMuted}" CornerRadius="3" Margin="1,1.5" Opacity=".48"/>
+                                    </ControlTemplate>
+                                </Thumb.Template>
+                            </Thumb>
                         </Track.Thumb>
-                        <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageRightCommand" Focusable="False" Style="{StaticResource DeskFilmstripPage}"/></Track.IncreaseRepeatButton>
+                        <Track.IncreaseRepeatButton>
+                            <RepeatButton Command="ScrollBar.PageRightCommand" Focusable="False" Style="{StaticResource DeskFilmstripPage}"/>
+                        </Track.IncreaseRepeatButton>
                     </Track>
                 </ControlTemplate>
             </Setter.Value>
@@ -61,24 +92,29 @@
     </Style>
     <Style x:Key="DeskSearch" TargetType="TextBox">
         <Setter Property="FontFamily" Value="{DynamicResource BodyFont}"/>
-        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="FontSize" Value="15"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="Padding" Value="30,0,29,0"/>
+        <Setter Property="Padding" Value="36,0,34,0"/>
         <Setter Property="Foreground" Value="{DynamicResource DeskText}"/>
         <Setter Property="CaretBrush" Value="{DynamicResource DeskText}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource DeskFocus}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderBrush" Value="Transparent"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
-                    <Grid Background="{TemplateBinding Background}">
-                        <Border x:Name="FieldWash" Background="{DynamicResource DeskPreview}" CornerRadius="5" Opacity="0" IsHitTestVisible="False"/>
-                        <Border Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
+                    <Grid Background="Transparent">
+                        <ui:ContourBorder x:Name="FieldBase" Background="{DynamicResource DeskField}" BorderBrush="{DynamicResource DeskStroke}" BorderThickness="1"
+                                CornerRadius="{x:Static ui:DesignTokens.PopupRadius}" IsHitTestVisible="False"/>
+                        <ui:ContourBorder x:Name="FieldWash" Background="{DynamicResource DeskHover}" CornerRadius="{x:Static ui:DesignTokens.PopupRadius}" Opacity="0" IsHitTestVisible="False"/>
+                        <Border>
                             <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Focusable="False"/>
                         </Border>
-                        <Border x:Name="FieldRing" BorderBrush="{DynamicResource DeskFocus}" BorderThickness="1"
-                                CornerRadius="5" Opacity="0" IsHitTestVisible="False"/>
+                        <ui:ContourBorder x:Name="FieldRing" BorderBrush="{DynamicResource DeskFocus}" BorderThickness="2"
+                                CornerRadius="{x:Static ui:DesignTokens.PopupRadius}" Opacity="0" IsHitTestVisible="False"/>
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>

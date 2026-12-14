@@ -2,12 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
-using Path = System.Windows.Shapes.Path;
 using DesktopTools.Extras;
 using DesktopTools.Localization;
 
@@ -15,328 +10,323 @@ namespace DesktopTools.UI;
 
 internal sealed partial class MainWindow
 {
-    private readonly SemaphoreSlim deskPreviewGate = new(1, 1);
-    private CancellationTokenSource? deskPreviewRequest;
-    private Image? deskPreview, deskPreviewOutgoing;
     private Guid? selectedDeskCapture, firstDeskCapture;
     private Action? refreshDeskHistory, refreshDeskLibrary;
 
     private void Home()
     {
-        var desk = new Grid();
-        desk.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(65.5, GridUnitType.Star) });
-        desk.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(15) });
-        desk.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34.5, GridUnitType.Star) });
-        desk.Children.Add(BuildDeskHistory());
-        AddDeskColumn(desk, BuildDeskQuickTools(), 2);
-        deskHome.Children.Add(desk);
+        var all = DashboardTools().ToDictionary(tool => tool.Id);
+        var content = new StackPanel { MaxWidth = 1390, Margin = new Thickness(10, 8, 10, 24) };
+        var title = DeskPageTitle("Home");
+        title.Margin = new Thickness(0, 0, 0, 24);
+        content.Children.Add(title);
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 13) };
+        var commands = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var (id, label, icon) in new[] { ("capture", "Capture region", "Capture"), ("record", "Record screen", "Record") })
+        {
+            var tool = all[id];
+            bool primary = id == "capture";
+            var button = DeskAction(label, tool.Launch, icon, size: 14, primary: primary);
+            ToolTipFor(button, tool);
+            button.Tag = "launch-" + id;
+            button.Margin = new Thickness(10, 0, 0, 0);
+            button.MinHeight = 40;
+            DesignTokens.SetButtonRadius(button, new CornerRadius(10));
+            button.SetResourceReference(BackgroundProperty, primary ? "DeskPrimary" : "DeskShell");
+            button.SetResourceReference(BorderBrushProperty, primary ? "DeskPrimary" : "DeskStroke");
+            void Refresh() => button.IsEnabled = tool.Enabled();
+            stateRefreshers.Add(Refresh);
+            Refresh();
+            commands.Children.Add(button);
+        }
+        var rule = DeskHeaderRule(); rule.Margin = new Thickness(13, 0, 6, 0); commands.Children.Add(rule);
+        var library = DeskTextAction("View all", () => Navigate("Screenshot library")); library.Tag = "desk-open-library";
+        commands.Children.Add(library);
+        DockPanel.SetDock(commands, Dock.Right); header.Children.Add(commands);
+        var recent = DeskText(L.T("Recent captures"), 25, bold: true); recent.VerticalAlignment = VerticalAlignment.Center;
+        header.Children.Add(recent);
+        content.Children.Add(header);
+        var scroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        scroll.SetResourceReference(StyleProperty, "PageScroller");
+        SmoothScroll.Enable(scroll);
+        var history = BuildDeskHistory(scroll, content);
+        content.Children.Add(history);
+        var pinned = BuildDeskQuickTools(all, scroll, content); pinned.Margin = new Thickness(0, 24, 0, 0);
+        content.Children.Add(pinned);
+        var recentTools = new WrapPanel { Margin = new Thickness(0, 20, 0, 0), Tag = "home-recent-tools" };
+        content.Children.Add(recentTools);
+        void RefreshRecentLaunches()
+        {
+            recentTools.Children.Clear();
+            if (controller.Settings.ShowRecentTools)
+            {
+                foreach (string id in recentLaunches)
+                {
+                    if (!all.TryGetValue(id, out var item) || !item.Enabled()) continue;
+                    var button = DeskAction(item.Title, item.Launch, item.Icon);
+                    button.Margin = new Thickness(0, 2, 8, 2);
+                    ToolTipFor(button, item);
+                    recentTools.Children.Add(button);
+                }
+            }
+            recentTools.Visibility = recentTools.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var label = DeskText(L.T("Recent tools"), 13, bold: true, muted: true);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.Margin = new Thickness(0, 0, 14, 0);
+            recentTools.Children.Insert(0, label);
+        }
+        recentTools.Loaded += (_, _) => { refreshRecentLaunches = RefreshRecentLaunches; RefreshRecentLaunches(); };
+        recentTools.Unloaded += (_, _) => { if (refreshRecentLaunches == RefreshRecentLaunches) refreshRecentLaunches = null; };
+        deskHome.Children.Add(scroll);
     }
 
-    private Border BuildDeskHistory()
+    private static double HomeContentWidth(ScrollViewer scroll, FrameworkElement content)
     {
-        var panel = new Grid();
-        for (int i = 0; i < 4; i++) panel.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
-        panel.Children.Add(DeskText(L.T("Recent screenshots"), 28, bold: true));
-        var metadata = DeskText("", 12, muted: true);
-        metadata.FontFamily = new FontFamily("Consolas");
-        metadata.Margin = new Thickness(0, 5, 0, 13);
-        metadata.Tag = "desk-capture-metadata";
-        Grid.SetRow(metadata, 1);
-        panel.Children.Add(metadata);
+        double outer = scroll.ActualWidth > 0 ? scroll.ActualWidth : 1000;
+        return Math.Clamp(outer - content.Margin.Left - content.Margin.Right, 320, content.MaxWidth);
+    }
 
-        var preview = new Image { Stretch = Stretch.Uniform, Tag = "desk-capture-preview", Margin = new Thickness(6) };
-        deskPreview = preview;
-        var outgoing = new Image { Stretch = Stretch.Uniform, Margin = preview.Margin, Opacity = 0, IsHitTestVisible = false };
-        deskPreviewOutgoing = outgoing;
-        RenderOptions.SetBitmapScalingMode(preview, BitmapScalingMode.HighQuality);
-        RenderOptions.SetBitmapScalingMode(outgoing, BitmapScalingMode.HighQuality);
-        var empty = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16) };
-        empty.Children.Add(DeskIcon("Image", 34, "DeskMuted"));
-        var emptyText = DeskText(L.T("No screenshots yet"), 14, muted: true);
-        emptyText.TextAlignment = TextAlignment.Center;
-        emptyText.Margin = new Thickness(0, 11, 0, 0);
-        empty.Children.Add(emptyText);
-        var previewContent = new Grid { ClipToBounds = true };
-        previewContent.Children.Add(preview);
-        previewContent.Children.Add(outgoing);
-        previewContent.Children.Add(empty);
-        var previewFrame = new Border { Child = previewContent, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
-        previewFrame.SetResourceReference(Border.BackgroundProperty, "DeskPreview");
-        previewFrame.SetResourceReference(Border.BorderBrushProperty, "DeskStroke");
-        Grid.SetRow(previewFrame, 2);
-        panel.Children.Add(previewFrame);
-
-        var thumbnails = new StackPanel { Orientation = Orientation.Horizontal };
-        var filmstrip = new ScrollViewer
+    private FrameworkElement BuildDeskHistory(ScrollViewer scroll, FrameworkElement content)
+    {
+        var group = new StackPanel();
+        var gallery = new Grid { Tag = "desk-filmstrip", Height = 219 };
+        // Derive filmstrip height from the outer ScrollViewer width rather than the inner panel width.
+        // Measuring inside the ScrollContentPresenter creates an Auto-scrollbar feedback loop whenever
+        // showing the scrollbar shrinks width enough to drop ExtentHeight back below ViewportHeight.
+        void FitGalleryHeight()
         {
-            Content = thumbnails, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Margin = new Thickness(0, 0, 8, 0),
-            Tag = "desk-filmstrip"
-        };
-        filmstrip.Resources[typeof(ScrollBar)] = FindResource("DeskFilmstripBar");
-        var footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0), MinHeight = 33 };
-        var library = DeskAction("Open library", () => Navigate("Screenshot library"), trailing: "Chevron", size: 12);
-        library.Tag = "desk-open-library";
-        library.VerticalAlignment = VerticalAlignment.Center;
-        library.MinHeight = 32;
-        DockPanel.SetDock(library, Dock.Right);
-        footer.Children.Add(library);
-        footer.Children.Add(filmstrip);
-        Grid.SetRow(footer, 3);
-        panel.Children.Add(footer);
+            double nextHeight = Math.Clamp(Math.Round(HomeContentWidth(scroll, content) * .229), 178, 292);
+            if (Math.Abs(gallery.Height - nextHeight) > .5) gallery.Height = nextHeight;
+        }
+        scroll.SizeChanged += (_, e) => { if (e.WidthChanged) FitGalleryHeight(); };
+        gallery.Loaded += (_, _) => FitGalleryHeight();
+        foreach (double width in new[] { 1.9, .97, 1.05 }) gallery.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width, GridUnitType.Star) });
+        group.Children.Add(gallery);
 
+        CaptureHistoryEntry? selected = null;
+        var toolbar = new DockPanel { MinHeight = 52, Margin = new Thickness(2, 0, 8, 0), LastChildFill = true };
+        var commands = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        commands.Children.Add(DeskHeaderRule());
+        commands.Children.Add(DeskAction("Edit", () => { if (selected is { } entry) controller.OpenRecentCapture(entry); }, "Pen", size: 13));
+        commands.Children.Add(DeskAction("Copy", async () => { if (selected is { } entry) await controller.CopyAsync(entry.Image); }, "Copy", size: 13));
+        commands.Children.Add(DeskAction("Save PNG", () =>
+        {
+            if (selected is not { } entry) return;
+            controller.TrySaveImage(entry.Image, this, (dialog, owner) =>
+            {
+                if (controller.Settings.CaptureFileNames == AppController.SmartFileNamesChoice && entry.SuggestedName != null)
+                    dialog.FileName = entry.SuggestedName;
+                return dialog.ShowDialog(owner);
+            });
+        }, "Save", size: 13));
+        var remove = Ui.IconButton("Close", L.T("Remove from recent"), () =>
+        {
+            if (selected is { } entry) controller.CaptureHistory.Remove(entry.Id);
+        });
+        remove.Tag = "desk-remove-recent";
+        commands.Children.Add(remove);
+        DockPanel.SetDock(commands, Dock.Right); toolbar.Children.Add(commands);
+        var metadata = DeskText("", 15, bold: true); metadata.Tag = "desk-capture-metadata";
+        metadata.VerticalAlignment = VerticalAlignment.Center; metadata.Margin = new Thickness(14, 0, 4, 0); metadata.TextWrapping = TextWrapping.NoWrap; metadata.TextTrimming = TextTrimming.CharacterEllipsis;
+        toolbar.Children.Add(metadata);
+        var selection = new ContourBorder { PanelShape = true, Child = toolbar, Margin = new Thickness(0, 10, 0, 0), CornerRadius = new CornerRadius(13), BorderThickness = new Thickness(1) };
+        selection.SetResourceReference(Border.BorderBrushProperty, "DeskRule"); selection.SetResourceReference(Border.BackgroundProperty, "DeskSecondary");
+        group.Children.Add(selection);
         var buttons = new Dictionary<Guid, Button>();
-        Guid? displayedId = null;
-        int fadeRevision = 0;
+
         void Select(CaptureHistoryEntry entry, bool animate)
         {
+            selected = entry;
             selectedDeskCapture = entry.Id;
+            metadata.Text = DeskCaptureMetadata(entry);
             foreach (var (id, button) in buttons)
             {
-                bool selected = id == entry.Id;
-                Motion.Retarget(button, Motion.SelectionOpacityProperty, selected ? 1 : 0,
-                    Motion.HoverDuration, animate && Motion.Enabled && button.IsLoaded);
-                AutomationProperties.SetItemStatus(button, selected ? L.T("Selected") : "");
+                bool active = id == entry.Id;
+                Motion.Retarget(button, Motion.SelectionOpacityProperty, active ? 1 : 0, Motion.HoverDuration, animate && Motion.Enabled && button.IsLoaded);
+                AutomationProperties.SetItemStatus(button, active ? L.T("Selected") : "");
             }
-            metadata.Text = DeskCaptureMetadata(entry);
-            if (displayedId == entry.Id && preview.Source != null) return;
-            displayedId = entry.Id;
-            int revision = ++fadeRevision;
-            // During rapid browsing, preserve the frame the user can see most clearly.
-            var previous = outgoing.Source != null && outgoing.Opacity > .5 ? outgoing.Source : preview.Source;
-            ResetOutgoingPreview(outgoing);
-            preview.Source = entry.Thumbnail;
-            if (animate && Motion.Enabled && previous != null)
-            {
-                // The incoming image is immediately visible under the outgoing image, with no background flash.
-                outgoing.Source = previous;
-                outgoing.Opacity = 1;
-                var fade = Motion.Tween(1, 0, Motion.ContentDuration, Motion.InOut);
-                fade.FillBehavior = FillBehavior.HoldEnd;
-                fade.Completed += (_, _) =>
-                {
-                    if (revision == fadeRevision && ReferenceEquals(deskPreviewOutgoing, outgoing)) ResetOutgoingPreview(outgoing);
-                };
-                outgoing.BeginAnimation(OpacityProperty, fade);
-            }
-            _ = LoadDeskPreviewAsync(entry, preview);
         }
 
         void Refresh()
         {
-            var entries = controller.CaptureHistory.Entries;
+            var entries = controller.CaptureHistory.Entries.Take(3).ToArray();
             var latest = entries.FirstOrDefault();
-            var selected = selectedDeskCapture == firstDeskCapture ? latest : entries.FirstOrDefault(e => e.Id == selectedDeskCapture) ?? latest;
+            selected = selectedDeskCapture == firstDeskCapture ? latest : entries.FirstOrDefault(entry => entry.Id == selectedDeskCapture) ?? latest;
             firstDeskCapture = latest?.Id;
-            selectedDeskCapture = selected?.Id;
-            thumbnails.Children.Clear();
-            buttons.Clear();
-            foreach (var entry in entries)
-            {
-                var thumb = DeskButton(DeskCaptureMetadata(entry), () => Select(entry, animate: true));
-                thumb.Tag = "desk-thumbnail";
-                thumb.Width = 138;
-                thumb.Height = 78;
-                thumb.BorderThickness = new Thickness(2);
-                thumb.Padding = new Thickness(3);
-                thumb.Margin = new Thickness(0, 0, 7, 0);
-                thumb.SetResourceReference(BackgroundProperty, "DeskPreview");
-                thumb.SetResourceReference(BorderBrushProperty, "DeskStroke");
-                var image = new Image { Source = entry.Thumbnail, Stretch = Stretch.Uniform };
-                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-                thumb.Content = image;
-                Ui.Tip(thumb, DeskCaptureMetadata(entry));
-                buttons.Add(entry.Id, thumb);
-                thumbnails.Children.Add(thumb);
-            }
-            empty.Visibility = selected == null ? Visibility.Visible : Visibility.Collapsed;
-            metadata.Visibility = filmstrip.Visibility = selected == null ? Visibility.Collapsed : Visibility.Visible;
+            gallery.Children.Clear(); buttons.Clear();
+            selection.Visibility = selected == null ? Visibility.Collapsed : Visibility.Visible;
             if (selected == null)
             {
-                deskPreviewRequest?.Cancel();
-                displayedId = null;
-                fadeRevision++;
-                ResetOutgoingPreview(outgoing);
-                preview.Source = null;
+                selectedDeskCapture = null;
+                var message = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                message.Children.Add(DeskIcon("Capture", 29, "DeskMuted"));
+                var text = DeskText(L.T("No screenshots yet"), 16, bold: true); text.Margin = new Thickness(0, 12, 0, 4); text.TextAlignment = TextAlignment.Center; message.Children.Add(text);
+                message.Children.Add(DeskText(L.T("Your recent screenshots appear here until you quit."), 12, muted: true));
+                var empty = new ContourBorder { PanelShape = true, Child = message, CornerRadius = new CornerRadius(15), BorderThickness = new Thickness(1), Tag = "desk-capture-preview" };
+                empty.SetResourceReference(Border.BackgroundProperty, "DeskPreview"); empty.SetResourceReference(Border.BorderBrushProperty, "DeskRule");
+                Grid.SetColumnSpan(empty, 3); gallery.Children.Add(empty);
                 return;
             }
+            for (int i = 0; i < entries.Length; i++)
+            {
+                var entry = entries[i];
+                var button = DeskButton(DeskCaptureMetadata(entry), () => Select(entry, animate: true));
+                button.Tag = "desk-thumbnail"; button.Padding = new Thickness(2); button.Margin = new Thickness(i == 0 ? 0 : 14, 0, 0, 0);
+                MediaDrop.AttachCaptureSource(button, entry);
+                button.VerticalContentAlignment = VerticalAlignment.Stretch;
+                DesignTokens.SetButtonRadius(button, new CornerRadius(15));
+                button.SetResourceReference(BackgroundProperty, "DeskPreview"); button.SetResourceReference(BorderBrushProperty, "DeskStroke");
+                var frame = new DockPanel { ClipToBounds = true };
+                var image = new Image { Source = entry.Thumbnail, Stretch = Stretch.UniformToFill, Tag = i == 0 ? "desk-capture-preview" : null };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                frame.Children.Add(image);
+                var cardClip = new ContourBorder { Child = frame, Crop = true, Inset = 2, CornerRadius = new CornerRadius(15) };
+                button.Content = cardClip;
+                Ui.Tip(button, DeskCaptureMetadata(entry));
+                buttons.Add(entry.Id, button);
+                Grid.SetColumn(button, i); gallery.Children.Add(button);
+            }
+            if (entries.Length == 1) Grid.SetColumnSpan(gallery.Children[0], 3);
+            else if (entries.Length == 2) Grid.SetColumnSpan(gallery.Children[1], 2);
             Select(selected, animate: false);
         }
-
         refreshDeskHistory = Refresh;
         Refresh();
-        return DeskPanel(panel, "DeskRecentPanel");
+        return group;
     }
 
-    private static string DeskCaptureMetadata(CaptureHistoryEntry entry) =>
-        $"{entry.CreatedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)}   |   {entry.PixelWidth}×{entry.PixelHeight}   |   PNG";
-
-    private async Task LoadDeskPreviewAsync(CaptureHistoryEntry entry, Image preview)
+    private static string DeskCaptureName(CaptureHistoryEntry entry) => L.T("Screenshot") + " · " + entry.CreatedAt.ToString("t", CultureInfo.CurrentCulture);
+    private FrameworkElement CaptureTiles(IEnumerable<CaptureHistoryEntry> entries, List<Button>? searchTargets = null)
     {
-        deskPreviewRequest?.Cancel();
-        var request = new CancellationTokenSource();
-        deskPreviewRequest = request;
-        try
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(-7, 0, -7, 0) };
+        grid.SizeChanged += (_, e) => grid.Columns = Math.Clamp((int)(e.NewSize.Width / 280), 1, Math.Clamp(grid.Children.Count, 2, 5));
+        foreach (var entry in entries)
         {
-            // Serialize large decodes. Rapidly browsing the strip skips superseded requests.
-            await deskPreviewGate.WaitAsync(request.Token);
-            BitmapSource image;
-            try { image = await Task.Run(() => entry.Image, request.Token); }
-            finally { deskPreviewGate.Release(); }
-            if (request.IsCancellationRequested || !ReferenceEquals(preview, deskPreview)) return;
-            preview.Source = image;
+            var tile = DeskButton(DeskCaptureMetadata(entry), () => OpenSearchCapture(entry));
+            searchTargets?.Add(tile);
+            tile.Margin = new Thickness(7);
+            tile.Padding = new Thickness(8);
+            tile.Tag = "capture-tile";
+            DesignTokens.SetButtonRadius(tile, new CornerRadius(14));
+            tile.SetResourceReference(BackgroundProperty, "DeskSecondary");
+            var stack = new StackPanel();
+            var image = new Image { Source = entry.Thumbnail, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            var mat = new ContourBorder { PanelShape = true, Crop = true, Height = searchTargets == null ? 156 : 100, Child = image, CornerRadius = new CornerRadius(8), ClipToBounds = true };
+            mat.SetResourceReference(Border.BackgroundProperty, "DeskPreview");
+            stack.Children.Add(mat);
+            var caption = new DockPanel { Margin = new Thickness(6, 12, 6, 5) };
+            var size = DeskText($"{entry.PixelWidth} × {entry.PixelHeight}", 12, muted: true);
+            DockPanel.SetDock(size, Dock.Right);
+            caption.Children.Add(size);
+            caption.Children.Add(DeskText(entry.CreatedAt.ToLocalTime().ToString("g"), 13, bold: true));
+            stack.Children.Add(caption);
+            tile.Content = stack;
+            MediaDrop.AttachCaptureSource(tile, entry);
+            grid.Children.Add(tile);
         }
-        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
-        catch (Exception ex) when (ex is System.IO.IOException or FormatException or NotSupportedException)
-        {
-            // A thumbnail remains available if a full-size decode fails.
-            System.Diagnostics.Trace.TraceWarning("Capture Desk preview decode failed: {0}", ex.GetType().Name);
-        }
-        finally
-        {
-            if (ReferenceEquals(deskPreviewRequest, request)) deskPreviewRequest = null;
-            request.Dispose();
-        }
+        return grid;
     }
 
-    private static void ResetOutgoingPreview(Image outgoing)
+    private void AttachToolDrop(Button target, DashboardTool tool)
     {
-        outgoing.BeginAnimation(OpacityProperty, null);
-        outgoing.Opacity = 0;
-        outgoing.Source = null;
+        if (tool.Id is not ("guide" or "images" or "video")) return;
+        MediaDrop.AttachTarget(target, tool.Id == "video" ? MediaDropKind.Videos : MediaDropKind.Images, async items =>
+        {
+            tool.Launch();
+            return ActiveToolWorkspace switch
+            {
+                StepGuideWindow guide when tool.Id == "guide" => guide.ImportDrop(items),
+                ImageToolsWindow images when tool.Id == "images" => images.ImportDrop(items),
+                VideoEditorWindow video when tool.Id == "video" => await video.ImportDropAsync(items),
+                _ => false
+            };
+        }, tool.Enabled, tool.Id == "guide" ? 20 : 1);
     }
-
-    private void ClearDeskPreview()
-    {
-        deskPreviewRequest?.Cancel();
-        deskPreviewRequest = null;
-        if (deskPreview != null) deskPreview.Source = null;
-        if (deskPreviewOutgoing != null) ResetOutgoingPreview(deskPreviewOutgoing);
-        deskPreview = deskPreviewOutgoing = null;
-    }
+    private static string DeskCaptureMetadata(CaptureHistoryEntry entry) => $"{DeskCaptureName(entry)} · {entry.PixelWidth} × {entry.PixelHeight}";
 
     private void OnCaptureDeskHistoryChanged()
     {
-        if (!IsVisible) return;
+        captureViews.Clear();
+        if (!string.IsNullOrWhiteSpace(dashboardSearch?.Text)) UpdateDeskSearch();
         if (currentPage == "Home") refreshDeskHistory?.Invoke();
         else if (currentPage is "Capture" or "Screenshot library") refreshDeskLibrary?.Invoke();
     }
 
-    private Border BuildDeskQuickTools()
+    private FrameworkElement BuildDeskQuickTools(Dictionary<string, DashboardTool> all, ScrollViewer scroll, FrameworkElement content)
     {
-        var panel = new DockPanel();
-        var settings = DeskAction("Settings", () => Navigate("Settings"), leading: "Settings", size: 13);
-        settings.Tag = "desk-settings";
-        settings.MinHeight = 33;
-        settings.HorizontalAlignment = HorizontalAlignment.Right;
-        DockPanel.SetDock(settings, Dock.Bottom);
-        panel.Children.Add(settings);
-
-        var main = new StackPanel();
-        var heading = DeskText(L.T("Quick tools"), 25, bold: true);
-        heading.Margin = new Thickness(0, 0, 0, 15);
-        main.Children.Add(heading);
-        var capture = DeskText(L.T("Capture & record"), 14, muted: true);
-        capture.Margin = new Thickness(0, 0, 0, 9);
-        main.Children.Add(capture);
-        var all = DashboardTools().ToDictionary(t => t.Id);
-        AddTool(all["capture"], "Region", "DeskPrimary");
-        AddTool(all["record"], "Camera", "DeskSecondary");
-        var line = new Border { Height = 1, Margin = new Thickness(0, 13, 0, 13) };
-        line.SetResourceReference(Border.BackgroundProperty, "DeskRule");
-        main.Children.Add(line);
-        var utilities = DeskText(L.T("Utilities"), 14, muted: true);
-        utilities.Margin = new Thickness(0, 0, 0, 5);
-        main.Children.Add(utilities);
-        AddTool(all["ocr"], "ScanText");
-        AddTool(all["draw"], "Pen");
-        AddTool(all["notes"], "Notes");
-        var toolScroller = new ScrollViewer
+        var section = new StackPanel();
+        var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 11) };
+        var edit = DeskTextAction("Edit favorites", () => Navigate("Edit favorites")); edit.Tag = "edit-favorites";
+        DockPanel.SetDock(edit, Dock.Right); heading.Children.Add(edit);
+        heading.Children.Add(DeskText(L.T("Pinned tools"), 25, bold: true));
+        section.Children.Add(heading);
+        var buttons = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Margin = new Thickness(-6, 0, -6, 0) };
+        void FitColumns()
         {
-            Content = main, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false
-        };
-        SmoothScroll.Enable(toolScroller);
-        panel.Children.Add(toolScroller);
-        return DeskPanel(panel, "DeskToolsPanel");
-
-        void AddTool(DashboardTool tool, string icon, string? face = null)
-        {
-            bool primary = face == "DeskPrimary";
-            var button = DeskAction(tool.Title, tool.Launch, icon, face == null ? "Chevron" : null, face == null ? 14 : 16, primary);
-            button.Tag = "launch-" + tool.Id;
-            button.MinHeight = face == null ? 40 : 47;
-            if (face != null) button.SetResourceReference(BackgroundProperty, face);
-            if (primary)
-            {
-                button.SetResourceReference(ForegroundProperty, "DeskInk");
-                button.SetResourceReference(BorderBrushProperty, "DeskFocus");
-            }
-            button.Margin = new Thickness(0, 0, 0, 2);
-            main.Children.Add(button);
-            void Refresh() => button.IsEnabled = tool.Enabled();
-            Refresh();
-            stateRefreshers.Add(Refresh);
+            int cols = Math.Clamp((int)(HomeContentWidth(scroll, content) / 205), 1, 4);
+            if (buttons.Columns != cols) buttons.Columns = cols;
         }
+        scroll.SizeChanged += (_, e) => { if (e.WidthChanged) FitColumns(); };
+        buttons.Loaded += (_, _) => FitColumns();
+        section.Children.Add(buttons);
+        foreach (var id in controller.Settings.HomeFavorites.Where(id => id is not ("capture" or "record") && all.ContainsKey(id)))
+        {
+            var tool = all[id];
+            var button = DeskAction(tool.Title, tool.Launch, tool.Icon, size: 16);
+            ToolTipFor(button, tool);
+            button.Tag = (id is "images" or "video" ? "hub-" : "launch-") + id;
+            button.MinHeight = 60; button.Margin = new Thickness(6, 0, 6, 12);
+            button.Padding = new Thickness(16, 8, 16, 8);
+            DesignTokens.SetButtonRadius(button, new CornerRadius(14));
+            button.SetResourceReference(BackgroundProperty, "DeskSecondary");
+            AttachToolDrop(button, tool);
+            EnableFavoriteDrag(button, id);
+            buttons.Children.Add(button);
+            void Refresh() => button.IsEnabled = tool.Enabled();
+            stateRefreshers.Add(Refresh); Refresh();
+        }
+        if (buttons.Children.Count == 0) section.Children.Add(DeskText(L.T("No pinned tools"), 13, muted: true));
+        return section;
     }
 
-    private static Button DeskAction(string label, Action click, string? leading = null, string? trailing = null, double size = 14, bool primary = false)
+    private static TextBlock DeskPageTitle(string label)
+    {
+        var title = DeskText(L.T(label), 47, bold: true);
+        title.SetResourceReference(TextBlock.FontFamilyProperty, "DisplayFont");
+        return title;
+    }
+
+    private static Button DeskTextAction(string label, Action click)
+    {
+        var button = DeskButton(L.T(label), click);
+        button.Padding = new Thickness(6, 4, 6, 4);
+        var copy = DeskText(L.T(label), 13); copy.TextDecorations = TextDecorations.Underline; button.Content = copy;
+        return button;
+    }
+
+    private static Button DeskAction(string label, Action click, string? leading = null, string? trailing = null, double size = 13.5, bool primary = false)
     {
         var text = L.T(label);
         var button = DeskButton(text, click);
-        button.Padding = new Thickness(10, 3, 9, 3);
+        button.Padding = new Thickness(12, 7, 12, 7);
         var row = new DockPanel();
         string color = primary ? "DeskInk" : "DeskText";
         if (leading != null)
         {
-            var icon = leading switch
-            {
-                "Region" => DeskLineIcon("M7,3 H3 V7 M17,3 H21 V7 M3,17 V21 H7 M17,21 H21 V17", color),
-                "Camera" => DeskLineIcon("M3,6 H15 Q17,6 17,8 V17 Q17,19 15,19 H3 Q1,19 1,17 V8 Q1,6 3,6 Z M17,11 L23,7 V18 L17,14", color),
-                "ScanText" => DeskLineIcon("M7,2 H2 V7 M17,2 H22 V7 M2,17 V22 H7 M17,22 H22 V17 M7,9 V7 H17 V9 M12,7 V17 M9,17 H15", color),
-                _ => DeskIcon(leading, size <= 13 ? 17 : 21, color)
-            };
-            icon.Margin = new Thickness(0, 0, size <= 13 ? 7 : 12, 0);
-            DockPanel.SetDock(icon, Dock.Left);
-            row.Children.Add(icon);
+            var icon = DeskIcon(leading, size <= 13 ? 16 : 19, color);
+            icon.Margin = new Thickness(0, 0, 8, 0);
+            DockPanel.SetDock(icon, Dock.Left); row.Children.Add(icon);
         }
         if (trailing != null)
         {
-            var arrow = DeskIcon(trailing, 13, "DeskMuted");
-            arrow.Margin = new Thickness(6, 0, 0, 0);
-            DockPanel.SetDock(arrow, Dock.Right);
-            row.Children.Add(arrow);
+            var arrow = DeskIcon(trailing, 11.5, "DeskMuted");
+            arrow.Margin = new Thickness(8, 0, 0, 0); DockPanel.SetDock(arrow, Dock.Right); row.Children.Add(arrow);
         }
-        var copy = DeskText(text, size, bold: size >= 14);
+        var copy = DeskText(text, size, bold: primary || size >= 13);
         copy.SetResourceReference(TextBlock.ForegroundProperty, color);
-        row.Children.Add(copy);
-        button.Content = row;
+        copy.TextWrapping = TextWrapping.NoWrap; copy.TextTrimming = TextTrimming.CharacterEllipsis;
+        row.Children.Add(copy); button.Content = row;
         return button;
-    }
-
-    private static Path DeskLineIcon(string data, string brush)
-    {
-        var icon = new Path { Data = Geometry.Parse(data), Stretch = Stretch.Uniform, Width = 21, Height = 21,
-            StrokeThickness = 1.65, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round, IsHitTestVisible = false };
-        icon.SetResourceReference(Shape.StrokeProperty, brush);
-        return icon;
-    }
-
-    private static Border DeskPanel(UIElement child, string brush)
-    {
-        var panel = new Grid();
-        var padding = new Border { Child = child, Padding = new Thickness(20, 17, 20, 15) };
-        panel.Children.Add(padding);
-        var rim = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), IsHitTestVisible = false, Opacity = 0 };
-        rim.SetResourceReference(Border.BorderBrushProperty, "DeskPanelRim");
-        panel.Children.Add(rim);
-        var border = new Border { Child = panel, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10) };
-        border.MouseEnter += (_, _) => Motion.Retarget(rim, OpacityProperty,
-            SystemParameters.HighContrast ? 0 : .42, Motion.HoverDuration, Motion.Enabled);
-        border.MouseLeave += (_, _) => Motion.Retarget(rim, OpacityProperty, 0, Motion.HoverDuration, Motion.Enabled);
-        border.SetResourceReference(Border.BackgroundProperty, brush);
-        border.SetResourceReference(Border.BorderBrushProperty, "DeskPanelRim");
-        return border;
     }
 }

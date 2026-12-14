@@ -34,7 +34,6 @@ try {
         '22-privacy-dark' = @('Capture privacy', 'Independent visibility choices for tool windows.')
         '23-updates-dark' = @('Update settings', 'Manual checks and configurable automatic checking.')
         '24-first-run-setup-dark' = @('First-run setup', 'Appearance choices with a live preview in an app modal.')
-        '25-help-dark' = @('Help', 'Built-in guidance and tool tours.')
         '26-home-light' = @('Home — light', 'The same dashboard with the light theme.')
         '27-screenshot-editor-light' = @('Screenshot editor — light', 'A sample presentation in the light editor.')
         '28-image-editor-light' = @('Image editor — light', 'The image workspace in the light theme.')
@@ -43,7 +42,7 @@ try {
     $markdown = [Collections.Generic.List[string]]::new()
     $markdown.Add('# DesktopTools screenshot gallery')
     $markdown.Add('')
-    $markdown.Add('28 lossless PNGs of the real application UI, rendered directly at 2× scale (192 DPI). Full application views are 2240 pixels wide; smaller utility windows retain their natural proportions. Click any image to open the original.')
+    $markdown.Add([string]$captions.Count + ' lossless PNGs of the real application UI, rendered directly at 2× scale (192 DPI). Full application views are 2240 pixels wide; smaller utility windows retain their natural proportions. Click any image to open the original.')
     $markdown.Add('')
     $markdown.Add('English interface, dark and light themes, clean demo content. These are application renders, not concept mockups. Translucency is disabled for consistent backgrounds. No personal notes, desktop contents or account information are included.')
     $markdown.Add('')
@@ -76,7 +75,7 @@ try {
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#101114;color:#f0f2f7;font:16px/1.6 'Segoe UI',sans-serif}header,main,footer{max-width:1500px;margin:auto;padding:48px 32px}header{padding-bottom:12px}h1{font-size:clamp(30px,4vw,52px);line-height:1.1;letter-spacing:-.04em;margin:0 0 16px}header p{max-width:740px;color:#b3bac7}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:42px 28px}article{min-width:0}article>a{display:flex;align-items:center;justify-content:center;aspect-ratio:1.5;background:#191c22;border:1px solid #303640;border-radius:16px;padding:14px;overflow:hidden}img{width:100%;height:100%;object-fit:contain}a:focus-visible{outline:3px solid #478aff;outline-offset:5px}h2{font-size:19px;margin:16px 0 4px}p{margin:0 0 7px;color:#bcc3cf}small,footer{color:#8e98a9}footer{border-top:1px solid #303640}a{color:#9cc4ff}
 </style>
-<header><h1>DesktopTools, in detail.</h1><p>28 high-resolution screenshots of the real Windows app. Open any image for the full-size PNG. Dark and light themes, populated tools and clean demo content.</p><a href="README.md">GitHub Markdown gallery</a></header>
+<header><h1>DesktopTools, in detail.</h1><p>$($captions.Count) high-resolution screenshots of the real Windows app. Open any image for the full-size PNG. Dark and light themes, populated tools and clean demo content.</p><a href="README.md">GitHub Markdown gallery</a></header>
 <main>$($cards -join "`n")</main><footer>Rendered at 192 DPI &middot; Lossless PNG &middot; Demo profile &middot; No personal content</footer></html>
 "@
     Set-Content -LiteralPath (Join-Path $galleryPath 'index.html') -Value $html -Encoding utf8

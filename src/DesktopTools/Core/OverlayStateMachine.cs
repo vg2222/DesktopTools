@@ -6,6 +6,8 @@ public sealed class OverlayStateMachine
 {
     public OverlayState State { get; private set; } = OverlayState.Hidden;
     public OverlayState PreviousState { get; private set; } = OverlayState.Hidden;
+    // Capture temporarily hides the overlay. Retained strokes from a closed session stay private.
+    public bool CaptureHasVisibleInk => State == OverlayState.Capture && PreviousState is OverlayState.Draw or OverlayState.Interact;
     public void ToggleDraw()
     {
         State = State switch { OverlayState.Hidden or OverlayState.Interact => OverlayState.Draw, OverlayState.Draw => OverlayState.Interact, _ => State };

@@ -20,11 +20,29 @@ internal static class TextSelectionChecks
     public static async Task RunAsync()
     {
         ToLayoutKeepsOneReadingPerLine();
+        await AutomaticScriptsAsync();
         await ScanOverlayShowsAndHidesAsync();
         await TextViewAsync();
         await ScreenTextWindowAsync();
         await EditorTextModeAsync();
         await ImageToolsAsync();
+    }
+
+    private static async Task AutomaticScriptsAsync()
+    {
+        var languages = LocalOcr.Languages;
+        if (!languages.Any(l => l.Tag.StartsWith("ru", StringComparison.OrdinalIgnoreCase)) ||
+            !languages.Any(l => l.Tag.StartsWith("en", StringComparison.OrdinalIgnoreCase)))
+        {
+            Console.WriteLine("NOT TESTED Mixed OCR requires installed English and Russian Windows readers.");
+            return;
+        }
+        var image = TextImage(["Open settings", "Открыть настройки"], Colors.White, Colors.Black, 540, 28);
+        var reading = await LocalOcr.ReadWordsAsync(image, "auto");
+        var text = new TextSelectionModel(reading.Layout).GetText(false);
+        Check(text.Contains("settings", StringComparison.OrdinalIgnoreCase) && text.Contains("настройки", StringComparison.OrdinalIgnoreCase),
+            "Automatic recognition lost one of the scripts: " + text);
+        Console.WriteLine("PASS Automatic screen OCR reads Latin and Cyrillic without changing the language.");
     }
 
     private static void ToLayoutKeepsOneReadingPerLine()
@@ -61,15 +79,35 @@ internal static class TextSelectionChecks
             Check(before[0] == 128 && before[1] == 128 && before[2] == 128 && overlay.Visibility == Visibility.Collapsed, "Overlay should be invisible before Start");
             overlay.Start(400, 300, 8); await Task.Delay(500);
             var during = Pixel(host, 1, 150);
-            Check(overlay.Visibility == Visibility.Visible && Math.Max(during[0], Math.Max(during[1], during[2])) - Math.Min(during[0], Math.Min(during[1], during[2])) > 40,
-                $"Rainbow rim not visible at the edge while scanning: {during[2]},{during[1]},{during[0]}");
-            overlay.Stop(); await Task.Delay(1200);
+            int lightest = Math.Max(during[0], Math.Max(during[1], during[2]));
+            int darkest = Math.Min(during[0], Math.Min(during[1], during[2]));
+            Check(overlay.Visibility == Visibility.Visible && !overlay.IsHitTestVisible && lightest - darkest <= 36
+                  && (Math.Abs(lightest - 128) > 18 || Math.Abs(darkest - 128) > 18),
+                $"The silver edge was not visible while scanning: {during[2]},{during[1]},{during[0]}");
+            Check(Pixel(host, 200, 150)[0] == 128, "Processing must leave the image interior clear");
+            overlay.Stop(); overlay.Start(400, 300, 8);
+            await Task.Delay(250);
+            Check(overlay.IsVisible && overlay.Opacity > .99, "A stale fade hid a restarted scan");
+            overlay.Complete(host, host);
+            Check(host.Children.OfType<GlassSuccessEffect>().Any() == Motion.Enabled, "Result wave ignored motion settings");
+            await Task.Delay(800);
+            Check(!host.Children.OfType<GlassSuccessEffect>().Any(), "Result wave survived completion");
             var after = Pixel(host, 1, 150);
             Check(overlay.Visibility == Visibility.Collapsed && after[0] == 128 && after[1] == 128 && after[2] == 128, "Overlay did not hide after Stop");
             overlay.Stop();   // stopping twice must be harmless
+            bool savedMotion = Motion.AppEnabled;
+            try
+            {
+                Motion.AppEnabled = false;
+                overlay.Start(400, 300, 8);
+                Check(overlay.IsVisible && overlay.Opacity == 1 && !overlay.HasAnimatedProperties, "Reduced motion lost static feedback");
+                overlay.Complete(host, host);
+                Check(!overlay.IsVisible && !host.Children.OfType<GlassSuccessEffect>().Any(), "Reduced motion kept the finish effect");
+            }
+            finally { Motion.AppEnabled = savedMotion; }
         }
         finally { window.Close(); }
-        Console.WriteLine("PASS ScanOverlay shows a rainbow rim while scanning and hides afterwards");
+        Console.WriteLine("PASS ScanOverlay shows a silver rim while scanning and hides afterwards");
     }
 
     private static BitmapSource TextImage(string[] lines, Color background, Color foreground, int width = 900, double size = 22)
@@ -118,7 +156,7 @@ internal static class TextSelectionChecks
             Check(view.CanCopyAll && view.StatusText.Contains("words"), "Status/copy state wrong after recognition: " + view.StatusText);
             Check(view.Links.Any(l => l.Kind == TextLinkKind.Url && l.Target.StartsWith("https://example.com")), "The link in the picture was not detected");
 
-            // The dim layer: text areas keep the picture's brightness, empty areas are clearly darker.
+            // Neither recognized text nor the surrounding image should be painted over.
             var word = view.Model!.Words[0].Bounds;
             var rendered = view.RenderSurface();
             Point backgroundInWord = default; bool found = false;
@@ -130,7 +168,7 @@ internal static class TextSelectionChecks
             var empty = view.ImageToSurface(new Point(image.PixelWidth - 20, image.PixelHeight - 15));
             double bright = Brightness(rendered, (int)inside.X, (int)inside.Y), dim = Brightness(rendered, (int)empty.X, (int)empty.Y);
             Check(bright > 215, $"Text area was dimmed (brightness {bright:0})");
-            Check(dim < 235 * 0.65, $"Empty area is not dimmed (brightness {dim:0})");
+            Check(dim > 215, $"Empty area was dimmed (brightness {dim:0})");
 
             view.Model.Begin(1); view.Model.Extend(5); view.RefreshSelection(); await Task.Delay(50);
             SavePng(view.RenderSurface(), "text-view-selection.png");
@@ -166,7 +204,7 @@ internal static class TextSelectionChecks
             Check(!busy.IsScanning, "Scan still marked as running after Cancel");
         }
         finally { busyWindow.Close(); }
-        Console.WriteLine("PASS Text view recognizes, dims, selects, fixes, handles blank pictures and cancellation");
+        Console.WriteLine("PASS Text view preserves brightness, selects, fixes, handles blank pictures and cancellation");
     }
 
     private static IEnumerable<T> Visuals<T>(DependencyObject root) where T : DependencyObject
@@ -184,9 +222,12 @@ internal static class TextSelectionChecks
         try
         {
             var view = Visuals<TextSelectionView>(window).Single();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             for (int i = 0; i < 100 && view.Model == null; i++) await Task.Delay(100);
+            Console.WriteLine($"Loaded={view.IsLoaded}, active scan={view.IsReading}");
+            Console.WriteLine($"Standalone OCR after {watch.ElapsedMilliseconds} ms: {view.Model?.Count} words. {view.StatusText}");
             await Task.Delay(900);
-            Check(view.Model != null && view.Model.Count >= 12, "Window did not recognize the picture on open");
+            Check(view.Model != null && view.Model.Count >= 12, $"Window did not recognize the picture on open. {view.StatusText}");
             Check(view.Links.Any(l => l.Kind == TextLinkKind.Email) && view.Links.Any(l => l.Kind == TextLinkKind.Phone), "E-mail/phone in the picture not detected");
             view.Model!.SelectLine(0); view.RefreshSelection(); await Task.Delay(100);
             var shot = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32); shot.Render((Visual)window.Content);
@@ -242,8 +283,13 @@ internal static class TextSelectionChecks
         var shot = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32); shot.Render((Visual)window.Content); SavePng(shot, name);
     }
 
-    private static Button ByName(DependencyObject root, string name) => Visuals<Button>(root).First(b => System.Windows.Automation.AutomationProperties.GetName(b) == name);
-    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    private static System.Windows.Controls.Primitives.ButtonBase ByName(DependencyObject root, string name) =>
+        Visuals<System.Windows.Controls.Primitives.ButtonBase>(root).First(button => System.Windows.Automation.AutomationProperties.GetName(button) == name);
+    private static void Click(System.Windows.Controls.Primitives.ButtonBase button)
+    {
+        if (button is RadioButton mode) mode.IsChecked = true;
+        else button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    }
 
     private static async Task ImageToolsAsync()
     {
@@ -257,10 +303,10 @@ internal static class TextSelectionChecks
             await Task.Delay(300);
             window.LoadImage("sample.png", image); await Task.Delay(200);
             ShotOf(window, "image-tools-size.png");
-            foreach (string tab in new[] { "Size", "Crop", "Format", "Background", "Annotate" })
+            foreach (string tab in new[] { "Resize", "Crop", "Output", "Background", "Annotate" })
             {
                 var button = ByName(window, tab);
-                Check(!window.Inspector.IsAncestorOf(button), $"The '{tab}' tab is still inside the right-hand inspector");
+                Check(window.ModeStrip.IsAncestorOf(button), $"The '{tab}' tab is outside the editing mode controls");
             }
             Check(window.AnnotateView == null && !window.HasUnsavedChanges, "Fresh image should not be in Annotate mode or have unsaved changes");
 
@@ -281,10 +327,13 @@ internal static class TextSelectionChecks
 
             // Original / Edited: the same icon swap as in the screenshot editor.
             var original = ByName(window, "Show original");
-            Check(((System.Windows.Shapes.Path)original.Content).Data.ToString() == ToolIcons.GeometryFor("Image").ToString(), "Original button should start with the picture icon");
+            Check(Visuals<System.Windows.Shapes.Path>(original).Any(p => p.Data?.ToString() == ToolIcons.GeometryFor("Image").ToString()) &&
+                Visuals<TextBlock>(original).Any(t => t.Text == "Show original"), "Original button needs a picture icon and label");
             Click(original);
             var edited = ByName(window, "Show edited");
-            Check(((System.Windows.Shapes.Path)edited.Content).Data.ToString() == ToolIcons.GeometryFor("Draw").ToString(), "Original button icon did not change while showing the original");
+            edited.UpdateLayout();
+            Check(Visuals<System.Windows.Shapes.Path>(edited).Any(p => p.Data?.ToString() == ToolIcons.GeometryFor("Draw").ToString()) &&
+                Visuals<TextBlock>(edited).Any(t => t.Text == "Show edited"), "Edited button needs a pen icon and label");
             Click(edited);
             Check(ByName(window, "Show original") != null, "Original button did not return to its first state");
 

@@ -2,13 +2,29 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Automation;
+using System.Windows.Threading;
+using DesktopTools.UI;
+using DesktopTools.Localization;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DesktopTools.Extras;
 
 internal static class StepGuideChecks
 {
-    internal static System.Threading.Tasks.Task RunAsync()
+    private static System.Collections.Generic.IEnumerable<T> Visuals<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) yield return match;
+            foreach (var nested in Visuals<T>(child)) yield return nested;
+        }
+    }
+
+    internal static async System.Threading.Tasks.Task RunAsync()
     {
         var source = new WriteableBitmap(160, 90, 96, 96, PixelFormats.Bgra32, null);
         var pixels = new byte[160 * 90 * 4];
@@ -41,10 +57,16 @@ internal static class StepGuideChecks
         var history = new CaptureHistory(); history.Add(source);
         string folder = Path.Combine(Environment.CurrentDirectory, "guide-folder-fixture"); Directory.CreateDirectory(folder);
         for (int i = 0; i < 4; i++) File.Copy(output, Path.Combine(folder, $"capture-{i}.png"), overwrite: true);
+        if (StepGuideWindow.ResolveGuideFolder("", () => folder) != folder ||
+            StepGuideWindow.ResolveGuideFolder(Path.Combine(folder, "missing"), () => folder) != folder ||
+            StepGuideWindow.ResolveGuideFolder(folder, () => throw new Exception("Ignored configured folder")) != folder)
+            throw new InvalidOperationException("Guide folder fallback is incorrect");
         var window = new StepGuideWindow(() => source, () => history.Entries, folder, _ => { });
         try
         {
             window.Show();
+            await window.FolderReady;
+            window.UpdateLayout();
             if (window.Content is not System.Windows.Controls.Border shell ||
                 shell.Background is not SolidColorBrush normalSurface ||
                 Application.Current.Resources["Surface"] is not SolidColorBrush appSurface || normalSurface.Color != appSurface.Color)
@@ -65,7 +87,7 @@ internal static class StepGuideChecks
             var guideSteps = (System.Collections.IList)typeof(StepGuideWindow)
                 .GetField("steps", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(window)!;
             Exception? editorError = null;
-            window.Dispatcher.BeginInvoke(new Action(() =>
+            _ = window.Dispatcher.BeginInvoke(new Action(() =>
             {
                 var editor = Application.Current.Windows.Cast<Window>().OfType<ScreenshotEditorWindow>().Last();
                 try
@@ -90,7 +112,7 @@ internal static class StepGuideChecks
                 .GetProperty("Image", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(guideSteps[0])!;
             if (prepared.PixelWidth != 80 || prepared.PixelHeight != 90 || source.PixelWidth != 160)
                 throw new InvalidOperationException("Guide editing did not preserve the original image");
-            window.Dispatcher.BeginInvoke(new Action(() => Application.Current.Windows.Cast<Window>()
+            _ = window.Dispatcher.BeginInvoke(new Action(() => Application.Current.Windows.Cast<Window>()
                 .OfType<ScreenshotEditorWindow>().Last().Close()), System.Windows.Threading.DispatcherPriority.Loaded);
             prepareFile.Invoke(window, new object[] { Path.Combine(folder, "capture-1.png") });
             if (guideSteps.Count != 1) throw new InvalidOperationException("Canceling guide image edit added a step");
@@ -103,8 +125,78 @@ internal static class StepGuideChecks
             preview.Render(window);
             var previewEncoder = new PngBitmapEncoder(); previewEncoder.Frames.Add(BitmapFrame.Create(preview));
             using var previewOutput = File.Create(Path.Combine(Environment.CurrentDirectory, "step-guide-builder.png")); previewEncoder.Save(previewOutput);
+            ScrollViewer Pane(string name) => Visuals<ScrollViewer>(window).Single(v => AutomationProperties.GetName(v) == L.T(name));
+            void Click(string name) => Visuals<Button>(window).First(b => AutomationProperties.GetName(b) == L.T(name))
+                .RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            var gallery = Pane("Screenshots");
+            var list = Pane("Guide steps");
+            var rows = (UniformGrid)list.Content;
+            if (rows.Columns != 3 || list.ScrollableWidth > 0) throw new InvalidOperationException("Default layout clips a step");
+            void SwitchTab(string name)
+            {
+                Visuals<RadioButton>(window).Single(tab => Equals(tab.Content, L.T(name))).IsChecked = true;
+                window.UpdateLayout();
+            }
+            void Pick(string filename) => Click("Select screenshot" + " · " + filename);
+            Pick("capture-2.png");
+            Pick("capture-1.png");
+            Pick("capture-2.png");
+            SwitchTab("Recent");
+            Visuals<Button>(gallery).Single(button => button.IsVisible &&
+                AutomationProperties.GetName(button).StartsWith(L.T("Select screenshot") + " · ", StringComparison.Ordinal))
+                .RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            SwitchTab("Folder");
+            Pick("capture-3.png");
+            Click("Refresh");
+            await window.FolderReady;
+            window.UpdateLayout();
+            SwitchTab("Recent");
+            SwitchTab("Folder");
+            Click("Add selected");
+            string? SourceAt(int index) => (string?)guideSteps[index]!.GetType()
+                .GetProperty("SourcePath", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(guideSteps[index]);
+            if (guideSteps.Count != 8 || SourceAt(5) != Path.Combine(folder, "capture-1.png") || SourceAt(6) != null ||
+                SourceAt(7) != Path.Combine(folder, "capture-3.png"))
+                throw new InvalidOperationException("Mixed folder and recent selections lost their order");
+            Pick("capture-0.png");
+            using (File.Open(Path.Combine(folder, "capture-0.png"), FileMode.Open, FileAccess.Read, FileShare.None))
+                Click("Add selected");
+            if (guideSteps.Count != 8) throw new InvalidOperationException("Unavailable file added stale pixels");
+            Click("Add selected");
+            if (guideSteps.Count != 9) throw new InvalidOperationException("Could not retry unavailable file");
+            window.Width = window.MinWidth; window.Height = window.MinHeight;
+            while (guideSteps.Count < 20)
+                if (!window.ImportDrop(new MediaDropItems([], source))) throw new InvalidOperationException("Could not fill the guide");
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            window.UpdateLayout();
+            foreach (var pane in new[] { gallery, list })
+            {
+                var bar = (ScrollBar)pane.Template.FindName("PART_VerticalScrollBar", pane);
+                if (!bar.IsVisible || bar.ActualWidth < 12 || pane.ViewportHeight < 60 || pane.ScrollableHeight <= 0 || pane.ScrollableWidth > 0)
+                    throw new InvalidOperationException($"Guide pane cannot scroll: {AutomationProperties.GetName(pane)} {bar.ActualWidth} x {pane.ViewportHeight}");
+            }
+            if (list.VerticalOffset <= 0 || rows.Columns >= 3) throw new InvalidOperationException("New step not revealed or cards failed to reflow");
+            Click("First step"); window.UpdateLayout();
+            if (list.VerticalOffset != 0) throw new InvalidOperationException("First step is unreachable");
+            var caption = Visuals<TextBox>(rows.Children[0]).Single();
+            caption.RaiseEvent(new System.Windows.Input.MouseWheelEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, -120)
+                { RoutedEvent = System.Windows.Input.Mouse.PreviewMouseWheelEvent });
+            await System.Threading.Tasks.Task.Delay(400);
+            window.UpdateLayout();
+            if (SystemParameters.WheelScrollLines != 0 && list.VerticalOffset <= 0)
+                throw new InvalidOperationException("Empty caption swallowed the guide wheel input");
+            Click("First step"); window.UpdateLayout();
+            caption.Text = new string('W', 490);
+            window.UpdateLayout();
+            if (caption.ExtentHeight <= caption.ViewportHeight) throw new InvalidOperationException("Long captions cannot scroll");
+            Click("Remove step"); window.UpdateLayout();
+            if (rows.Children.Count != 19) throw new InvalidOperationException("Step removal failed");
+            Click("Restore removed step"); window.UpdateLayout();
+            if (rows.Children.Count != 20 || Visuals<TextBox>(rows.Children[0]).Single().Text != caption.Text)
+                throw new InvalidOperationException("Restore lost the step or its caption");
+            Click("Last step"); window.UpdateLayout();
+            if (list.VerticalOffset != list.ScrollableHeight) throw new InvalidOperationException("Last step is unreachable");
         }
         finally { window.Close(); }
-        return System.Threading.Tasks.Task.CompletedTask;
     }
 }

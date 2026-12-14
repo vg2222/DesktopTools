@@ -15,6 +15,7 @@ internal sealed class NoteEditorView : Grid, IDisposable
     internal TextBox TitleEditor { get; } = Editor("NoteTitle", 24, false);
     internal TextBox BodyEditor { get; } = Editor("NoteBody", 15, true);
     private readonly Grid titleRow;
+    private readonly MarkdownSurface markdown;
     private FloatingNote? note;
     private bool updating;
 
@@ -22,20 +23,27 @@ internal sealed class NoteEditorView : Grid, IDisposable
     {
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition());
+        EditorEmoji.Attach(TitleEditor);
         TitleEditor.MaxLength = NotesStore.MaximumTitleLength; TitleEditor.FontWeight = FontWeights.SemiBold;
         BodyEditor.MaxLength = NotesStore.MaximumBodyLength;
         AutomationProperties.SetName(TitleEditor, L.T("Note title"));
         AutomationProperties.SetName(BodyEditor, L.T("Note text"));
         titleRow = Placeholder(TitleEditor, L.T("Untitled note")); titleRow.Margin = new Thickness(0, 0, 0, 10); Children.Add(titleRow);
-        var text = Placeholder(BodyEditor, L.T("Write a note…")); Grid.SetRow(text, 1); Children.Add(text);
+        markdown = new MarkdownSurface(BodyEditor, Placeholder(BodyEditor, L.T("Write a note…")));
+        Grid.SetRow(markdown, 1); Children.Add(markdown);
         TitleEditor.TextChanged += (_, _) => Write(true);
         BodyEditor.TextChanged += (_, _) => Write(false);
     }
     /// <summary>The floating note edits its title in the window header, so the body can use the whole sheet.</summary>
-    internal bool ShowTitle { get => titleRow.Visibility == Visibility.Visible; set => titleRow.Visibility = value ? Visibility.Visible : Visibility.Collapsed; }
+    internal bool ShowTitle
+    {
+        get => titleRow.Visibility == Visibility.Visible;
+        set { titleRow.Visibility = value ? Visibility.Visible : Visibility.Collapsed; markdown.Enabled = value; }
+    }
     internal void SetNote(FloatingNote? value)
     {
         if (ReferenceEquals(note, value)) return;
+        markdown.ShowPreview(false);
         if (note != null) note.PropertyChanged -= Changed;
         note = value; updating = true;
         try
@@ -82,7 +90,7 @@ internal sealed class NoteEditorView : Grid, IDisposable
             Padding = new Thickness(10, 8, 10, 8), AcceptsReturn = multiline, AcceptsTab = multiline,
             TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, VerticalContentAlignment = VerticalAlignment.Top,
             VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, UndoLimit = 100
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, UndoLimit = 100, FocusVisualStyle = null
         };
         // TextBoxView applies TextBox.Padding itself. Padding the host as well
         // shifts the caret/text away from the placeholder and reduces the hit area.

@@ -10,6 +10,7 @@ internal static class ImageTransforms
 {
     internal const int MaxDimension = 12000;
     internal const long MaxPixels = 24_000_000;
+    internal const long MaxEncodedBytes = 100_000_000;
     internal static void ValidateSize(int width, int height)
     {
         if (width < 1 || height < 1 || width > MaxDimension || height > MaxDimension || (long)width * height > MaxPixels)
@@ -17,8 +18,12 @@ internal static class ImageTransforms
     }
     internal static BitmapSource Load(string path)
     {
-        if (new FileInfo(path).Length > 100_000_000) throw new ArgumentException(L.T("Choose an image smaller than 100 MB."));
         using var stream = File.OpenRead(path);
+        return Load(stream);
+    }
+    internal static BitmapSource Load(Stream stream)
+    {
+        if (stream.Length > MaxEncodedBytes) throw new ArgumentException(L.T("Choose an image smaller than 100 MB."));
         // Inspect dimensions before allocating a decoded pixel buffer.
         var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
         if (decoder is not PngBitmapDecoder and not JpegBitmapDecoder and not BmpBitmapDecoder)
@@ -97,7 +102,7 @@ internal static class ImageTransforms
     }
     internal static void Export(BitmapSource source, string path, string original, int quality = 92)
     {
-        if (string.Equals(Path.GetFullPath(path), Path.GetFullPath(original), StringComparison.OrdinalIgnoreCase)) throw new ArgumentException(L.T("Choose a different filename to keep the original image safe."));
+        if (original.Length > 0 && string.Equals(Path.GetFullPath(path), Path.GetFullPath(original), StringComparison.OrdinalIgnoreCase)) throw new ArgumentException(L.T("Choose a different filename to keep the original image safe."));
         byte[] bytes = Encode(source, Path.GetExtension(path), quality);
         string temporary = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, ".desktoptools-" + Guid.NewGuid().ToString("N") + ".tmp");
         try { File.WriteAllBytes(temporary, bytes); File.Move(temporary, path, true); }

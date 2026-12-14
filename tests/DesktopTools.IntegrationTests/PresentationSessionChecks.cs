@@ -5,6 +5,9 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using DesktopTools.Core;
 using DesktopTools.Extras;
@@ -18,7 +21,7 @@ internal static class PresentationSessionChecks
     private static object[] Surfaces(PresentationSession session) => Field<IEnumerable>(session, "spotlights").Cast<object>().ToArray();
     private static nint Handle(object surface) => Field<nint>(surface, "handle");
 
-    public static Task RunAsync()
+    public static async Task RunAsync()
     {
         var settings = new AppSettings();
         Check(settings.LaserMonitorMode == "All" && settings.SpotlightMonitorMode == "All", "Presentation defaults must cover all monitors.");
@@ -101,7 +104,41 @@ internal static class PresentationSessionChecks
             Check(failures == 1 && Field<bool>(broken, "closed") && !Field<DispatcherTimer>(broken, "timer").IsEnabled,
                 "Failed cursor update must report once and release the session.");
         }
-        return Task.CompletedTask;
+        await FloatingControlsAsync();
+    }
+
+    internal static async Task FloatingControlsAsync()
+    {
+        using var hud = new PresentationHudService(_ => { }, () => false);
+        hud.ToggleTimer();
+        var stopwatch = Application.Current.Windows.Cast<Window>().Single(window => Equals(window.Tag, "Stopwatch"));
+        var stopwatchControls = Children(stopwatch).OfType<StackPanel>().Single(panel => Equals(panel.Tag, "stopwatch-controls"));
+        Check(stopwatchControls.Visibility == Visibility.Visible, "Stopwatch controls were not revealed on launch");
+        // The timer intentionally remains visible under the pointer. Move only
+        // our fixture, and let the background-priority expiry tick run under load.
+        if (stopwatch.IsMouseOver) stopwatch.Left += stopwatch.ActualWidth + 20;
+        for (int i = 0; i < 50 && stopwatchControls.Visibility == Visibility.Visible; i++)
+            await Task.Delay(100);
+        Check(stopwatchControls.Visibility == Visibility.Collapsed, "Idle stopwatch controls did not hide");
+        var reveal = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(stopwatch)!, 0, Key.F10)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        stopwatch.RaiseEvent(reveal);
+        await Application.Current.Dispatcher.InvokeAsync(() => { });
+        Check(reveal.Handled && stopwatchControls.Visibility == Visibility.Visible, "Keyboard did not reveal stopwatch controls");
+        hud.ToggleTimer();
+        hud.ToggleCountdown();
+        var countdown = Application.Current.Windows.OfType<CountdownWindow>().Single();
+        Check(Children(countdown).OfType<FrameworkElement>().Any(element =>
+                System.Windows.Automation.AutomationProperties.GetName(element) == "Drag to move" && element.Cursor == Cursors.SizeAll),
+            "Countdown has no explicit drag area");
+        hud.ToggleCountdown();
+    }
+
+    private static System.Collections.Generic.IEnumerable<DependencyObject> Children(DependencyObject root)
+    {
+        yield return root;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in Children(VisualTreeHelper.GetChild(root, i))) yield return child;
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct WindowPos { public nint Hwnd, After; public int X, Y, Width, Height; public uint Flags; }

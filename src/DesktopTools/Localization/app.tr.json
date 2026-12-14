@@ -25,7 +25,6 @@
   "Shortcut conflict: {0} is already used by drawing action {1}.": "Kısayol çakışması: {0} zaten “{1}” çizim eylemi tarafından kullanılıyor.",
   "Shortcut conflict. Previous bindings kept.": "Kısayol çakışması. Önceki atamalar korundu.",
   "Settings could not be saved: ": "Ayarlar kaydedilemedi: ",
-  "Applied {0} profile.": "“{0}” profili uygulandı.",
   "Could not restore shortcuts.": "Kısayollar geri yüklenemedi.",
   "Screenshot copied to clipboard.": "Ekran görüntüsü panoya kopyalandı.",
   "Could not start drawing: ": "Çizim başlatılamadı: ",

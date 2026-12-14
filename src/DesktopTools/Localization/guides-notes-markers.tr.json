@@ -1,4 +1,10 @@
 {
+  "Recent": "Son",
+  "Select screenshot": "Ekran görüntüsü seç",
+  "Add selected": "Seçilenleri ekle",
+  "First step": "İlk adım",
+  "Last step": "Son adım",
+  "Restore removed step": "Kaldırılan adımı geri yükle",
   "Add marker": "İşaretçi ekle",
   "Recording markers": "Kayıt işaretçileri",
   "Recording saved, but markers could not be saved for later: ": "Kayıt kaydedildi ancak işaretçiler sonrası için kaydedilemedi: ",

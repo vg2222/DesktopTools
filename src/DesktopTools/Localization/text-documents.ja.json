@@ -1,0 +1,19 @@
+{
+  "Previous match": "前の一致項目",
+  "Next match": "次の一致項目",
+  "Match case": "大文字と小文字を区別",
+  "Replace all": "すべて置換",
+  "Replacement is too large.": "置換後のテキストが大きすぎます。",
+  "Word wrap": "右端で折り返す",
+  "Zoom in": "拡大",
+  "Zoom out": "縮小",
+  "Reset zoom": "ズームをリセット",
+  "Ln {0}, Col {1}": "{0} 行、{1} 列",
+  "Text editor": "テキストエディター",
+  "Find text": "テキストを検索",
+  "Text not found.": "テキストが見つかりません。",
+  "Markdown preview": "Markdown プレビュー",
+  "Too large for preview.": "テキストが長すぎてプレビューできません。",
+  "Only open files from sources you trust. Continue?": "信頼できる提供元のファイルのみ開いてください。続行しますか？",
+  "Cannot open file. Use local MD, TXT or LOG, up to 1 MB, UTF-8 or UTF-16 with BOM and consistent line endings.": "開けません。改行コードが統一された UTF-8 または BOM 付き UTF-16 のローカル MD、TXT、LOG ファイル（1 MB 以下）を選択してください。"
+}

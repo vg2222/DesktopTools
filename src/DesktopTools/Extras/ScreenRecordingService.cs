@@ -28,8 +28,9 @@ internal sealed class ScreenRecordingService : IDisposable, IAsyncDisposable
     internal bool SourceSuspended { get { lock (recorderGate) return sourceSuspended; } }
     private CancellationTokenSource? startupRefresh;
     internal bool Active => recorder != null || disposal is { IsCompleted: false };
+    internal (string? Input, string? Output) AudioEndpoints { get; private set; }
     internal event Action<string>? StatusChanged;
-    internal Task<string> Start(MonitorInfo monitor, Rect? region, string path, bool microphone, bool systemAudio, int framesPerSecond = 30, string quality = "Balanced", bool hardwareAcceleration = true)
+    internal Task<string> Start(MonitorInfo monitor, Rect? region, string path, bool microphone, bool systemAudio, int framesPerSecond = 30, string quality = "Balanced", bool hardwareAcceleration = true, string? microphoneId = null)
     {
         var source = new DisplayRecordingSource(monitor.Id) { RecorderApi = Tuning?.Api ?? RecorderApi.DesktopDuplication, IsCursorCaptureEnabled = true, IsBorderRequired = true };
         var pixels = new System.Windows.Size(monitor.Bounds.Width, monitor.Bounds.Height);
@@ -40,9 +41,9 @@ internal sealed class ScreenRecordingService : IDisposable, IAsyncDisposable
             source.SourceRect = new ScreenRect(area.X, area.Y, area.Width, area.Height);
             pixels = new System.Windows.Size(area.Width, area.Height);
         }
-        return StartSource(source, path, microphone, systemAudio, framesPerSecond, quality, hardwareAcceleration, pixels);
+        return StartSource(source, path, microphone, systemAudio, framesPerSecond, quality, hardwareAcceleration, pixels, microphoneId);
     }
-    internal Task<string> StartSource(RecordingSourceBase source, string path, bool microphone = false, bool systemAudio = false, int framesPerSecond = 30, string quality = "Balanced", bool hardwareAcceleration = true, System.Windows.Size? pixelSize = null)
+    internal Task<string> StartSource(RecordingSourceBase source, string path, bool microphone = false, bool systemAudio = false, int framesPerSecond = 30, string quality = "Balanced", bool hardwareAcceleration = true, System.Windows.Size? pixelSize = null, string? microphoneId = null)
     {
         if (Active) throw new InvalidOperationException("Recording already active.");
         disposal = null;
@@ -51,7 +52,7 @@ internal sealed class ScreenRecordingService : IDisposable, IAsyncDisposable
         // The Microsoft software H.264 encoder manages roughly 20-30 frames per second at 1080p. Asking it for more only fills the file
         // with repeated frames (a 144 FPS label over choppy video), so cap its target.
         if (!hardwareAcceleration) framesPerSecond = Math.Min(framesPerSecond, 30);
-        ValidateAudioSources(microphone, systemAudio);
+        AudioEndpoints = ValidateAudioSources(microphone, systemAudio, microphoneId);
         stopping = userPaused = sourceSuspended = false;
         StopReason = null;
         lock (clockGate) { elapsed.Reset(); status = "Starting recording"; }
@@ -59,8 +60,8 @@ internal sealed class ScreenRecordingService : IDisposable, IAsyncDisposable
         if (File.Exists(destination)) throw new IOException(L.T("Choose a new filename. Existing recordings are not overwritten."));
         staging = Path.Combine(Path.GetDirectoryName(destination)!, "." + Path.GetFileNameWithoutExtension(destination) + "." + Guid.NewGuid().ToString("N") + ".partial.mp4");
         var sources = new List<AudioSourceBase>();
-        if (microphone) sources.Add(CaptureAudioSource.Default);
-        if (systemAudio) sources.Add(LoopbackAudioSource.Default);
+        if (AudioEndpoints.Input is { } input) sources.Add(new CaptureAudioSource(input));
+        if (AudioEndpoints.Output is { } output) sources.Add(new LoopbackAudioSource(output));
         System.Windows.Size size = pixelSize ?? (source is WindowRecordingSource windowSource ? WindowSize(windowSource.Handle) : new System.Windows.Size(1920, 1080));
         RecorderOptions BuildOptions() => new()
         {
@@ -169,14 +170,18 @@ internal sealed class ScreenRecordingService : IDisposable, IAsyncDisposable
         if (t?.LowLatency is { } low) options.IsLowLatencyEnabled = low;
         return options;
     }
-    internal static void ValidateAudioSources(bool microphone, bool systemAudio)
+    internal static (string? Input, string? Output) ValidateAudioSources(bool microphone, bool systemAudio, string? microphoneId = null)
     {
-        if (!microphone && !systemAudio) return;
+        if (!microphone && !systemAudio) return default;
         using var devices = new AudioSessionService();
-        if (microphone && devices.ReadEndpoint(true) == null)
-            throw new InvalidOperationException(L.T("No microphone is available. Connect an input device or turn off microphone recording."));
-        if (systemAudio && devices.ReadEndpoint(false) == null)
-            throw new InvalidOperationException(L.T("No audio output is available. Connect an output device or turn off system audio recording."));
+        if (microphone && !string.IsNullOrEmpty(microphoneId) && !devices.ReadInputDevices().Any(device => device.Id == microphoneId))
+            throw new InvalidOperationException(L.T("Audio device disconnected. Refresh and try again."));
+        if (microphone && string.IsNullOrEmpty(microphoneId))
+            microphoneId = devices.ReadEndpoint(true)?.Id ?? throw new InvalidOperationException(L.T("No microphone is available. Connect an input device or turn off microphone recording."));
+        string? outputId = null;
+        if (systemAudio)
+            outputId = devices.ReadEndpoint(false)?.Id ?? throw new InvalidOperationException(L.T("No audio output is available. Connect an output device or turn off system audio recording."));
+        return (microphone ? microphoneId : null, outputId);
     }
     internal void Pause() { lock (recorderGate) { userPaused = true; if (!stopping && !sourceSuspended) recorder?.Pause(); } }
     internal static int QualityValue(string quality) => quality switch { "Economy" => 50, "Balanced" => 70, "High" => 90, _ => throw new ArgumentOutOfRangeException(nameof(quality)) };
