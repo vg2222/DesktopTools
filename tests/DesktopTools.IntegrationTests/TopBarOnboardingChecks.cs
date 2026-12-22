@@ -70,7 +70,7 @@ internal static class TopBarOnboardingChecks
             Choose(setup, "Pill");
             var appearanceTiles = Walk(setup).OfType<Button>().Where(b => b.Tag is string tag &&
                 (tag.StartsWith("setup-palette-") || tag.StartsWith("setup-theme-"))).ToArray();
-            Check(appearanceTiles.Length == AppSettings.CaptureDeskPalettes.Length + 3 &&
+            Check(appearanceTiles.Length == AppSettings.CaptureDeskPalettes.Length + (DesktopTools.Core.NewYear.InSeason(DateTime.Now) && !SystemParameters.HighContrast ? 4 : 3) &&
                 appearanceTiles.All(b => ContourBorder.GetProfile(b) == ""), "Pill distorted the theme or palette previews");
             AutomationUiChecks.Save(setup, Path.Combine(previousDir, "corners-onboarding-pill.png"));
             Choose(setup, "Soft round");

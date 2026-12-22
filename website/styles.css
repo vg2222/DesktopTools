@@ -99,6 +99,62 @@ button, select { font: inherit; }
 .hero-meta span::before { content: "•"; margin-right: 18px; color: #606060; }
 .hero-meta span:first-child::before { content: none; }
 
+/* The app's New Year illustration frames the first screen on both pages. */
+.winter .site-header { background: rgba(5, 13, 27, .92); border-bottom-color: var(--line); }
+.winter :is(.hero, .support-hero) { --muted: #dddddd; --faint: #cccccc; --light: 154, 198, 250; }
+.winter :is(.hero, .support-hero)::before { content: none; }
+.winter-scene {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  left: 50%;
+  top: 0;
+  translate: -50% 0;
+  width: 100vw;
+  height: min(100%, clamp(620px, 56.25vw, 1080px));
+  overflow: hidden;
+  background: linear-gradient(rgb(3, 19, 47), var(--bg));
+}
+.support-hero .winter-scene { height: 100%; }
+.winter-scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  height: min(100%, 56.25vw);
+  background:
+    radial-gradient(ellipse 48% 320px at 50% 160px, rgba(3, 10, 23, .7) 64%, rgba(3, 10, 23, .16) 96%),
+    url("./images/winter.webp") center top / cover;
+  mask-image: linear-gradient(black 46%, transparent);
+}
+.winter .hero h1 .accent { background-image: linear-gradient(110deg, white, rgb(175, 212, 255) 68%, rgb(218, 237, 255)); }
+.winter .hero .button-secondary { background: rgba(18, 33, 54, .88); border-color: rgba(211, 231, 255, .33); }
+.winter .hero .button-secondary:hover { background: rgb(37, 57, 84); }
+.winter .hero-meta span::before { color: currentColor; }
+.winter-scene i {
+  position: absolute;
+  top: -6px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: white;
+  opacity: 0;
+  animation: flurry linear infinite;
+}
+.winter-scene.paused i { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .winter-scene i { display: none; } }
+@keyframes flurry {
+  0% { transform: translate(0, 0); }
+  8%, 72% { opacity: .76; }
+  50% { transform: translate(var(--drift), clamp(310px, 28.125vw, 540px)); }
+  100% { transform: translate(5px, clamp(620px, 56.25vw, 1080px)); opacity: 0; }
+}
+@media (max-width: 1100px) {
+  .winter-scene::before { mask-image: linear-gradient(black 15%, rgba(0, 0, 0, .35) 55%, transparent); }
+}
+@media (forced-colors: active) {
+  .winter-scene { display: none; }
+  .hero h1 .accent, .winter .hero h1 .accent { color: CanvasText; background: none; }
+}
+
 /* Page-load sequence: the one orchestrated entrance. */
 .hero > :is(h1, .hero-lead, .hero-actions, .hero-meta) { animation: rise 600ms var(--ease-out) backwards; }
 .hero > .hero-lead { animation-delay: 60ms; }

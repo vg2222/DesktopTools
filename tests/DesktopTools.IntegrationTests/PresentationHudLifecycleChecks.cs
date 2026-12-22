@@ -53,15 +53,13 @@ internal static class PresentationHudLifecycleChecks
     {
         var assembly = typeof(DesktopTools.Native.MonitorService).Assembly;
         var serviceType = assembly.GetType("DesktopTools.Extras.PresentationHudService", throwOnError: true)!;
-        var dismissal = assembly.GetType("DesktopTools.Presentation.WindowDismissal", throwOnError: true)!;
         using var service = (IDisposable)Activator.CreateInstance(serviceType,
             new object[] { (Action<string>)(_ => { }), (Func<bool>)(() => false) })!;
         var timerField = serviceType.GetField("_timerWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var window = new Window { Title = "HUD StopAll dismissal check", Width = 100, Height = 100,
             WindowStyle = WindowStyle.None, AllowsTransparency = true };
         window.Closed += (_, _) => timerField.SetValue(service, null);
-        dismissal.GetMethod("Attach", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, new object?[] { window, (Func<bool>)(() => true), null });
+        DesktopTools.Presentation.WindowDismissal.Attach(window, () => true);
         try
         {
             timerField.SetValue(service, window);

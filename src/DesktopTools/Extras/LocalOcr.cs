@@ -241,7 +241,14 @@ public static class LocalOcr
         int scale = height <= 0 ? 3 : height < 8 ? 4 : height < 24 ? 3 : 2;
         var plan = PlanFor(area, scale, OcrEnhancer.IsMostlyDark(image));
         BitmapSource? ink = null, gray = null;
-        BitmapSource Prepared(string preparation) => preparation switch { "ink" => ink ??= OcrEnhancer.InkMap(image), "gray" => gray ??= OcrEnhancer.Gray(image), _ => image };
+        var contrast = PlanOverride == null && area <= 8_000_000 ? OcrEnhancer.ContrastReading(image, cancellationToken) : null;
+        BitmapSource Prepared(string preparation) => preparation switch
+        {
+            "ink" => ink ??= OcrEnhancer.InkMap(image),
+            "gray" => gray ??= OcrEnhancer.Gray(image),
+            "contrast" => contrast!,
+            _ => image
+        };
 
         async Task AddAsync(Step step, string tag)
         {
@@ -255,6 +262,12 @@ public static class LocalOcr
         // Check the opposite alphabet before spending the budget on extra filters.
         // A short Cyrillic label can look like a perfectly valid English word and vice versa.
         if (alternate != null) await AddAsync(new("plain", 2, ReadScaler.Legacy, -.5), alternate.Tag);
+        if (contrast != null)
+        {
+            var recovery = new Step("contrast", Math.Min(scale, 3), ReadScaler.HighQuality, .5);
+            await AddAsync(recovery, languageTag);
+            if (alternate != null) await AddAsync(recovery, alternate.Tag);
+        }
         foreach (var step in plan)
         {
             await AddAsync(step, languageTag);

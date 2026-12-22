@@ -4,7 +4,7 @@
     <Microsoft_AI_DirectML_SkipLibraryCopy>true</Microsoft_AI_DirectML_SkipLibraryCopy>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms><ImplicitUsings>disable</ImplicitUsings>
-    <ApplicationManifest>app.manifest</ApplicationManifest><Version>2.0.0</Version><RootNamespace>DesktopTools</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest><Version>2.1.0</Version><RootNamespace>DesktopTools</RootNamespace>
     <ApplicationIcon>Assets/DesktopTools.ico</ApplicationIcon>
     <!-- WPF owns process DPI awareness via its manifest; WinForms is used only for tray integration. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
@@ -47,4 +47,9 @@
   </ItemGroup>
   <!-- The recorder backend is native; use its ARM64 build for the win-arm64 runtime and x64 everywhere else. -->
   <ItemGroup><Reference Include="ScreenRecorderLib"><HintPath>$(RecorderBackendPath)</HintPath><Private>true</Private></Reference></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../shared/WinterBackdrop.cs" Link="UI/WinterBackdrop.cs" />
+    <Compile Include="../../shared/Snowfall.cs" Link="UI/Snowfall.cs" />
+    <EmbeddedResource Include="Assets/Winter/*.png" Exclude="Assets/Winter/gift.png" LogicalName="DesktopTools.Winter.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

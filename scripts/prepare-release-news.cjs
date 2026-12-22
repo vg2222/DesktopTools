@@ -2,19 +2,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const tag = 'v2.0.0';
+const tag = 'v2.1.0';
 const languages = 'en ru de fr es uk zh pt ja pl tr it'.split(' ');
 const repo = 'vg2222/DesktopTools';
 const directory = path.resolve(__dirname, '../news');
-const template = require('../news/release-2.0.0.json');
+const template = require('../news/release-2.1.0.json');
 
 // Keep the public feed readable by installed 1.x clients. Never give it a
 // placeholder date or write a preview announcement into the bundled feed.
 function prepare(feed, release) {
   if (release.tag_name !== tag || release.draft !== false || release.prerelease !== false ||
       !release.published_at || !(Date.parse(release.published_at) <= Date.now()) ||
-      release.html_url !== template.url) throw new Error('Expected the published stable DesktopTools 2.0 release.');
-  for (const name of ['DesktopTools-2.0.0-win-x64-setup.exe', 'DesktopTools-2.0.0-win-x64-portable.zip', 'SHA256SUMS.txt']) {
+      release.html_url !== template.url) throw new Error('Expected the published stable DesktopTools 2.1 release.');
+  for (const name of ['DesktopTools-2.1.0-win-x64-setup.exe', 'DesktopTools-2.1.0-win-x64-portable.zip', 'SHA256SUMS.txt']) {
     if (!release.assets.some(a => a.name === name && a.state === 'uploaded' && a.size > 0))
       throw new Error('Missing published asset: ' + name);
   }

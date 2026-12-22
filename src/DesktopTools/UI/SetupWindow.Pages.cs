@@ -74,67 +74,8 @@ internal sealed partial class SetupWindow
         return panel;
     }
 
-    private FrameworkElement ThemeChoices()
-    {
-        var choices = new UniformGrid { Rows = 1, Margin = new Thickness(-4, 0, -4, 12) };
-        var choicesByTheme = new Dictionary<string, (Button Button, FrameworkElement Check)>();
-        void Mark()
-        {
-            foreach (var (name, choice) in choicesByTheme)
-            {
-                bool selected = controller.Settings.Theme == name;
-                bool animate = Motion.Enabled && choice.Check.IsVisible;
-                Motion.Retarget(choice.Check, OpacityProperty, selected ? 1 : 0, Motion.HoverDuration, animate);
-                var scale = (ScaleTransform)choice.Check.RenderTransform;
-                Motion.Retarget(scale, ScaleTransform.ScaleXProperty, selected ? 1 : .72, Motion.IndicatorDuration, animate);
-                Motion.Retarget(scale, ScaleTransform.ScaleYProperty, selected ? 1 : .72, Motion.IndicatorDuration, animate);
-                AutomationProperties.SetItemStatus(choice.Button, selected ? L.T("Selected") : "");
-            }
-        }
-        foreach (var name in new[] { "System", "Light", "Dark" })
-        {
-            var button = Ui.Button(L.T(name), () =>
-            {
-                if (controller.Settings.Theme == name) return;
-                if (controller.UpdateSettings(x => x.Theme = name)) { Mark(); refreshPalettes?.Invoke(); }
-            });
-            button.Tag = "setup-theme-" + name;
-            CornerPicker.UsePreviewFrame(button);
-            button.Margin = new Thickness(4, 0, 4, 0);
-            button.Padding = new Thickness(7);
-            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            var tile = new StackPanel();
-            var light = new SolidColorBrush(Color.FromRgb(241, 243, 246));
-            var dark = new SolidColorBrush(Color.FromRgb(27, 28, 31));
-            var split = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, .4) };
-            split.GradientStops.Add(new GradientStop(light.Color, .5));
-            split.GradientStops.Add(new GradientStop(dark.Color, .5));
-            var miniature = new DockPanel { Margin = new Thickness(8) };
-            var rail = new Border { Width = 24, Background = Brushes.Gray, Opacity = .38, CornerRadius = new CornerRadius(4) };
-            miniature.Children.Add(rail);
-            var rows = new StackPanel { Margin = new Thickness(8, 2, 0, 0) };
-            foreach (int height in new[] { 6, 14, 14 })
-                rows.Children.Add(new Border { Background = Brushes.Gray, Opacity = height == 6 ? .8 : .3,
-                    Height = height, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 0, 5) });
-            miniature.Children.Add(rows);
-            tile.Children.Add(new Border { Background = name == "System" ? split : name == "Light" ? light : dark,
-                CornerRadius = new CornerRadius(8), Height = 66, Child = miniature });
-            var caption = new DockPanel { Margin = new Thickness(5, 7, 5, 2) };
-            var mark = Ui.Icon("Check", 15);
-            mark.RenderTransformOrigin = new Point(.5, .5);
-            mark.RenderTransform = new ScaleTransform();
-            mark.IsHitTestVisible = false;
-            choicesByTheme.Add(name, (button, mark));
-            DockPanel.SetDock(mark, Dock.Right);
-            caption.Children.Add(mark);
-            caption.Children.Add(Ui.Text(L.T(name), 13, true));
-            tile.Children.Add(caption);
-            button.Content = tile;
-            choices.Children.Add(button);
-        }
-        Mark();
-        return choices;
-    }
+    private FrameworkElement ThemeChoices() =>
+        AppearanceChoices.Create(controller, "setup-theme-", () => refreshPalettes?.Invoke());
 
     private void EditSetupSidebar()
     {

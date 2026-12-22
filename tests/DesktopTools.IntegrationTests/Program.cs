@@ -73,6 +73,7 @@ internal static class Program
             try
             {
                 if (args.Contains("--image-review")) await Test("Local screenshot review", () => ImageReviewChecks.RunAsync(args.Skip(1).ToArray()));
+                else if (args.Contains("--winter-offer-only")) await Test("Holiday update choices and modal lifecycle", WinterOfferChecks.RunAsync);
                 else if (args.Contains("--overlay-lines-only")) await Test("On-image text actions", () => { TextImageOverlayChecks.Run(); return Task.CompletedTask; });
                 else if (args.Contains("--markdown-shell-only")) await Test("Markdown and upgrade setup", MarkdownShellChecks.RunAsync);
                 else if (args.Contains("--topbar-onboarding-only")) await Test("Top bar post-onboarding stability", TopBarOnboardingChecks.RunAsync);
@@ -214,7 +215,14 @@ internal static class Program
                 else if (args.Contains("--visual-only")) await Test("Interface layouts, rounded controls and notification surfaces", VisualChecks.RunAsync);
                 else if (args.Contains("--presentation-only")) await Test("Native presentation initialization and lifecycle", PresentationSessionChecks.RunAsync);
                 else if (args.Contains("--monitor-only")) await Test("Monitor launch and cross-target cancellation", MonitorLaunchChecks.RunAsync);
-                else await RunAsync(args.Contains("--performance"), args.Contains("--no-input"));
+                else
+                {
+                    // Focused suites deliberately persist non-default settings (including
+                    // disabled capture). Give the full run its own smoke store.
+                    Environment.CurrentDirectory = Directory.CreateDirectory(
+                        Path.Combine(output, $"full-{Guid.NewGuid():N}")).FullName;
+                    await RunAsync(args.Contains("--performance"), args.Contains("--no-input"));
+                }
             }
             catch (Exception ex) { failed++; Results.Add("FAIL harness: " + ex); }
             finally
@@ -572,9 +580,12 @@ internal static class Program
                 controller.Settings.Theme = theme; controller.ApplyTheme();
                 foreach (var window in extras)
                 {
-                    if (window is not PinnedImageWindow) { window.Width = window.MinWidth; window.Height = Math.Max(window.MinHeight, 520); }
-                    await Task.Delay(250); window.UpdateLayout();
-                    var bitmap = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32); bitmap.Render(window);
+                    var host = window is ScreenshotEditorWindow editor ? editor.WorkspaceOwner : window;
+                    if (window is not PinnedImageWindow) { host.Width = host.MinWidth; host.Height = Math.Max(host.MinHeight, 520); }
+                    await Task.Delay(250); host.UpdateLayout();
+                    FrameworkElement visible = window is ScreenshotEditorWindow screenshot ? screenshot.View : window;
+                    Check(visible.IsVisible && visible.ActualWidth > 0 && visible.ActualHeight > 0, "Editor or pin did not render");
+                    var bitmap = new RenderTargetBitmap((int)visible.ActualWidth, (int)visible.ActualHeight, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visible);
                     var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap)); using var stream = File.Create($"{window.GetType().Name}-{theme}.png"); encoder.Save(stream);
                 }
             }

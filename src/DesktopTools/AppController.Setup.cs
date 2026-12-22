@@ -151,7 +151,7 @@ internal sealed partial class AppController
                 else if (main?.IsVisible == true) NativeWindowService.ShowForeground(main);
                 StartUpdateChecks();
                 DrainDocuments();
-                OpenSharingWelcome();
+                OpenStartupWelcome();
             }));
         };
         if (firstRun) setupWindow.Show();

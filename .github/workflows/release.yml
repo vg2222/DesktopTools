@@ -147,7 +147,7 @@ jobs:
 
   release-news:
     needs: release
-    if: inputs.publish && github.ref == 'refs/tags/v2.0.0'
+    if: inputs.publish && github.ref == 'refs/tags/v2.1.0'
     uses: ./.github/workflows/release-news.yml
     secrets:
       NEWS_PR_TOKEN: ${{ secrets.NEWS_PR_TOKEN }}

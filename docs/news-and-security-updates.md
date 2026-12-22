@@ -4,11 +4,11 @@ Use the bell to preview recent items. Open **Notifications** to read the full li
 
 Ordinary announcements appear once as a DesktopTools notification and stay on the Notifications page. Opening the page clears their unread indicator. Keep each item short and provide translations for the [12 interface languages](localization.md). The feed is limited to 20 entries and 64 KiB. Links can point only inside `https://github.com/vg2222/DesktopTools`; DesktopTools formats announcement text locally. Links and buttons open only after a click. Images stay inert.
 
-## Announce DesktopTools 2.0
+## Announce DesktopTools 2.1
 
-The [translated announcement](https://github.com/vg2222/DesktopTools/blob/main/news/release-2.0.0.json) stays outside the live feed until publication. The [release News workflow](https://github.com/vg2222/DesktopTools/blob/main/.github/workflows/release-news.yml) runs after stable publication or through **Build release** for the v2.0.0 tag. It verifies the latest release, installer, ZIP and checksums file, then uses GitHub’s publication time. If an asset was missing, rerun **Prepare DesktopTools 2.0 News** after uploading it.
+The [translated announcement](https://github.com/vg2222/DesktopTools/blob/main/news/release-2.1.0.json) stays outside the live feed until publication. The [release News workflow](https://github.com/vg2222/DesktopTools/blob/main/.github/workflows/release-news.yml) runs after stable publication or through **Build release** for the v2.1.0 tag. It verifies the latest release, installer, ZIP and checksums file, then uses GitHub’s publication time. If an asset was missing, rerun **Prepare DesktopTools 2.1 News** after uploading it.
 
-The workflow prepares the `news/desktoptools-2-0-0` branch. Open the comparison link in the job summary to create the pull request. If the optional repository secret `NEWS_PR_TOKEN` is configured with repository contents and pull request write permissions, the workflow creates a draft PR instead. Check the translations, mark it ready and merge after required checks. Only the merge updates the feed for existing installations. Repeated runs leave an already published notice alone.
+The workflow prepares the `news/desktoptools-2-1-0` branch. Open the comparison link in the job summary to create the pull request. If the optional repository secret `NEWS_PR_TOKEN` is configured with repository contents and pull request write permissions, the workflow creates a draft PR instead. Check the translations, mark it ready and merge after required checks. Only the merge updates the feed for existing installations. Repeated runs leave an already published notice alone.
 
 Run `node --test tests/release-news.test.cjs` to test the release gate without changing the public feed.
 

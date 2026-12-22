@@ -100,9 +100,9 @@ internal static class MaintenanceModelsChecks
         // The 32-sentence rule is gone (spec 9); 33 sentences translate sentence by sentence.
         Check((await LocalTranslation.TranslateAsync(string.Join(" ", Enumerable.Repeat("Hello world!", 33)), "en-ru")).Split("мир").Length - 1 == 33,
             "33 sentences were not each translated");
-        // The first sentence creates both sessions; rejection of the second must still dispose the stage.
-        try { await LocalTranslation.TranslateAsync("Hello world!\n" + string.Join(" ", Enumerable.Repeat("hello", 300)), "en-ru"); throw new Exception("Token limit ignored"); }
-        catch (ArgumentException) { }
-        Check(await LocalTranslation.TranslateAsync("Hello world!", "en-ru") == "Привет, мир!", "Rejected passage stranded translation resources or gate");
+        string longLine = string.Join(", ", Enumerable.Repeat("open the window and save the file", 38));
+        string expanded = await LocalTranslation.TranslateAsync("Hello world!\n" + longLine + "\nHello world!", "en-ru");
+        Check(expanded.StartsWith("Привет, мир!\n") && expanded.EndsWith("\nПривет, мир!") &&
+            expanded.Split('\n')[1].Length > 100, "Long OCR line lost its translation or surrounding context");
     }
 }

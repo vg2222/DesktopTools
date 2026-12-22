@@ -13,6 +13,72 @@ internal static class Program
         void Check(bool value, string message = "Assertion failed") { if (!value) throw new Exception(message); }
         void InStore(Action<SettingsStore, string> action) { var path = Path.Combine(Path.GetTempPath(), "DesktopTools-tests-" + Guid.NewGuid()); Directory.CreateDirectory(path); try { action(new SettingsStore(path), path); } finally { Directory.Delete(path, true); } }
 
+        Test("New Year follows local midnight and ends after January 14", () =>
+        {
+            var midnight = new DateTime(2027, 1, 1);
+            Check(!NewYear.InSeason(new DateTime(2026, 11, 30)));
+            Check(NewYear.InSeason(new DateTime(2026, 12, 1)));
+            Check(NewYear.Remaining(midnight.AddSeconds(-1)) == TimeSpan.FromSeconds(1));
+            Check(NewYear.Caption(midnight.AddSeconds(-1)).Contains("00:00:01"));
+            Check(NewYear.Caption(midnight.AddSeconds(-1)) == "2027   ·   0 days  00:00:01");
+            Check(NewYear.Remaining(midnight) == TimeSpan.Zero);
+            Check(NewYear.InSeason(midnight.AddDays(14).AddTicks(-1)));
+            Check(!NewYear.InSeason(midnight.AddDays(14)));
+            Check(NewYear.Year(midnight.AddDays(14)) == 2028);
+        });
+        Test("Holiday upgrade respects theme choice, clean installs and season boundaries", () => InStore((store, path) =>
+        {
+            var file = Path.Combine(path, "settings.json");
+            File.WriteAllText(file, """{"Language":"ru"}""");
+            Check(store.Load().NewYearTheme && store.Load().WinterOfferPending == 0);
+            File.WriteAllText(file, """{"SetupExperienceVersion":1,"Theme":"Light"}""");
+            var s = store.Load();
+            Check(!s.NewYearTheme && s.Theme == "Light");
+            var day = new DateTime(2026, 12, 21);
+            NewYear.QueueOffer(s, day);
+            store.Save(s);
+            s = store.Load();
+            Check(NewYear.OfferDue(s, day) && NewYear.OfferDue(s, new DateTime(2027, 1, 14)));
+            Check(!NewYear.OfferDue(s, new DateTime(2027, 1, 15)));
+            NewYear.FinishOffer(s, 2027, false);
+            NewYear.QueueOffer(s, day);
+            Check(!NewYear.OfferDue(s, day) && !s.NewYearTheme && s.Theme == "Light");
+            NewYear.QueueOffer(s, day.AddYears(1));
+            Check(NewYear.OfferDue(s, day.AddYears(1)));
+            NewYear.FinishOffer(s, 2028, true);
+            store.Save(s);
+            Check(store.Load().NewYearTheme && store.Load().Theme == "Light" && store.Load().WinterOfferSeen == 2028);
+        }));
+        Test("Desktop effects survive restart and normalize invalid combinations", () => InStore((store, path) =>
+        {
+            var settings = new AppSettings { DesktopSnow = true, DesktopSnowPlay = true,
+                DesktopSnowDensity = 150, DesktopWinterCountdown = true, WinterCountdownMonitor = "display2",
+                WinterEffectsIntroduced = true, SnowInFullscreen = true };
+            store.Save(settings);
+            var reloaded = new SettingsStore(path).Load();
+            Check(reloaded.DesktopSnow && reloaded.DesktopSnowPlay && reloaded.DesktopSnowDensity == 150 &&
+                reloaded.DesktopWinterCountdown && reloaded.WinterCountdownMonitor == "display2" &&
+                reloaded.WinterEffectsIntroduced && reloaded.SnowInFullscreen);
+            reloaded.DesktopSnow = reloaded.DesktopWinterCountdown = false;
+            reloaded.DesktopSnowDensity = 10000;
+            reloaded.WinterEffectsPending = true;
+            store.Save(reloaded);
+            var stopped = new SettingsStore(path).Load();
+            Check(!stopped.DesktopSnowPlay && stopped.WinterCountdownMonitor == null &&
+                stopped.DesktopSnowDensity == 200 && !stopped.WinterEffectsPending);
+        }));
+        Test("Fullscreen snow is opt-in and saved independently of the theme", () => InStore((store, _) =>
+        {
+            var s = new AppSettings { NewYearTheme = false };
+            Check(!s.SnowInFullscreen);
+            s.SnowInFullscreen = true;
+            store.Save(s);
+            s = store.Load();
+            Check(!s.NewYearTheme && s.SnowInFullscreen);
+            s.SnowInFullscreen = false;
+            store.Save(s);
+            Check(!store.Load().SnowInFullscreen);
+        }));
         Test("Local text files preserve encoding, BOM and line endings after an edit", () => InStore((_, root) =>
         {
             foreach (var encoding in new System.Text.Encoding[] { new System.Text.UTF8Encoding(false), new System.Text.UTF8Encoding(true),

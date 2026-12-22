@@ -90,6 +90,7 @@ internal sealed partial class MainWindow : Window
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(FitWorkArea, System.Windows.Threading.DispatcherPriority.Loaded);
 
         Loaded += (_, _) => UtilityWindowChrome.ClipContent(this);
+        Loaded += (_, _) => RestoreWinterOptions();
         SizeChanged += (_, _) => UtilityWindowChrome.ClipContent(this);
         StateChanged += (_, _) => UtilityWindowChrome.ClipContent(this);
 
@@ -105,6 +106,7 @@ internal sealed partial class MainWindow : Window
         controller.SettingsChanged += OnSettingsChanged;
         Closed += (_, _) =>
         {
+            StopDesktopEffects();
             cancelPageEntrance?.Invoke();
             animationTestNotice?.Close();
             controller.Hud.Changed -= OnAidChanged;
@@ -121,6 +123,7 @@ internal sealed partial class MainWindow : Window
                 return;
             }
             if (!IsToolWorkspace) Navigate(currentPage);
+            Dispatcher.InvokeAsync(TryIntroduceWinterEffects, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             var host = deskSearchFrame.IsVisible ? (FrameworkElement)deskSearchFrame :
                 IsToolWorkspace ? deskToolHost : currentPage == "Home" ? deskHome : page;
             cancelPageEntrance?.Invoke();
@@ -154,7 +157,11 @@ internal sealed partial class MainWindow : Window
     private HashSet<string>? visibleFeatureSections;
     private void RefreshState() { foreach (var refresh in stateRefreshers.ToArray()) refresh(); }
     private void OnAidChanged() => Dispatcher.BeginInvoke(RefreshState);
-    private void OnSettingsChanged() => Dispatcher.BeginInvoke(SyncNavigationFromSettings);
+    private void OnSettingsChanged() => Dispatcher.BeginInvoke(() =>
+    {
+        SyncNavigationFromSettings();
+        TryIntroduceWinterEffects();
+    });
 
     // Keep only the two capture views warm. Detached controls cannot receive input
     // or participate in layout, and history changes discard their image references.
@@ -734,11 +741,7 @@ internal sealed partial class MainWindow : Window
                 })),
                 Ui.Row(L.T("Left sidebar"), null, Ui.ActionButton("Pen", L.T("Edit"), () => Navigate("SidebarEditor"))));
             Group(L.T("Theme"),
-                Ui.Row(L.T("Appearance"), null, Ui.Choice(new[] { "System", "Light", "Dark" }, s.Theme, mode =>
-                {
-                    Change(x => x.Theme = mode);
-                    Navigate("Settings");
-                })),
+                AppearanceChoices.Create(controller, "settings-theme-", () => Navigate("Settings")),
                 Ui.Row(L.T("Palette"), null, Ui.Choice(AppSettings.CaptureDeskPalettes.Append("Custom"), s.ThemePreset == "Custom" ? "Custom" : s.CaptureDeskPalette, SelectWorkspacePalette)),
                 CaptureDeskPaletteCards(),
                 Ui.Row(L.T("Primary color"), null, Ui.ColorButton(WorkspaceTheme.Resolve(s, controller.Dark).Accent.ToString(), () => PickAppearance(false))),

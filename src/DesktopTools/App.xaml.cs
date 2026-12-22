@@ -87,6 +87,7 @@ public partial class App : Application
         try
         {
             Controller = new AppController(smoke);
+            if (!smoke && e.Args.Contains("--updated")) Controller.QueueWinterOffer();
             if (!smoke) _ = DocumentActivation.ListenAsync(path => Dispatcher.BeginInvoke(() => Controller.OpenDocument(path)), documentLifetime.Token);
             if (e.Args.Contains("--update-error") && !smoke) Controller.ShowBackgroundUpdateError();
             else
@@ -95,6 +96,7 @@ public partial class App : Application
                 if (smoke || !Controller.TryOpenFirstRunSetup(restartSetup))
                 {
                     if (document == null && !e.Args.Contains("--startup")) Controller.OpenMain();
+                    else if (!smoke) Controller.RestoreDesktopEffects();
                     if (!smoke) Controller.OpenSetup(restart: restartSetup);
                 }
             }

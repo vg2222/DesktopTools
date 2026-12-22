@@ -10,6 +10,21 @@ internal sealed partial class MainWindow
     private readonly Grid deskToolHost = new() { Visibility = Visibility.Collapsed };
     private readonly Dictionary<string, Grid> deskWorkspaces = [];
     private readonly Dictionary<string, ToolWorkspaceWindow> deskTools = [];
+    private Action? exitReadingMode;
+    private FrameworkElement? readingHeader;
+    private Grid? readingPanel;
+
+    // Keep the content attached so a running OCR job, its selection and focus survive expansion.
+    internal void SetReadingMode(Action? exit)
+    {
+        if (readingPanel != null) readingPanel.Children[0].Visibility = Visibility.Visible;
+        readingPanel = exit == null ? null : deskWorkspaces.GetValueOrDefault(currentPage);
+        exitReadingMode = exit;
+        deskRail.Visibility = exit == null ? Visibility.Visible : Visibility.Collapsed;
+        if (readingHeader != null) readingHeader.Visibility = deskRail.Visibility;
+        if (deskShellRoot != null) deskShellRoot.RowDefinitions[0].Height = new GridLength(exit == null ? DeskHeaderHeight : 0);
+        if (readingPanel != null) readingPanel.Children[0].Visibility = Visibility.Collapsed;
+    }
 
     private bool IsToolWorkspace => deskWorkspaces.ContainsKey(currentPage);
     internal ToolWorkspaceWindow? ActiveToolWorkspace => deskTools.GetValueOrDefault(currentPage);
@@ -132,6 +147,7 @@ internal sealed partial class MainWindow
 
     private void RefreshAttachedWorkspace()
     {
+        if (readingPanel != null && readingPanel != deskWorkspaces.GetValueOrDefault(currentPage)) exitReadingMode?.Invoke();
         foreach (var (route, panel) in deskWorkspaces)
         {
             panel.Visibility = route == currentPage ? Visibility.Visible : Visibility.Collapsed;

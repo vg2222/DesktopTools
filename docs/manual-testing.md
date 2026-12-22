@@ -348,3 +348,10 @@ Use the shipped catalog with disposable test media and an isolated test data fol
 - [ ] Start a translation, then Check screenshot with the face pack installed: text findings remain usable and the face row says faces were not checked if the runtime is busy. Repeat after the translation finishes. Check harmless faceless pages for false positives and a range of consenting subjects for missed faces.
 - [ ] Run repeated OCR, background removal, transcription and translation; switch between them and close each window mid-work. After idle, removal and Quit, check session/handle release. Separately run and record the design's 200-screenshot / 50-editor memory plateau scenario; idle model release alone does not prove that scenario.
 - [ ] Review every new consent, OCR, transcript, filename, metadata and background/face dialog in all 12 UI languages at minimum size, both themes, 100% and 200% scale. Use the exact-string review list in [the language review](localization-review-1.3.0.md). Verify recording/sharing privacy from an actual receiving viewer; API success alone is insufficient.
+
+## Winter desktop effects
+
+- Enable snowfall on two displays. Drag an ordinary window slowly, then quickly, across the seam. Watch the top corners during the drag and immediately after release. The snow should follow the frame, shed more on fast moves and stop moving when the window stops.
+- Brush a gap in a bank. Minimize its window, hover over the taskbar thumbnail, then restore it. Check that the gap survives, the thumbnail has no bank and no floating strip appears ahead of the window. Repeat with Windows animations off and with a drag immediately after restoring.
+- In play mode, roll a ball, drop it and right-click to scatter it. Move another window across a snowman. Only the covered part should disappear. Stop effects and check that all displays clear and idle rendering stops.
+- In the integration project, run `--winter-offer-only` for fixture screenshots, window tracking, native frame intervals, effects persistence and cleanup. The intervals measure successful layer updates. Check perceived motion separately on the physical displays.

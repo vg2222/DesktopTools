@@ -13,4 +13,5 @@
   <ItemGroup><Compile Include="../../src/DesktopTools/UI/AnnotationTextEditor.cs" Link="Rendering/AnnotationTextEditor.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/DesktopTools/Extras/CaptureHistory.cs" Link="Capture/CaptureHistory.cs" /><Compile Include="../../src/DesktopTools/UI/CaptureComposition.cs" Link="Capture/CaptureComposition.cs" /></ItemGroup>
 <ItemGroup><Compile Include="../../src/DesktopTools/Extras/NotesStore.cs" Link="Notes/NotesStore.cs" /></ItemGroup>
-<ItemGroup><Compile Include="../../src/DesktopTools/Localization/L.cs" Link="Localization/L.cs" /><EmbeddedResource WithCulture="false" Include="../../src/DesktopTools/Localization/*.json" Link="Localization/%(Filename)%(Extension)" /></ItemGroup></Project>
+<ItemGroup><Compile Include="../../src/DesktopTools/Localization/L.cs" Link="Localization/L.cs" /><EmbeddedResource WithCulture="false" Include="../../src/DesktopTools/Localization/*.json" Link="Localization/%(Filename)%(Extension)" /></ItemGroup><ItemGroup><Compile Include="../../src/DesktopTools/Extras/WinterImages.cs" Link="Rendering/WinterImages.cs" /><EmbeddedResource Include="../../src/DesktopTools/Assets/Winter/*.png" LogicalName="DesktopTools.Winter.%(Filename)%(Extension)" /></ItemGroup>
+</Project>

@@ -81,6 +81,7 @@ public sealed partial class ScreenshotEditorView : UserControl
     private TextSelectionView? _textView;
     /// <summary>Raised when the embedded text view asks to translate text; leave unsubscribed to hide the Translate button.</summary>
     public event Action<string>? TranslateRequested;
+    internal event Action<BitmapSource, OcrLayout>? TranslateLayoutRequested;
     internal FrameworkElement ToolCard { get; private set; } = null!;
     internal FrameworkElement PropertyCard { get; private set; } = null!;
     internal FrameworkElement Backdrop { get; private set; } = null!;
@@ -424,7 +425,8 @@ public sealed partial class ScreenshotEditorView : UserControl
         CommitText(); CancelGesture(); if (_showingOriginal) ToggleOriginal();
         try
         {
-            _textView = new TextSelectionView(_document.Export(), _report, TranslateRequested == null ? null : text => TranslateRequested?.Invoke(text), ShowEditingMode);
+            _textView = new TextSelectionView(_document.Export(), _report, TranslateRequested, ShowEditingMode,
+                translateLayout: TranslateLayoutRequested);
             Grid.SetColumnSpan(_textView, 3); _work.Children.Add(_textView);
             SetEditingVisible(false);
             Motion.Transition(_textView);

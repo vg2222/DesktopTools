@@ -23,6 +23,7 @@ public sealed partial class TextSelectionView : UserControl
     private readonly Action<string>? translate;
     private readonly Action<BitmapSource, OcrLayout>? translateLayout;
     private readonly Surface surface;
+    internal ReadingToolbar Reading { get; }
     private readonly Canvas surfaceHost = new();
     private readonly ScanOverlay scanOverlay = new();
     private readonly Canvas overlayLayer = new() { IsHitTestVisible = false };
@@ -54,11 +55,20 @@ public sealed partial class TextSelectionView : UserControl
         translateButton = Ui.Button(L.T("Translate"), () => TranslateText()); translateButton.Content = Ui.IconLabel("Translate", L.T("Translate"));
         translateButton.Visibility = translate == null && translateLayout == null ? Visibility.Collapsed : Visibility.Visible;
         toolbar.Children.Add(copyAll); toolbar.Children.Add(copySelection); toolbar.Children.Add(translateButton);
+        Reading = new ReadingToolbar(surface.StepZoom, allowExpand: backToEditing == null);
+        Reading.ShowScale(1, 1, 12);
+        surface.ZoomChanged += value => Reading.ShowScale(value, 1, 12);
+        toolbar.Children.Add(Reading);
+        PreviewKeyDown += (_, e) =>
+        {
+            if (System.Windows.Input.Keyboard.FocusedElement is not TextBox) Reading.Handle(e);
+        };
         foreach (FrameworkElement command in toolbar.Children) command.Margin = new Thickness(0, 0, 8, 10);
 
         overlayLayer.Children.Add(scanOverlay);
         stage.Children.Add(surface); stage.Children.Add(overlayLayer); stage.Children.Add(surfaceHost);
-        var stageCard = new Border { Child = stage, CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), ClipToBounds = true };
+        var stageCard = new ContourBorder { Child = stage, CornerRadius = DesignTokens.PanelRadius, PanelShape = true,
+            BorderThickness = new Thickness(1), Crop = true };
         stageCard.SetResourceReference(Border.BackgroundProperty, "Card"); stageCard.SetResourceReference(Border.BorderBrushProperty, "Stroke");
         var resultBar = new DockPanel { Margin = new Thickness(2, 8, 0, 0) };
         var offer = CreateOcrOffer();

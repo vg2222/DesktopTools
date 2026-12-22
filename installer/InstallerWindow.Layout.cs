@@ -47,6 +47,8 @@ internal sealed partial class InstallerWindow
         surface.SizeChanged += (_, _) => surface.Clip = new RectangleGeometry(new Rect(surface.RenderSize), 19, 19);
         Content = surface;
         var shell = new Grid(); surface.Child = shell;
+        if (festive)
+            shell.Children.Add(new Presentation.WinterBackdrop(() => true, () => true, () => true, .43));
         var columns = new Grid(); shell.Children.Add(columns);
         columns.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         columns.RowDefinitions.Add(new RowDefinition());
@@ -55,10 +57,10 @@ internal sealed partial class InstallerWindow
         var railSurface = new Grid();
         if (!contrast)
         {
-            railSurface.Children.Add(new Border { Background = RailBrush });
+            railSurface.Children.Add(new Border { Background = festive ? Brush("#B006101E") : RailBrush });
             railSurface.Children.Add(new Border
             {
-                Background = new RadialGradientBrush(Color("#1AD8DAE2"), Color("#00D8DAE2")) { Center = new Point(.3, .16), GradientOrigin = new Point(.3, .16), RadiusX = .85, RadiusY = .42 },
+                Background = new RadialGradientBrush(Color(festive ? "#1806192E" : "#1AD8DAE2"), Color("#00D8DAE2")) { Center = new Point(.3, .16), GradientOrigin = new Point(.3, .16), RadiusX = .85, RadiusY = .42 },
                 IsHitTestVisible = false
             });
         }
@@ -123,6 +125,17 @@ internal sealed partial class InstallerWindow
         main.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         main.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetRow(main, 1); columns.Children.Add(main);
+        if (festive)
+        {
+            var shade = new Border
+            {
+                Background = new LinearGradientBrush(Color("#00071327"), Color("#DF071327"), 90),
+                Margin = new Thickness(-30, -30, -22, -24), IsHitTestVisible = false
+            };
+            Grid.SetRow(shade, 2);
+            Grid.SetRowSpan(shade, 2);
+            main.Children.Add(shade);
+        }
         var caption = new Grid { Margin = new Thickness(196, 0, 0, 0) }; animatedCaption = caption;
         var captionActions = new DockPanel { HorizontalAlignment = HorizontalAlignment.Right };
         languageChoice = CreateLanguageChoice();
@@ -173,7 +186,7 @@ internal sealed partial class InstallerWindow
             if (!uninstall && setupMode == Program.SetupMode.Install)
             {
                 browse = Button("Change…", false, () => ChooseFolder(path), 96);
-                browse.Background = Brush("#39393C");
+                browse.Background = Brush(festive ? "#243448" : "#39393C");
                 browse.Height = 34; browse.Margin = new Thickness(12, 0, 0, 0); browse.VerticalAlignment = VerticalAlignment.Center;
                 Grid.SetColumn(browse, 2); location.Children.Add(browse);
             }
@@ -271,7 +284,7 @@ internal sealed partial class InstallerWindow
         stateText.Children.Add(status);
         stateText.Children.Add(new ScrollViewer { Content = statusHint, MaxHeight = 62,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        progressTrack = new Border { Height = 6, Background = Brush("#26262A"), CornerRadius = new CornerRadius(3), Visibility = Visibility.Collapsed, ClipToBounds = true };
+        progressTrack = new Border { Height = 6, Background = Brush(festive ? "#172538" : "#26262A"), CornerRadius = new CornerRadius(3), Visibility = Visibility.Collapsed, ClipToBounds = true };
         progressFill = new Border { RenderTransform = new ScaleTransform(0, 1), Background = AccentGradientBrush, CornerRadius = new CornerRadius(3) };
         progressTrack.Margin = new Thickness(0, 12, 0, 0);
         progressTrack.Child = new Grid { Children = { progressFill } }; stateText.Children.Add(progressTrack);
@@ -312,7 +325,7 @@ internal sealed partial class InstallerWindow
         {
             var marker = stepMarkers[index];
             bool done = index < current, active = index == current;
-            marker.Background = done || active ? AccentGradientBrush : Brush("#303033");
+            marker.Background = done || active ? AccentGradientBrush : Brush(festive ? "#1F3043" : "#303033");
             marker.Child = done ? Center(FluentIcon("checkmark", AccentInkBrush, 12))
                 : Center(Text((index + 1).ToString(), 12, FontWeights.Bold, active ? AccentInkBrush : MutedBrush));
             if (marker.Parent is Grid row)
@@ -322,12 +335,12 @@ internal sealed partial class InstallerWindow
         static FrameworkElement Center(FrameworkElement element) { element.HorizontalAlignment = HorizontalAlignment.Center; return element; }
     }
 
-    private static Border Card(UIElement child, Thickness margin) => new()
+    private Border Card(UIElement child, Thickness margin) => new()
     {
         Child = child, Background = CardBrush, CornerRadius = new CornerRadius(16), Margin = margin
     };
 
-    private static Border IconTile(string icon, double size) => new()
+    private Border IconTile(string icon, double size) => new()
     {
         Child = FluentIcon(icon, AccentBrush, size * .5), Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
         Background = new LinearGradientBrush(Color("#24FFFFFF"), Color("#12FFFFFF"), 45),
@@ -373,7 +386,7 @@ internal sealed partial class InstallerWindow
                 Margin = new Thickness(2),
                 FocusVisualStyle = null,
                 Foreground = TextBrush,
-                Background = language == L.Language ? Brush("#2C2E35") : Brushes.Transparent,
+                Background = language == L.Language ? Brush(festive ? "#23354A" : "#2C2E35") : Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand
             };
@@ -393,8 +406,8 @@ internal sealed partial class InstallerWindow
             focus.Setters.Add(new Setter(Border.BorderBrushProperty, AccentHoverBrush, "OptionSurface"));
             template.Triggers.Add(focus);
             option.Template = template;
-            option.MouseEnter += (_, _) => option.Background = Brush("#24252B");
-            option.MouseLeave += (_, _) => option.Background = language == L.Language ? Brush("#2C2E35") : Brushes.Transparent;
+            option.MouseEnter += (_, _) => option.Background = Brush(festive ? "#1D2D40" : "#24252B");
+            option.MouseLeave += (_, _) => option.Background = language == L.Language ? Brush(festive ? "#23354A" : "#2C2E35") : Brushes.Transparent;
             AutomationProperties.SetName(option, nativeName);
             option.Click += (_, _) =>
             {
@@ -437,7 +450,7 @@ internal sealed partial class InstallerWindow
         return button;
     }
 
-    private static Grid LanguageOptionContent(string language, string nativeName, bool selected)
+    private Grid LanguageOptionContent(string language, string nativeName, bool selected)
     {
         var row = new Grid { Margin = new Thickness(10, 0, 10, 0) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -483,7 +496,7 @@ internal sealed partial class InstallerWindow
         var grid = new Grid { Margin = new Thickness(18, 15, 16, 15) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
-        runtimeInfoIcon = FluentIcon("info", Brush("#F59E0B"), 16); runtimeReadyIcon = FluentIcon("checkmark", Brush("#86EFAC"), 16);
+        runtimeInfoIcon = FluentIcon("info", Brush(festive ? "#D69B48" : "#F59E0B"), 16); runtimeReadyIcon = FluentIcon("checkmark", Brush(festive ? "#83C5A2" : "#86EFAC"), 16);
         runtimeIcon = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(8), Padding = new Thickness(8), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left,
             Child = new Grid { Children = { runtimeInfoIcon, runtimeReadyIcon } } };
         grid.Children.Add(runtimeIcon);
@@ -503,7 +516,7 @@ internal sealed partial class InstallerWindow
         }, double.NaN);
         runtimeRecheck = Button("Check again", false, RefreshRuntime, double.NaN); runtimeRecheck.Margin = new Thickness(8, 0, 0, 0);
         runtimeDownload.Height = runtimeRecheck.Height = 34;
-        runtimeDownload.Background = runtimeRecheck.Background = Brush("#39393C");
+        runtimeDownload.Background = runtimeRecheck.Background = Brush(festive ? "#243448" : "#39393C");
         runtimeDownload.Padding = runtimeRecheck.Padding = new Thickness(14, 0, 14, 0);
         runtimeDownload.MinWidth = 150; runtimeRecheck.MinWidth = 110;
         actions.Children.Add(runtimeDownload); actions.Children.Add(runtimeRecheck); stack.Children.Add(actions);
@@ -567,7 +580,7 @@ internal sealed partial class InstallerWindow
         Height = Math.Clamp(Height + dy, MinHeight, MaxHeight);
     }
 
-    private static Button ActionRow(string icon, string title, string description, Action action, out TextBlock descriptionBlock)
+    private Button ActionRow(string icon, string title, string description, Action action, out TextBlock descriptionBlock)
     {
         var row = new StackPanel { Margin = new Thickness(16, 15, 16, 16) };
         var heading = new DockPanel();
@@ -597,8 +610,10 @@ internal sealed partial class InstallerWindow
     }
 
     // Graphite-styled check box and radio button: rounded box or ring, silver fill when chosen, subtle glow, crisp keyboard focus.
-    private static Style ChoiceStyle(bool radio)
+    private Style ChoiceStyle(bool radio)
     {
+        var top = festive ? "#A1BCD6" : "#F4F4F6";
+        var bottom = festive ? "#849FBB" : "#D8D9DE";
         var type = radio ? "RadioButton" : "CheckBox";
         var mark = radio
             ? """<Ellipse x:Name="Mark" Width="8" Height="8" Fill="#111112" Opacity="0"/>"""
@@ -623,9 +638,9 @@ internal sealed partial class InstallerWindow
                   <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="Opacity" Value="0.85"/></Trigger>
                   <Trigger Property="IsChecked" Value="True">
                     <Setter TargetName="Box" Property="Background">
-                      <Setter.Value><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#F4F4F6" Offset="0"/><GradientStop Color="#D8D9DE" Offset="1"/></LinearGradientBrush></Setter.Value>
+                      <Setter.Value><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="{{top}}" Offset="0"/><GradientStop Color="{{bottom}}" Offset="1"/></LinearGradientBrush></Setter.Value>
                     </Setter>
-                    <Setter TargetName="Box" Property="BorderBrush" Value="#F4F4F6"/>
+                    <Setter TargetName="Box" Property="BorderBrush" Value="{{top}}"/>
                     <Setter TargetName="Mark" Property="Opacity" Value="1"/>
                   </Trigger>
                   <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>

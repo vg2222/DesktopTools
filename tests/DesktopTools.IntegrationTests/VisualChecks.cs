@@ -93,11 +93,21 @@ internal static class VisualChecks
                 prompter.TogglePlayback(); await Task.Delay(400); Check(prompter.IsRunning, "Prompter failed to start");
                 Render(prompter, $"ui-prompter-read-{theme}"); prompter.Pause(); Check(!prompter.IsRunning, "Prompter failed to pause");
                 prompter.TogglePlayback(); prompter.Hide(); Check(!prompter.IsRunning, "Hidden prompter continued rendering"); prompter.Close();
-                main.Activate(); await Task.Delay(120);
                 string? wheelAction=null;
-                var wheel=new QuickWheelWindow(DesktopTools.Core.QuickWheelActions.Defaults, _ => true, action => wheelAction=action);
-                wheel.Show(); wheel.Activate(); await Task.Delay(280); wheel.Select(2); Render(wheel,$"ui-wheel-{theme}"); wheel.Finish(2);
-                Check(wheelAction=="Laser" && !wheel.Polling, "Wheel selection or cleanup failed: action=" + wheelAction + ", visible=" + wheel.IsVisible + ", selected=" + wheel.Selected);
+                // This visual check drives selection directly. Taking focus here
+                // lets an unrelated app deactivate and cancel the wheel during
+                // the entrance animation, before the selection is exercised.
+                int completions = 0;
+                var wheel = new QuickWheelWindow(DesktopTools.Core.QuickWheelActions.Defaults, _ => true,
+                    action => { completions++; wheelAction = action; }) { ShowActivated = false };
+                wheel.Show();
+                await Task.Delay(280);
+                Check(wheel.IsVisible && completions == 0, "Wheel dismissed before selection");
+                wheel.Select(2);
+                Render(wheel, $"ui-wheel-{theme}");
+                wheel.Finish(2);
+                Check(wheelAction == "Laser" && completions == 1 && !wheel.IsVisible && !wheel.Polling,
+                    "Wheel selection or cleanup failed: action=" + wheelAction + ", visible=" + wheel.IsVisible + ", selected=" + wheel.Selected);
                 wheelAction=null;
                 var blockedWheel=new QuickWheelWindow(DesktopTools.Core.QuickWheelActions.Defaults, _ => false, action => wheelAction=action);
                 blockedWheel.Show(); blockedWheel.Select(0); Check(blockedWheel.Selected==-1,"Disabled wheel action selectable"); blockedWheel.Finish(0); Check(wheelAction==null,"Disabled action executed");

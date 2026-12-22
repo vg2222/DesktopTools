@@ -51,12 +51,17 @@ internal sealed partial class SetupWindow
         surface.Children.Add(page);
         KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);
         KeyboardNavigation.SetControlTabNavigation(surface, KeyboardNavigationMode.Cycle);
-        page.SetResourceReference(Panel.BackgroundProperty, "Surface");
+        page.SetResourceReference(Panel.BackgroundProperty, "BackdropBase");
         if (!SystemParameters.HighContrast)
         {
             page.Children.Add(Glow(new Point(.14, .06), .76, .08));
             page.Children.Add(Glow(new Point(.94, .94), .64, .055));
         }
+        var winter = new Presentation.WinterBackdrop(() => controller.Settings.NewYearTheme,
+            () => controller.Dark, () => Motion.Enabled, .38);
+        page.Children.Add(winter);
+        winter.Loaded += (_, _) => controller.SettingsChanged += winter.Refresh;
+        winter.Unloaded += (_, _) => controller.SettingsChanged -= winter.Refresh;
         var layout = new Grid();
         page.Children.Add(layout);
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

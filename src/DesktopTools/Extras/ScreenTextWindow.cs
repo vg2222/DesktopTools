@@ -26,6 +26,10 @@ internal sealed class ScreenTextWindow : ToolWorkspaceWindow
         grid.RowDefinitions.Add(new System.Windows.Controls.RowDefinition());
         var header = UtilityWindowChrome.Header(this, L.T("Extract text"), Close, L.T("Close"), 20, allowMinimize: true, allowMaximize: true, icon: "ScanText");
         header.Margin = new Thickness(0, 0, 0, 12);
+        view.Reading.FocusChanged += expanded =>
+        {
+            if (!IsHosted) header.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        };
         grid.Children.Add(header); System.Windows.Controls.Grid.SetRow(view, 1); grid.Children.Add(view);
         var card = Ui.Card(grid, 18); card.Margin = new Thickness(0); card.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(System.Windows.Controls.Border.BorderBrushProperty, "GlassRim");
         Content = card;
@@ -40,12 +44,17 @@ internal sealed class ScreenTextWindow : ToolWorkspaceWindow
     {
         // Hosting or a template replacement can unload the view during its
         // first scan. Unloaded cancels it, so resume only an unfinished read.
-        if (view.Model == null && !view.IsReading) await view.RecognizeAsync();
+        if (view.Model != null || view.IsReading) return;
+        if (view.Layout == null && view.IsVisible && !view.Reading.Expanded && view.ActualHeight is > 0 and < 410)
+            view.Reading.Toggle();
+        await view.RecognizeAsync();
     }
 
     protected override void OnWorkspaceKeyDown(KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && view.Model?.HasSelection != true && Keyboard.FocusedElement is not System.Windows.Controls.TextBox)
+        if (Keyboard.FocusedElement is System.Windows.Controls.TextBox) return;
+        if (view.Reading.Handle(e)) return;
+        if (e.Key == Key.Escape && view.Model?.HasSelection != true)
         {
             Close(); e.Handled = true;
         }

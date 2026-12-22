@@ -15,7 +15,9 @@ internal sealed class PaletteWindow : Window
     private readonly Button undo;
     private readonly Button redo;
     private readonly Button swatch;
-    private readonly TextBlock thickness;
+    private readonly List<Action> syncControls = [];
+    private readonly WrapPanel contextual = new();
+    private bool syncing;
     private readonly Button interact;
     public PaletteWindow(AppController controller, MonitorInfo monitor)
     {
@@ -40,8 +42,6 @@ internal sealed class PaletteWindow : Window
         {
             var b = Ui.IconButton(name, L.F($"{L.T(name)} ({key})"), () => controller.SetTool(name)); tools[name] = b; top.Children.Add(b);
         }
-        swatch = Ui.Button("", controller.PickColor); swatch.Width = 36; swatch.Padding = new Thickness(8); Ui.Tip(swatch, L.T("Custom color")); System.Windows.Automation.AutomationProperties.SetName(swatch, L.T("Custom color")); top.Children.Add(swatch);
-        thickness = Ui.Text(L.F($"{3} px"), 12); var thicknessButton = Ui.Button("", () => OpenOptions()); thicknessButton.Content = thickness; Ui.Tip(thicknessButton, L.T("Thickness, opacity and colors")); top.Children.Add(thicknessButton);
         undo = Ui.IconButton("Undo", L.T("Undo (Ctrl+Z)"), controller.Document.Undo); redo = Ui.IconButton("Redo", L.T("Redo (Ctrl+Y)"), controller.Document.Redo); top.Children.Add(undo); top.Children.Add(redo);
         bottom.Children.Add(Ui.IconButton("Capture", L.T("Capture region"), () => _ = controller.CaptureAsync()));
         bottom.Children.Add(Ui.IconButton("Clear", L.T("Clear all · undoable"), controller.Document.Clear));
@@ -50,6 +50,43 @@ internal sealed class PaletteWindow : Window
         bottom.Children.Add(Ui.Button(L.T("Hide palette"), controller.TogglePalette)); bottom.Children.Add(Ui.IconButton("Close", L.T("Hide annotations (Esc)"), () => controller.HideAnnotations(animateControls: true)));
         var toolSurface = DialogPresentation.Panel(top, new Thickness(4), "Card");
         layout.Children.Add(toolSurface);
+        var quick = new WrapPanel { Margin = new Thickness(4, 6, 4, 0), Tag = "drawing-quick" };
+        foreach (var color in new[] { "#2870FF", "#FF4545", "#FF963C", "#FFCF32", "#37C978", "#AE78FF", "#FFFFFF", "#161719" })
+        {
+            var dot = ColorPickerWindow.ColorDot(color, () => controller.UpdateSettings(s => s.Color = color));
+            quick.Children.Add(dot);
+            syncControls.Add(() => ColorPickerWindow.Mark(dot, color, controller.Settings.Color));
+        }
+        swatch = Ui.Button("", controller.PickColor, ButtonKind.Ghost);
+        swatch.Width = swatch.Height = swatch.MinHeight = 32;
+        swatch.MinWidth = 0;
+        swatch.Padding = new Thickness(3);
+        swatch.Margin = new Thickness(1, 0, 10, 0);
+        Ui.Tip(swatch, L.T("Custom color"));
+        System.Windows.Automation.AutomationProperties.SetName(swatch, L.T("Custom color"));
+        quick.Children.Add(swatch);
+        quick.Children.Add(Adjustment("Thickness", 1, 24, 1, () => controller.Settings.Thickness,
+            v => controller.UpdateSettings(s => s.Thickness = v), v => L.F($"{v:0.#} px")));
+        quick.Children.Add(Adjustment("Opacity", 5, 100, 5, () => controller.Settings.Opacity * 100,
+            v => controller.UpdateSettings(s => s.Opacity = v / 100), v => $"{v:0}%"));
+        layout.Children.Add(quick);
+        layout.Children.Add(contextual);
+        var arrow = Adjustment("Arrowhead size", .5, 3, .25, () => controller.Settings.ArrowHeadSize,
+            v => controller.UpdateSettings(s => s.ArrowHeadSize = v), v => $"{v:0.##}×");
+        var font = Adjustment("Font size", 8, 100, 1, () => controller.Settings.FontSize,
+            v => controller.UpdateSettings(s => s.FontSize = v), v => L.F($"{v:0} px"));
+        var fill = Option("Filled shapes", () => controller.Settings.FillShapes, v => controller.UpdateSettings(s => s.FillShapes = v));
+        var snap = Option("Shape snapping", () => controller.Settings.ShapeSnapping, v => controller.UpdateSettings(s => s.ShapeSnapping = v));
+        foreach (var item in new[] { arrow, font, fill, snap }) contextual.Children.Add(item);
+        syncControls.Add(() =>
+        {
+            var tool = controller.Tool;
+            arrow.Visibility = tool == "Arrow" ? Visibility.Visible : Visibility.Collapsed;
+            font.Visibility = tool is "Text" or "Number" ? Visibility.Visible : Visibility.Collapsed;
+            fill.Visibility = tool is "Ellipse" or "Rectangle" ? Visibility.Visible : Visibility.Collapsed;
+            snap.Visibility = tool is "Arrow" or "Line" or "Rectangle" or "Ellipse" ? Visibility.Visible : Visibility.Collapsed;
+        });
+        SizeChanged += (_, _) => { if (IsLoaded && double.IsFinite(Left) && double.IsFinite(Top)) ClampPosition(); };
         var commandBar = new Border { Child = bottom, Margin = new Thickness(4, 7, 4, 0) };
         layout.Children.Add(commandBar);
         var card = Ui.Card(layout, 8); card.Margin = new Thickness(0); card.CornerRadius = new CornerRadius(16);
@@ -59,7 +96,18 @@ internal sealed class PaletteWindow : Window
         {
             Left = monitor.Bounds.X / monitor.ScaleX + (controller.Settings.PaletteX ?? 28); Top = monitor.Bounds.Y / monitor.ScaleY + (controller.Settings.PaletteY ?? 28); ClampPosition();
         };
-        AddHandler(Keyboard.PreviewKeyDownEvent, new KeyEventHandler((sender, e) => { if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None) { controller.CancelActiveTool(); e.Handled = true; } else controller.ForwardKey(sender, e); }), true);
+        AddHandler(Keyboard.PreviewKeyDownEvent, new KeyEventHandler((sender, e) =>
+        {
+            if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                controller.CancelActiveTool();
+                e.Handled = true;
+                return;
+            }
+            if (e.OriginalSource is Slider && e.Key is Key.Left or Key.Right or Key.Home or Key.End or
+                Key.Up or Key.Down or Key.PageUp or Key.PageDown) return;
+            controller.ForwardKey(sender, e);
+        }), true);
         Deactivated += (_, _) => controller.CheckDrawingFocus();
         controller.Document.Changed += Refresh; Closed += (_, _) => controller.Document.Changed -= Refresh;
     }
@@ -78,46 +126,65 @@ internal sealed class PaletteWindow : Window
         foreach (var (name, button) in tools) { if (name == controller.Tool) button.SetResourceReference(BackgroundProperty, "Selected"); else button.Background = Brushes.Transparent; Ui.Tip(button, L.F($"{L.T(name)} ({controller.Settings.DrawingShortcuts[name]})")); }
         Ui.Tip(undo, L.F($"Undo ({controller.Settings.DrawingShortcuts["Undo"]})")); Ui.Tip(redo, L.F($"Redo ({controller.Settings.DrawingShortcuts["Redo"]})"));
         undo.IsEnabled = controller.Document.CanUndo; redo.IsEnabled = controller.Document.CanRedo;
-        swatch.Content = new Border { Width = 19, Height = 19, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(controller.Settings.Color)) };
-        thickness.Text = L.F($"{controller.Settings.Thickness.ToString("0.#")} px");
+        var sample = (Color)ColorConverter.ConvertFromString(controller.Settings.Color);
+        swatch.Content = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(7),
+            Background = new SolidColorBrush(sample), BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1),
+            Child = new TextBlock { Text = "+", FontSize = 17, HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center, Foreground = sample.R*.21 + sample.G*.72 + sample.B*.07 > 150 ? Brushes.Black : Brushes.White } };
+        syncing = true;
+        try { foreach (var refresh in syncControls) refresh(); }
+        finally { syncing = false; }
         interact.Content = L.F($"Interact · {controller.Settings.DrawingShortcuts["Interact"]}");
-
     }
-    private void OpenOptions()
+
+    private FrameworkElement Option(string label, Func<bool> read, Action<bool> set)
     {
-        var panel = new StackPanel();
-        var colors = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-        foreach (string value in new[] { "#FF2870FF", "#FFFF4545", "#FFFFCF32", "#FF37C978", "#FFFFFFFF", "#FF161719" })
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(9, 5, 12, 0) };
+        var toggle = Ui.Toggle(read(), v => { if (!syncing) set(v); });
+        System.Windows.Automation.AutomationProperties.SetName(toggle, L.T(label));
+        row.Children.Add(toggle);
+        var text = Ui.Text(L.T(label), 12);
+        text.Margin = new Thickness(6, 0, 0, 0);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(text);
+        syncControls.Add(() => toggle.IsChecked = read());
+        return row;
+    }
+
+    private FrameworkElement Adjustment(string label, double min, double max, double step, Func<double> read,
+        Action<double> set, Func<double, string> format)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(7, 0, 4, 0) };
+        var slider = new Slider { Minimum = min, Maximum = Math.Max(max, read()), TickFrequency = step,
+            SmallChange = step, LargeChange = step*3, IsSnapToTickEnabled = true, Value = read(), Width = 96, Tag = label };
+        var drag = SliderDrag.Wrap(slider);
+        var display = Ui.Text(format(read()), 12, true);
+        display.MinWidth = 42;
+        display.VerticalAlignment = VerticalAlignment.Center;
+        display.Margin = new Thickness(6, 0, 0, 0);
+        var title = Ui.Text(L.T(label), 12, muted: true);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        title.Margin = new Thickness(0, 0, 6, 0);
+        System.Windows.Automation.AutomationProperties.SetName(slider, L.T(label));
+        row.Children.Add(title);
+        row.Children.Add(drag);
+        row.Children.Add(display);
+        slider.ValueChanged += (_, _) =>
         {
-            var b = Ui.Button("", () => controller.UpdateSettings(s => s.Color = value));
-            b.Width = 40; b.Height = b.MinHeight = 36; b.Padding = new Thickness(5);
-            b.Margin = new Thickness(0, 0, 5, 5);
-            b.Content = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(8), Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value)) };
-            System.Windows.Automation.AutomationProperties.SetName(b, L.F($"Choose {value}"));
-            Ui.Tip(b, value); colors.Children.Add(b);
-        }
-        panel.Children.Add(colors);
-        var width = new Slider { Minimum = 1, Maximum = 24, Value = controller.Settings.Thickness, Width = 160, TickFrequency = 1, IsSnapToTickEnabled = true }; width.PreviewMouseLeftButtonUp += (_, _) => controller.UpdateSettings(s => s.Thickness = width.Value); width.KeyUp += (_, _) => controller.UpdateSettings(s => s.Thickness = width.Value);
-        panel.Children.Add(Ui.Row(L.T("Thickness"), null, width));
-        var arrowhead = new Slider { Minimum = .5, Maximum = 3, Value = controller.Settings.ArrowHeadSize, Width = 160, TickFrequency = .25, IsSnapToTickEnabled = true };
-        arrowhead.PreviewMouseLeftButtonUp += (_, _) => controller.UpdateSettings(s => s.ArrowHeadSize = arrowhead.Value); arrowhead.KeyUp += (_, _) => controller.UpdateSettings(s => s.ArrowHeadSize = arrowhead.Value);
-        panel.Children.Add(Ui.Row(L.T("Arrowhead size"), L.T("Small to large"), arrowhead));
-        var opacity = new Slider { Minimum = .1, Maximum = 1, Value = controller.Settings.Opacity, Width = 160 }; opacity.PreviewMouseLeftButtonUp += (_, _) => controller.UpdateSettings(s => s.Opacity = opacity.Value); opacity.KeyUp += (_, _) => controller.UpdateSettings(s => s.Opacity = opacity.Value);
-        panel.Children.Add(Ui.Row(L.T("Opacity"), null, opacity));
-        panel.Children.Add(Ui.Row(L.T("Filled shapes"), L.T("Rectangles and ellipses"), Ui.Toggle(controller.Settings.FillShapes, v => controller.UpdateSettings(s => s.FillShapes = v))));
-        panel.Children.Add(Ui.Row(L.T("Shape snapping"), L.T("Hold Shift while drawing"), Ui.Toggle(controller.Settings.ShapeSnapping, v => controller.UpdateSettings(s => s.ShapeSnapping = v))));
-        var window = new Window
-        {
-            Title = L.T("Drawing options"), Width = 456, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
-            Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, Topmost = true
+            display.Text = format(slider.Value);
+            if (!syncing && !drag.IsMouseCaptured) set(slider.Value);
         };
-        UtilityWindowChrome.EnableBackdrop(window);
-        window.Background = Brushes.Transparent;
-        window.SourceInitialized += (_, _) => NativeWindowService.TryExcludeFromCapture(window, AppCapturePrivacy.ShouldHideFeature("Drawing palette", controller.Settings), out _);
-        var header = DialogPresentation.Header(window, window.Title, "Draw", L.T("Close"));
-        var done = Ui.Button(L.T("Done"), window.Close, true);
-        done.Margin = new Thickness(0); done.HorizontalAlignment = HorizontalAlignment.Right;
-        window.Content = UtilityWindowChrome.DialogCard(window, header, panel, DialogPresentation.Footer(done), 20);
-        controller.ShowControlDialog(window);
+        // One preference write per drag. The readout follows every pointer move.
+        drag.LostMouseCapture += (_, _) =>
+        {
+            if (!syncing && Math.Abs(slider.Value - read()) > .001) set(slider.Value);
+        };
+        syncControls.Add(() =>
+        {
+            if (drag.IsMouseCaptured) return;
+            slider.Maximum = Math.Max(max, read());
+            slider.Value = read();
+        });
+        return row;
     }
 }

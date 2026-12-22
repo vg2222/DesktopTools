@@ -7,6 +7,8 @@ namespace DesktopTools.UI;
 
 internal sealed record WorkspaceTheme(Color Surface, Color Accent)
 {
+    private Color Backdrop { get; init; } = Surface;
+    private bool Holiday { get; init; }
     internal static WorkspaceTheme Preset(string name, bool dark)
     {
         var (night, day, bright, deep) = name switch
@@ -27,7 +29,12 @@ internal sealed record WorkspaceTheme(Color Surface, Color Accent)
         var theme = Preset(settings.CaptureDeskPalette, dark);
         var surface = settings.UseCustomBackground ? Parse(settings.BackgroundColor) : theme.Surface;
         var accent = settings.ThemePreset == "Custom" ? Parse(settings.PrimaryColor) : theme.Accent;
-        return new(surface, accent);
+        if (!settings.NewYearTheme || !NewYear.InSeason(DateTime.Now) || SystemParameters.HighContrast)
+            return new(surface, accent);
+        bool day = UsesDarkInk(surface);
+        var chrome = settings.UseCustomBackground ? surface : Mix(surface, Parse(day ? "#99AEC6" : "#081528"), day ? .30 : .65);
+        var primary = settings.ThemePreset == "Custom" ? accent : Mix(accent, Parse(day ? "#18314C" : "#7D9FC0"), day ? .45 : .74);
+        return new(chrome, primary) { Backdrop = surface, Holiday = true };
     }
 
     internal static Color Mix(Color a, Color b, double amount) => Color.FromRgb(
@@ -71,18 +78,21 @@ internal sealed record WorkspaceTheme(Color Surface, Color Accent)
     internal void Apply(ResourceDictionary resources, bool transparency, bool animate = false)
     {
         bool highContrast = SystemParameters.HighContrast;
+        bool holiday = Holiday && !highContrast;
+        var chrome = Surface;
+        var accent = Accent;
         animate &= Motion.Enabled;
         TimeSpan? Switch(string key, Color target) =>
             animate && resources[key] is SolidColorBrush old ? InkSwitch(old.Color, target) : null;
         var inkSwitch = Switch("Surface", Surface);
-        var accentSwitch = Switch("Accent", Accent);
+        var accentSwitch = Switch("Accent", accent);
         var ink = UsesDarkInk(Surface) ? Colors.Black : Colors.White;
         bool light = ink == Colors.Black;
         // Mid-tone custom surfaces can lose white text when lifted toward white.
         var layer = !light && Luminance(Surface) > .08 ? Colors.Black : Colors.White;
-        var panel = Mix(Surface, layer, light ? .68 : .046);
-        var field = Mix(Surface, layer, light ? .9 : .085);
-        double background = light ? Luminance(Surface) : Math.Max(Luminance(Surface), Luminance(field));
+        var panel = Mix(chrome, layer, holiday ? (light ? .16 : .025) : (light ? .68 : .046));
+        var field = Mix(chrome, layer, holiday ? (light ? .30 : .052) : (light ? .9 : .085));
+        double background = light ? Luminance(chrome) : Math.Max(Luminance(chrome), Luminance(field));
         Color Readable(Color preferred)
         {
             for (int step = 0; step < 20; step++)
@@ -117,19 +127,20 @@ internal sealed record WorkspaceTheme(Color Surface, Color Accent)
             resources[key] = brush;
         }
 
-        Set("Surface", Surface, SystemColors.WindowColor);
-        Set("Shell", Mix(Surface, layer, light ? .35 : .025), SystemColors.WindowColor);
+        Set("BackdropBase", Backdrop, SystemColors.WindowColor);
+        Set("Surface", chrome, SystemColors.WindowColor);
+        Set("Shell", Mix(chrome, layer, holiday ? .01 : light ? .35 : .025), SystemColors.WindowColor);
         Set("Card", panel, SystemColors.WindowColor);
         Set("Field", field, SystemColors.WindowColor);
-        Set("Text", Readable(Mix(ink, Surface, .052)), SystemColors.WindowTextColor, inkSwitch);
-        Set("Muted", Readable(Mix(ink, Surface, light ? .40 : .29)), SystemColors.WindowTextColor, inkSwitch);
-        Set("Stroke", Mix(Surface, ink, light ? .18 : .19), SystemColors.WindowTextColor);
-        Set("Divider", Mix(Surface, ink, .12), SystemColors.WindowTextColor);
-        Set("Hover", Mix(panel, ink, .07), SystemColors.WindowColor);
-        Set("Selected", Mix(panel, Accent, light ? .13 : .11), SystemColors.WindowColor);
-        Set("Accent", Accent, SystemColors.HighlightColor);
-        Set("AccentOnSurface", Readable(Accent), SystemColors.WindowTextColor, inkSwitch);
-        Set("AccentText", UsesDarkInk(Accent) ? Colors.Black : Colors.White, SystemColors.HighlightTextColor, accentSwitch);
+        Set("Text", Readable(holiday ? Parse(light ? "#17283B" : "#C5D1DE") : Mix(ink, Surface, .052)), SystemColors.WindowTextColor, inkSwitch);
+        Set("Muted", Readable(holiday ? Parse(light ? "#405367" : "#9AAFC4") : Mix(ink, Surface, light ? .40 : .29)), SystemColors.WindowTextColor, inkSwitch);
+        Set("Stroke", Mix(chrome, ink, holiday ? .15 : light ? .18 : .19), SystemColors.WindowTextColor);
+        Set("Divider", Mix(chrome, ink, .12), SystemColors.WindowTextColor);
+        Set("Hover", Mix(panel, ink, holiday ? .055 : .07), SystemColors.WindowColor);
+        Set("Selected", Mix(panel, accent, light ? .13 : .11), SystemColors.WindowColor);
+        Set("Accent", accent, SystemColors.HighlightColor);
+        Set("AccentOnSurface", Readable(accent), SystemColors.WindowTextColor, inkSwitch);
+        Set("AccentText", UsesDarkInk(accent) ? Colors.Black : Colors.White, SystemColors.HighlightTextColor, accentSwitch);
         var danger = Readable(Parse(light ? "#B42325" : "#FF9090"));
         Set("Danger", danger, SystemColors.WindowTextColor, inkSwitch);
         Set("DangerText", UsesDarkInk(danger) ? Colors.Black : Colors.White, SystemColors.WindowColor, inkSwitch);

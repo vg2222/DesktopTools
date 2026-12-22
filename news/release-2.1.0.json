@@ -1,0 +1,52 @@
+{
+  "id": "desktoptools-2-1-0",
+  "kind": "news",
+  "title": {
+    "en": "DesktopTools 2.1 is here",
+    "ru": "Вышла новая версия DesktopTools 2.1",
+    "de": "DesktopTools 2.1 ist da",
+    "fr": "DesktopTools 2.1 est disponible",
+    "es": "Ya está disponible DesktopTools 2.1",
+    "uk": "Вийшла нова версія DesktopTools 2.1",
+    "zh": "DesktopTools 2.1 已发布",
+    "pt": "O DesktopTools 2.1 chegou",
+    "ja": "DesktopTools 2.1 を公開しました",
+    "pl": "DesktopTools 2.1 jest już dostępny",
+    "tr": "DesktopTools 2.1 yayımlandı",
+    "it": "DesktopTools 2.1 è disponibile"
+  },
+  "message": {
+    "en": "\nTry the New Year theme, build snowmen on your desktop and read translations over the original image. Open Settings → Updates to get 2.1.",
+    "ru": "\nПопробуйте новогоднюю тему, лепите снеговиков на рабочем столе и читайте перевод прямо на изображении. Откройте «Настройки» → «Обновления».",
+    "de": "\nProbiere das Neujahrsdesign aus, baue Schneemänner auf dem Desktop und lies Übersetzungen direkt im Bild. Öffne Einstellungen → Updates.",
+    "fr": "\nEssayez le thème du Nouvel An, faites des bonshommes de neige sur le bureau et lisez les traductions sur l’image. Ouvrez Paramètres → Mises à jour.",
+    "es": "\nPrueba el tema de Año Nuevo, crea muñecos de nieve en el escritorio y lee las traducciones sobre la imagen. Abre Configuración → Actualizaciones.",
+    "uk": "\nСпробуйте новорічну тему, ліпіть сніговиків на робочому столі й читайте переклад прямо на зображенні. Відкрийте «Налаштування» → «Оновлення».",
+    "zh": "\n试试新年主题，在桌面上堆雪人，直接在原图上查看译文。打开“设置”→“更新”即可升级。",
+    "pt": "\nExperimente o tema de Ano Novo, faça bonecos de neve na área de trabalho e leia traduções sobre a imagem original. Abra Configurações → Atualizações.",
+    "ja": "\n新年のテーマでデスクトップに雪だるまを作れます。翻訳も元の画像に重ねて表示できます。「設定」→「更新」を開いてください。",
+    "pl": "\nWypróbuj motyw noworoczny, lep bałwany na pulpicie i czytaj tłumaczenia na obrazie. Otwórz Ustawienia → Aktualizacje.",
+    "tr": "\nYeni yıl temasını deneyin, masaüstünde kardan adam yapın ve çevirileri görselin üzerinde okuyun. Ayarlar → Güncellemeler bölümünü açın.",
+    "it": "\nProva il tema di Capodanno, crea pupazzi di neve sul desktop e leggi le traduzioni sull’immagine originale. Apri Impostazioni → Aggiornamenti."
+  },
+  "url": "https://github.com/vg2222/DesktopTools/releases/tag/v2.1.0",
+  "buttons": [
+    {
+      "label": {
+        "en": "Release notes",
+        "ru": "Что нового",
+        "de": "Versionshinweise",
+        "fr": "Notes de version",
+        "es": "Notas de la versión",
+        "uk": "Що нового",
+        "zh": "发行说明",
+        "pt": "Notas da versão",
+        "ja": "リリースノート",
+        "pl": "Informacje o wydaniu",
+        "tr": "Sürüm notları",
+        "it": "Note di rilascio"
+      },
+      "url": "https://github.com/vg2222/DesktopTools/releases/tag/v2.1.0"
+    }
+  ]
+}

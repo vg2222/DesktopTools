@@ -65,9 +65,14 @@ internal static class OcrPackEngine
         string[] characters = await Task.Run(() => ReadCharacters(recognizer, recognizerFolder, characterFile), token);
         try
         {
-            return await AiRuntime.RunAsync(
+            Task<OcrLayout> Recognize(byte[] input) => AiRuntime.RunAsync(
                 [(Path.Combine(detectorFolder, detectorModel.File), detectorModel.Sha256), (Path.Combine(recognizerFolder, model.File), model.Sha256)],
-                sessions => Read(sessions[0], sessions[1], characters, pixels, width, height, token), token);
+                sessions => Read(sessions[0], sessions[1], characters, input, width, height, token), token);
+            var original = await Recognize(pixels);
+            if (original.Words.Count > 0 || (long)width * height > 8_000_000) return original;
+            // Retry only an empty detection. Preserve valid pack results and original image coordinates.
+            var contrast = OcrEnhancer.ContrastReading(bgra, token);
+            return contrast == null ? original : await Recognize(OcrEnhancer.ToBgra(contrast));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or OnnxRuntimeException)
         {

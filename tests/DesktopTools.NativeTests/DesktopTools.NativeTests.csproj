@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="../../src/DesktopTools/Native/*.cs" Link="Native/%(Filename)%(Extension)" />
     <Compile Include="../../src/DesktopTools/Core/AppSettings.cs" Link="Core/AppSettings.cs" />
+    <Compile Include="../../src/DesktopTools/Core/NewYear.cs" Link="Core/NewYear.cs" />
     <Compile Include="../../src/DesktopTools/Core/SidebarLayout.cs" Link="Core/SidebarLayout.cs" />
     <Compile Include="../../src/DesktopTools/Core/CaptureAutoSave.cs" Link="Core/CaptureAutoSave.cs" />
     <Compile Include="../../src/DesktopTools/Core/SmartFileNames.cs" Link="Core/SmartFileNames.cs" />
@@ -22,5 +23,6 @@
     <Compile Include="../../src/DesktopTools/Core/AutomationScript.cs" Link="Core/AutomationScript.cs" />
     <Compile Include="../../src/DesktopTools/GlobalUsings.cs" Link="GlobalUsings.cs" />
     <Compile Include="../../shared/WindowDismissal.cs" Link="Presentation/WindowDismissal.cs" />
+    <Compile Include="../../shared/Snowfall.cs" Link="Presentation/Snowfall.cs" />
   </ItemGroup>
 <ItemGroup><Compile Include="../../src/DesktopTools/Core/QuickWheelActions.cs" Link="Core/QuickWheelActions.cs" /></ItemGroup><ItemGroup><Compile Include="../../src/DesktopTools/Localization/L.cs" Link="Localization/L.cs" /><EmbeddedResource WithCulture="false" Include="../../src/DesktopTools/Localization/*.json" Link="Localization/%(Filename)%(Extension)" /></ItemGroup><ItemGroup><Compile Include="../../src/DesktopTools/Core/OnboardingProgress.cs" Link="Core/OnboardingProgress.cs" /></ItemGroup></Project>

@@ -69,6 +69,14 @@ internal sealed partial class MainWindow
             previous.IsEnabled = true;
             if (previousFocus is UIElement { IsVisible: true, IsEnabled: true } focus) Keyboard.Focus(focus);
             frame.Continue = false;
+            Dispatcher.InvokeAsync(TryIntroduceWinterEffects, DispatcherPriority.ApplicationIdle);
+        };
+        layer.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.OriginalSource != layer || modalLayers.LastOrDefault() != layer ||
+                dialog is SetupWindow { FirstRun: true }) return;
+            e.Handled = true;
+            dialog.Close();
         };
         layer.KeyDown += (_, e) =>
         {

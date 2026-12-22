@@ -96,7 +96,10 @@ internal static class NativeInputChecks
             controller.Interact(false);
             controller.HideAnnotations();
             Check(controller.UpdateSettings(s => s.MonitorMode = "Primary"), "Cannot set drawing monitor.");
-            Check(SetForegroundWindow(target), "Windows denied target activation."); await Task.Delay(100); Guard();
+            if (GetForegroundWindow() != target) SetForegroundWindow(target);
+            for (int i = 0; i < 30 && GetForegroundWindow() != target; i++) await Task.Delay(20);
+            Check(GetForegroundWindow() == target, "Windows denied target activation.");
+            Guard();
             controller.SetTool("Pen"); controller.ToggleDraw(); await Task.Delay(120);
             var overlay = (OverlayWindow)typeof(AppController).GetField("overlay", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(controller)!;
             overlayHandle = new WindowInteropHelper(overlay).Handle; paletteHandle = new WindowInteropHelper(controller.Palette!).Handle;

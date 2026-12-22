@@ -62,7 +62,7 @@ internal sealed partial class MainWindow
         if (feedback != null && feedbackMessage == message && feedbackKind == kind &&
             feedback.Child is Grid existing && existing.Children[1] is TextBlock label)
         {
-            label.Text = message + "  ×" + ++feedbackCount;
+            label.Text = message + "  \u00D7" + ++feedbackCount;
             AutomationProperties.SetName(feedback, label.Text);
             Motion.Transition(label);
             RestartFeedback(seconds);
@@ -134,9 +134,17 @@ internal sealed partial class MainWindow
     {
         var root = new Grid { ClipToBounds = true };
         deskShellRoot = root;
-        root.SetResourceReference(Panel.BackgroundProperty, "DeskShell");
+        root.SetResourceReference(Panel.BackgroundProperty, "BackdropBase");
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(DeskHeaderHeight) });
         root.RowDefinitions.Add(new RowDefinition());
+
+        // Home already has live snow over the illustrated clock. Animating
+        // the whole shell underneath it would repaint every translucent card.
+        winterBackground = new Presentation.WinterBackdrop(() => controller.Settings.NewYearTheme,
+            () => controller.Dark, () => Motion.Enabled && !winterOptions.Snow && !deskHome.IsVisible, .36);
+        deskHome.IsVisibleChanged += (_, _) => winterBackground.Refresh();
+        Grid.SetRowSpan(winterBackground, 2);
+        root.Children.Add(winterBackground);
 
         var workspace = new DockPanel();
         workspace.Children.Add(BuildDeskRail());
@@ -203,7 +211,8 @@ internal sealed partial class MainWindow
         deskSearchFrame.CornerRadius = new CornerRadius(18);
         deskSearchFrame.BorderThickness = new Thickness(1);
         deskSearchFrame.SetResourceReference(Border.BorderBrushProperty, "GlassRim");
-        root.Children.Add(BuildDeskHeader());
+        readingHeader = BuildDeskHeader();
+        root.Children.Add(readingHeader);
         searchShade.Children.Add(deskSearchFrame);
         searchShade.PreviewKeyDown += SearchArrowKey;
         searchShade.MouseLeftButtonDown += (_, e) =>
@@ -305,7 +314,7 @@ internal sealed partial class MainWindow
         AddDeskColumn(bar, BuildDeskCaption(), 3);
 
         var frame = new Border { Child = bar, BorderThickness = new Thickness(0, 0, 0, 1) };
-        frame.SetResourceReference(Border.BackgroundProperty, "DeskHeader");
+        frame.SetResourceReference(Border.BackgroundProperty, "DeskTopBar");
         frame.SetResourceReference(Border.BorderBrushProperty, "DeskRule");
         return frame;
     }
@@ -336,7 +345,7 @@ internal sealed partial class MainWindow
         }
         BuildRailLayout();
         deskRail.Tag = "desk-navigation";
-        deskRail.SetResourceReference(Border.BackgroundProperty, "DeskShell");
+        deskRail.SetResourceReference(Border.BackgroundProperty, "DeskNavigationSurface");
         deskRail.SetResourceReference(Border.BorderBrushProperty, "DeskRule");
         SizeChanged += (_, _) => FitDeskRail();
         FitDeskRail();

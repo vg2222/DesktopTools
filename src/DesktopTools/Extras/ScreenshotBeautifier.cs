@@ -8,7 +8,7 @@ namespace DesktopTools.Extras;
 /// stays the same for a 800 px crop and a 4K capture.</summary>
 public sealed record BeautifyOptions(bool Enabled = false, string Background = "Ocean", double Padding = 0.07, double Corners = 0.018, bool Shadow = true, bool WindowBar = false)
 {
-    public static readonly string[] Backgrounds = ["Ocean", "Sunset", "Violet", "Mint", "Graphite", "Paper", "None"];
+    public static readonly string[] Backgrounds = ["Ocean", "Sunset", "Violet", "Mint", "Graphite", "Paper", "Polar night", "Northern lights", "None"];
 }
 
 public static class ScreenshotBeautifier
@@ -25,8 +25,12 @@ public static class ScreenshotBeautifier
         // Leave room for the shadow even when padding is small, otherwise it is clipped into a hard edge.
         return new(Math.Max(padding, shadow * 1.6), bar, radius, shadow);
     }
-    public static Brush? BackgroundBrush(string name) =>
-        Gradient(name) is { } colors ? new LinearGradientBrush(colors.From, colors.To, new Point(0, 0), new Point(1, 1)) : null;
+    public static Brush? BackgroundBrush(string name) => name switch
+    {
+        "Polar night" => WinterImages.Frame(WinterImages.Polar.Value),
+        "Northern lights" => WinterImages.Frame(WinterImages.Aurora.Value),
+        _ => Gradient(name) is { } colors ? new LinearGradientBrush(colors.From, colors.To, new Point(0, 0), new Point(1, 1)) : null
+    };
 
     private static (Color From, Color To)? Gradient(string name) => name switch
     {
@@ -49,8 +53,7 @@ public static class ScreenshotBeautifier
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {
-            if (Gradient(options.Background) is { } colors)
-                dc.DrawRectangle(new LinearGradientBrush(colors.From, colors.To, new Point(0, 0), new Point(1, 1)), null, new Rect(0, 0, width, height));
+            dc.DrawRectangle(BackgroundBrush(options.Background), null, new Rect(0, 0, width, height));
             var card = new Rect(margin, margin, image.PixelWidth, image.PixelHeight + bar);
             if (shadow > 0)
             {

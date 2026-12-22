@@ -49,6 +49,46 @@ internal static class LocalizationChecks
                         var text = Descendants(main).OfType<TextBlock>().Select(t => t.Text).ToArray();
                         if (text.Contains("Settings") && language != "en") throw new Exception("Untranslated navigation: " + language);
                         if (text.Any(t => t.Contains('\uFFFD'))) throw new Exception("Broken Unicode: " + language + "/" + page);
+                        if (page == "Home")
+                        {
+                            var effects = Descendants(main).OfType<Button>().Single(b => b.Tag as string == "desktop-effects");
+                            effects.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            await main.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+                            main.UpdateLayout();
+                            if (!main.HasModal || !Descendants(main).OfType<TextBlock>().Any(t => t.Text == L.T("Play in the snow")))
+                                throw new Exception("Desktop effects panel did not open: " + language);
+                            const string brushHint = "Brush snow aside with the pointer or shake a window to knock it off.";
+                            if ((language != "en" && L.T(brushHint) == brushHint) ||
+                                !Descendants(main).OfType<TextBlock>().Any(t => t.Text == L.T(brushHint)))
+                                throw new Exception("Missing pointer and window snow guidance: " + language);
+                            var menu = Descendants(main).OfType<Border>().Single(x => x.Tag as string == "winter-menu");
+                            var switches = Descendants(menu).OfType<CheckBox>().Where(c => c.IsVisible).ToArray();
+                            var right = switches.Select(c => c.TranslatePoint(new Point(c.ActualWidth, 0), menu).X).ToArray();
+                            if (right.Length < 4 || right.Max() - right.Min() > 1)
+                                throw new Exception("Misaligned winter switches: " + language + "/" + theme);
+                            Render(main, $"winter-{language}-{theme}");
+                            if (language == "en" && theme == "Light")
+                            {
+                                var weather = Descendants(main).OfType<CheckBox>().Single(c => c.Tag as string == "winter-snow");
+                                try
+                                {
+                                    weather.IsChecked = true;
+                                    await Task.Delay(150);
+                                    var overlays = Application.Current.Windows.OfType<DesktopEffectsWindow>().ToArray();
+                                    if (overlays.Length != MonitorService.GetAll().Count ||
+                                        overlays.Any(w => !w.IsVisible || w.ShowActivated || w.ShowInTaskbar))
+                                        throw new Exception("Unexpected desktop effects window state.");
+                                    Render(overlays.Single(w => w.Display.Id == MonitorService.GetForWindow(main).Id), "snowfall");
+                                    weather.IsChecked = false;
+                                    if (Application.Current.Windows.OfType<DesktopEffectsWindow>().Any())
+                                        throw new Exception("Snowfall window was not closed.");
+                                }
+                                finally { main.StopDesktopEffects(); }
+                            }
+                            Descendants(main).OfType<Button>().Single(b => b.Tag as string == "winter-close")
+                                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            main.UpdateLayout();
+                        }
                         if (page == "Capture")
                         {
                             if (!text.Contains(L.T("Smart region capture")) ||
@@ -67,6 +107,13 @@ internal static class LocalizationChecks
                         }
                         if (page == "Settings")
                         {
+                            var themes = Descendants(main).OfType<Button>().Where(b => b.Tag is string id && id.StartsWith("settings-theme-")).ToArray();
+                            bool holiday = NewYear.InSeason(DateTime.Now) && !SystemParameters.HighContrast;
+                            if (themes.Length != (holiday ? 4 : 3) || (holiday && !Equals(themes[0].Tag, "settings-theme-New Year theme")))
+                                throw new Exception("Unexpected appearance choices: " + language);
+                            themes[0].BringIntoView();
+                            await Task.Delay(50);
+                            Render(main, language + "-" + theme + "-Themes");
                             var styles = Descendants(main).OfType<ComboBox>().Single(c => Equals(c.Tag, "animation-style"));
                             if (!text.Contains(L.T("Animation style")) || !text.Contains(L.T("Test animations")) ||
                                 !styles.Items.Cast<string>().SequenceEqual(AppSettings.AnimationStyles))

@@ -89,6 +89,7 @@ internal sealed class ImageToolsWindow : ToolWorkspaceWindow, IUnsavedWork
     private readonly Action<string>? setBackgroundModel;
     private string unsavedBackgroundModel = "Standard";
     private readonly Action<string>? translate;
+    private readonly Action<BitmapSource, OcrLayout>? translateLayout;
     private Grid rootGrid = null!, workspace = null!, viewer = null!;
     private Panel modeStrip = null!;
     private readonly ContentControl annotateModes = new();
@@ -107,9 +108,10 @@ internal sealed class ImageToolsWindow : ToolWorkspaceWindow, IUnsavedWork
 
 
     public ImageToolsWindow(Action<string> report, Func<IReadOnlyList<string>>? readMissingRuntime = null, Func<AutoRedactOptions>? getAutoRedact = null, Action<string>? translate = null,
-        Func<string>? getBackgroundModel = null, Action<string>? setBackgroundModel = null)
+        Func<string>? getBackgroundModel = null, Action<string>? setBackgroundModel = null, Action<BitmapSource, OcrLayout>? translateLayout = null)
     {
         this.getBackgroundModel = getBackgroundModel; this.setBackgroundModel = setBackgroundModel;
+        this.translateLayout = translateLayout;
         this.getAutoRedact = getAutoRedact; this.translate = translate; this.report = report; this.readMissingRuntime = readMissingRuntime ?? VisualCppRuntime.FindMissingFiles; preview = editCanvas.Image;
         UseWorkspaceFrame = false;
         Title = L.T("Image Editor"); Width = 1120; Height = 740; MinWidth = 900; MinHeight = 560;
@@ -611,6 +613,7 @@ internal sealed class ImageToolsWindow : ToolWorkspaceWindow, IUnsavedWork
         var view = new ScreenshotEditorView(bitmap, _ => { }, report, applyToImage: true, autoRedact: getAutoRedact?.Invoke(), hosted: true);
         view.ShowHiddenDetails(sourceDetails, RemoveHiddenDetails, remove => RemoveHiddenDetails = remove);
         if (translate != null) view.TranslateRequested += translate;
+        if (translateLayout != null) view.TranslateLayoutRequested += translateLayout;
         view.CloseRequested += () => selectMode(lastModeBeforeAnnotate);
         annotateView = view; Grid.SetColumnSpan(view, 2); workspace.Children.Add(view);
         commandBar.Child = null; annotateModes.Content = modeStrip;
@@ -636,7 +639,7 @@ internal sealed class ImageToolsWindow : ToolWorkspaceWindow, IUnsavedWork
         modeBeforeText = activeMode;
         if (annotateView != null) LeaveAnnotate();
         if (showingOriginal) ToggleOriginalPreview();
-        textView = new TextSelectionView(bitmap, report, translate, BackToEditing);
+        textView = new TextSelectionView(bitmap, report, translate, BackToEditing, translateLayout: translateLayout);
         Grid.SetRow(textView, 3); rootGrid.Children.Add(textView);
         workspace.Visibility = modeStrip.Visibility = Visibility.Collapsed;
         openControls.IsEnabled = false;

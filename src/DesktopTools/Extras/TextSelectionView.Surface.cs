@@ -80,7 +80,33 @@ public sealed partial class TextSelectionView
         public Point ImageToSurface(Point p) => GetMatrix().Transform(p);
         public Point SurfaceToImage(Point p) { var m = GetMatrix(); m.Invert(); return m.Transform(p); }
 
-        public void ResetView() { zoom = 1; pan = new Vector(); InvalidateVisual(); }
+        public event Action<double>? ZoomChanged;
+        public void ResetView() => SetZoom(1, new Point());
+        public void StepZoom(int step) => SetZoom(step == 0 ? 1 : zoom * Math.Pow(1.25, step), new Point(ActualWidth / 2, ActualHeight / 2));
+        private void SetZoom(double value, Point anchor)
+        {
+            if (selectionOnly) return;
+            CloseEditor(true);
+            var imagePoint = SurfaceToImage(anchor);
+            zoom = Math.Clamp(value, 1, 12);
+            pan += anchor - ImageToSurface(imagePoint);
+            ClampPan();
+            InvalidateVisual();
+            ZoomChanged?.Invoke(zoom);
+        }
+
+        private void ClampPan()
+        {
+            double scale = GetMatrix().M11;
+            double x = Math.Max(0, (image.PixelWidth * scale - ActualWidth + 32) / 2);
+            double y = Math.Max(0, (image.PixelHeight * scale - ActualHeight + 32) / 2);
+            pan = zoom == 1 ? default : new Vector(Math.Clamp(pan.X, -x, x), Math.Clamp(pan.Y, -y, y));
+        }
+        protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+        {
+            base.OnRenderSizeChanged(sizeInfo);
+            ClampPan();
+        }
 
         protected override void OnRender(DrawingContext dc)
         {
@@ -117,9 +143,9 @@ public sealed partial class TextSelectionView
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
             Focus(); if (editor != null) CloseEditor(true);
+            if (!selectionOnly && Keyboard.IsKeyDown(Key.Space)) { StartPan(e.GetPosition(this)); CaptureMouse(); e.Handled = true; return; }
             if (model == null || model.Count == 0) return;
             var point = SurfaceToImage(e.GetPosition(this)); downPoint = point;
-            if (!selectionOnly && Keyboard.IsKeyDown(Key.Space)) { StartPan(e.GetPosition(this)); CaptureMouse(); e.Handled = true; return; }
             int? word = model.WordAt(point); downWord = word ?? -1;
             if (Keyboard.Modifiers == ModifierKeys.Control && word is int linked && links.TryGetValue(linked, out var link)) { OpenLink(link); e.Handled = true; return; }
             if (e.ClickCount >= 3 && word is int line) model.SelectLine(line);
@@ -135,9 +161,9 @@ public sealed partial class TextSelectionView
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            if (model == null) return;
             var position = e.GetPosition(this);
-            if (panning) { pan = panOrigin + (position - panStart); InvalidateVisual(); return; }
+            if (panning) { pan = panOrigin + (position - panStart); ClampPan(); InvalidateVisual(); return; }
+            if (model == null) return;
             var point = SurfaceToImage(position);
             if (dragging)
             {
@@ -189,12 +215,14 @@ public sealed partial class TextSelectionView
             if (selectionOnly) return;
             if (Keyboard.Modifiers == ModifierKeys.Control)
             {
-                var anchor = e.GetPosition(this); var imagePoint = SurfaceToImage(anchor);
-                zoom = Math.Clamp(zoom * (e.Delta > 0 ? 1.15 : 1 / 1.15), .25, 8);
-                var moved = ImageToSurface(imagePoint); pan += anchor - moved;
-                InvalidateVisual(); e.Handled = true; return;
+                SetZoom(zoom * (e.Delta > 0 ? 1.15 : 1 / 1.15), e.GetPosition(this));
+                e.Handled = true; return;
             }
-            if (zoom > 1.001) { pan += new Vector(0, e.Delta / 2.0); InvalidateVisual(); e.Handled = true; }
+            if (zoom > 1.001)
+            {
+                pan += Keyboard.Modifiers == ModifierKeys.Shift ? new Vector(e.Delta / 2.0, 0) : new Vector(0, e.Delta / 2.0);
+                ClampPan(); InvalidateVisual(); e.Handled = true;
+            }
         }
 
         protected override void OnKeyDown(KeyEventArgs e)

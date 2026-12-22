@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="https://github.com/vg2222/DesktopTools/releases/latest"><strong>⬇️ Für Windows 11 x64 herunterladen</strong></a> ·
-  <a href="docs/releases/2.0.0.md">✨ Neu in 2.0</a> ·
+  <a href="docs/releases/2.1.0.md">✨ Neu in 2.1</a> ·
   <a href="https://www.desktoptools.cc/">🌐 Website</a>
 </p>
 
