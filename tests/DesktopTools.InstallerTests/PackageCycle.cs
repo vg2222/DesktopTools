@@ -43,16 +43,16 @@ internal static class PackageCycle
             File.WriteAllText(settings, "{}");
             string oldHash = Expected(oldZip), newHash = Expected(newZip);
             if (oldHash == newHash) throw new InvalidDataException("Expected different app builds");
-            Apply(oldZip, "1.3.0"); Verify("1.3.0", oldHash);
-            Console.WriteLine("PASS isolated 1.3.0 file installation");
-            try { Apply(newZip, "2.0.0", true); throw new Exception("Missing simulated failure"); }
+            Apply(oldZip, "2.0.0"); Verify("2.0.0", oldHash);
+            Console.WriteLine("PASS isolated 2.0.0 file installation");
+            try { Apply(newZip, "2.1.0", true); throw new Exception("Missing simulated failure"); }
             catch (TargetInvocationException ex) when (ex.InnerException is IOException { Message: "Simulated registration failure" }) { }
-            Verify("1.3.0", oldHash);
+            Verify("2.0.0", oldHash);
             Console.WriteLine("PASS failed replacement rolls back to original payload");
-            Apply(newZip, "2.0.0"); Verify("2.0.0", newHash);
-            Console.WriteLine("PASS isolated upgrade to 2.0.0");
+            Apply(newZip, "2.1.0"); Verify("2.1.0", newHash);
+            Console.WriteLine("PASS isolated upgrade to 2.1.0");
             File.Delete(payload);
-            Apply(newZip, "2.0.0"); Verify("2.0.0", newHash);
+            Apply(newZip, "2.1.0"); Verify("2.1.0", newHash);
             Console.WriteLine("PASS same-version repair restores missing DLL");
             program.GetMethod("CheckInstalledTarget", BindingFlags.Static | BindingFlags.NonPublic)!
                 .Invoke(null, [target]);

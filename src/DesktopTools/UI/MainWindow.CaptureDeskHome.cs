@@ -17,9 +17,10 @@ internal sealed partial class MainWindow
     {
         var all = DashboardTools().ToDictionary(tool => tool.Id);
         var content = new StackPanel { MaxWidth = 1390, Margin = new Thickness(10, 8, 10, 24) };
+        var scroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var title = DeskPageTitle("Home");
         title.Margin = new Thickness(0, 0, 0, 24);
-        content.Children.Add(title);
+        content.Children.Add(BuildWinterHeader(title, scroll, content));
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 13) };
         var commands = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         foreach (var (id, label, icon) in new[] { ("capture", "Capture region", "Capture"), ("record", "Record screen", "Record") })
@@ -46,7 +47,6 @@ internal sealed partial class MainWindow
         var recent = DeskText(L.T("Recent captures"), 25, bold: true); recent.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(recent);
         content.Children.Add(header);
-        var scroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         scroll.SetResourceReference(StyleProperty, "PageScroller");
         SmoothScroll.Enable(scroll);
         var history = BuildDeskHistory(scroll, content);
@@ -163,7 +163,7 @@ internal sealed partial class MainWindow
                 var text = DeskText(L.T("No screenshots yet"), 16, bold: true); text.Margin = new Thickness(0, 12, 0, 4); text.TextAlignment = TextAlignment.Center; message.Children.Add(text);
                 message.Children.Add(DeskText(L.T("Your recent screenshots appear here until you quit."), 12, muted: true));
                 var empty = new ContourBorder { PanelShape = true, Child = message, CornerRadius = new CornerRadius(15), BorderThickness = new Thickness(1), Tag = "desk-capture-preview" };
-                empty.SetResourceReference(Border.BackgroundProperty, "DeskPreview"); empty.SetResourceReference(Border.BorderBrushProperty, "DeskRule");
+                empty.SetResourceReference(Border.BackgroundProperty, "DeskEmptyGallery"); empty.SetResourceReference(Border.BorderBrushProperty, "DeskRule");
                 Grid.SetColumnSpan(empty, 3); gallery.Children.Add(empty);
                 return;
             }

@@ -11,6 +11,20 @@ internal static class TranslationChecks
 {
     public static async Task RunAsync()
     {
+        string layout = "  Dr. Green arrived.  \r\n\t下一句。再见！";
+        if (LocalTranslation.PrepareHeading("DESKTOP TOOLS 123", "en-ru") != "Desktop tools 123" ||
+            LocalTranslation.PrepareHeading("CPU AND RAM", "en-ru") != "CPU AND RAM" ||
+            LocalTranslation.PrepareHeading("DesktopTools OCR", "en-ru") != "DesktopTools OCR")
+            throw new Exception("Heading preparation damaged an acronym or left an all-caps phrase unchanged.");
+        var segments = LocalTranslation.SplitPassage(layout);
+        if (string.Concat(segments) != layout || !segments.Contains("  Dr. Green arrived.") || !segments.Contains("下一句。"))
+            throw new Exception("Sentence boundaries damaged a title, layout or CJK sentence.");
+        string table = "  Hello world!  \t123.45\r\nhttps://example.org/a?b=1\nuser@example.org\n  Hello world!  ";
+        string cells = await LocalTranslation.TranslateAsync(table, "en-ru");
+        if (cells != table.Replace("Hello world!", "Привет, мир!")) throw new Exception("Translated table lost formatting or literals: " + cells);
+        string inline = await LocalTranslation.TranslateAsync("Hello world! user+news@example.org and https://example.org/a?b=1", "en-ru");
+        if (!inline.Contains("user+news@example.org") || !inline.Contains("https://example.org/a?b=1") || !inline.Contains("мир"))
+            throw new Exception("An inline contact or link was changed: " + inline);
         string russian = await LocalTranslation.TranslateAsync("Hello world! This is a test.", "en-ru");
         string english = await LocalTranslation.TranslateAsync("Привет, мир! Это тест.", "ru-en");
         File.WriteAllText("translation-results.txt", russian + "\n" + english);
@@ -73,7 +87,8 @@ internal static class TranslationChecks
 
         using (var running = new CancellationTokenSource())
         {
-            var pending = LocalTranslation.TranslateAsync(longest, "en-ru", running.Token);
+            // Repeated rows now share a result. Use distinct sentences to keep cancellation in flight.
+            var pending = LocalTranslation.TranslateAsync(string.Join(" ", Enumerable.Range(1, 200).Select(i => $"Open window number {i}.")), "en-ru", running.Token);
             await Task.Delay(300); running.Cancel(); watch.Restart();
             try { await pending; throw new Exception("Cancel of a long request ignored"); } catch (OperationCanceledException) { }
             if (watch.Elapsed > TimeSpan.FromSeconds(2)) throw new Exception($"Cancel took {watch.Elapsed.TotalMilliseconds:F0} ms");

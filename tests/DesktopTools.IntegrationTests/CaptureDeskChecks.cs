@@ -25,6 +25,7 @@ internal static class CaptureDeskChecks
             s.Language = "en";
             s.Animations = false;
             s.Theme = "Dark";
+            s.NewYearTheme = false; // Verify the exact colours of the standard palettes year-round.
             s.Transparency = true;
             s.FreezeRegionBeforeSelection = false;
             s.CaptureDeskPalette = "Original";

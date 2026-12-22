@@ -40,6 +40,21 @@ internal static class TextImageOverlay
             var bounds = Fit(new Rect(Math.Min(box.Left, right - width), box.Top, width, box.Height), frame, occupied);
             if (bounds.IsEmpty) continue;
             occupied.Add(bounds);
+            // Detectors can inset a box into the first or last glyph. Cover those
+            // edges behind the copy target, without changing any source pixels.
+            var cover = Rect.Union(box, bounds);
+            cover.Inflate(Math.Clamp(box.Height * .32, 2, 14), Math.Clamp(box.Height * .14, 1, 6));
+            cover.Intersect(new Rect(left, 0, right - left, frame.Height));
+            var backing = new Border
+            {
+                Width = cover.Width, Height = cover.Height, IsHitTestVisible = false,
+                CornerRadius = new CornerRadius(Math.Min(cover.Height * .12, 5))
+            };
+            backing.SetResourceReference(Border.BackgroundProperty, "Surface");
+            Canvas.SetLeft(backing, cover.X);
+            Canvas.SetTop(backing, cover.Y);
+            Panel.SetZIndex(backing, -1);
+            canvas.Children.Add(backing);
             var button = new Button
             {
                 Content = new Viewbox { Child = label, Stretch = Stretch.Uniform },
@@ -49,6 +64,7 @@ internal static class TextImageOverlay
                 UseLayoutRounding = false, SnapsToDevicePixels = false,
                 ToolTip = L.T("Copy text") + ": " + line
             };
+            DesignTokens.SetButtonRadius(button, new CornerRadius(Math.Clamp(bounds.Height * .14, 1, 6)));
             button.SetResourceReference(Control.BackgroundProperty, "Surface");
             AutomationProperties.SetName(button, (string)button.ToolTip);
             button.Click += (_, _) => copy(line);

@@ -123,6 +123,16 @@ internal static class NotificationLifecycleChecks
             if (!ReferenceEquals(feedback, Descendants(host).OfType<Border>().Single(b => b.Name == "WorkspaceFeedback")) ||
                 !Descendants(feedback).OfType<TextBlock>().Any(t => t.Text.EndsWith("×2")))
                 throw new Exception("Repeated in-app feedback did not update in place");
+            for (int repeat = 1; repeat <= 12; repeat++)
+            {
+                host.ShowFeedback("Text copied.", 5);
+                host.UpdateLayout();
+                var repeated = Descendants(host).OfType<Border>().Single(b => b.Name == "WorkspaceFeedback");
+                var expected = repeat == 1 ? "Text copied." : $"Text copied.  ×{repeat}";
+                if (!Descendants(repeated).OfType<TextBlock>().Any(t => t.Text == expected))
+                    throw new Exception($"Incorrect repeat label at {repeat}");
+                if (repeat is 2 or 12) AutomationUiChecks.Save(host, $"copy-{repeat}.png");
+            }
             host.DismissFeedback();
             if (feedback.Parent != null) throw new Exception("Feedback remained after dismissal");
             host.ShowFeedback("The report has been copied. Your user name, computer name and personal paths have been removed.", 5);

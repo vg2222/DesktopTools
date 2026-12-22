@@ -35,8 +35,12 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
     private Button scan = null!, copySource = null!;
     private CancellationTokenSource? operation;
     private bool closed, writingSource;
+    private int sourceVersion;
     private bool synchronizingSettings;
     private readonly Grid fields = new();
+    private readonly Border[] fieldCards = new Border[2];
+    private readonly ReadingToolbar reading;
+    private const int DefaultTextSize = 17;
     private readonly Grid glassHost = new();
     private readonly ScanOverlay resultGlass = new() { Margin = new Thickness(10, 2, 10, 10) };
     private readonly Image capturedArea = new() { Stretch = Stretch.Uniform, Margin = new Thickness(10, 4, 22, 10), Visibility = Visibility.Collapsed };
@@ -55,11 +59,11 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
         this.controller = controller;
         this.readMissingRuntime = readMissingRuntime ?? VisualCppRuntime.FindMissingFiles;
         lastDirection = controller.Settings.TranslationDirection;
-        Title = L.T("Text tools"); Width = 920; Height = 640; MinWidth = 750; MinHeight = 520;
+        Title = L.T("Text tools"); Width = 1120; Height = 780; MinWidth = 750; MinHeight = 520;
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.CanResize; Background = Brushes.Transparent;
         UtilityWindowChrome.EnableBackdrop(this);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        var root = new DockPanel(); var header = UtilityWindowChrome.Header(this, L.T("Text tools"), Close, L.T("Close text tools"), 13, allowMinimize: true, icon: "Translate"); DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
+        var root = new DockPanel(); var header = UtilityWindowChrome.Header(this, L.T("Text tools"), Close, L.T("Close text tools"), 13, allowMinimize: true, allowMaximize: true, icon: "Translate"); DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
         var settings = new StackPanel();
         var modes = new Grid(); modes.ColumnDefinitions.Add(new ColumnDefinition()); modes.ColumnDefinitions.Add(new ColumnDefinition());
         translationTab = new RadioButton { Content = Ui.IconLabel("Translate", L.T("Translate text"), 17), GroupName = "TextMode", Tag = "text-mode-translate", Margin = new Thickness(0, 0, 4, 0) };
@@ -69,10 +73,22 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
         translationTab.Checked += (_, _) => { if (ocrMode) ShowMode(false); }; screenshotTab.Checked += (_, _) => { if (!ocrMode) ShowMode(true); };
         modes.Children.Add(translationTab); Grid.SetColumn(screenshotTab, 1); modes.Children.Add(screenshotTab);
         var modeSelector = MediaWorkspaceLayout.Status(modes);
+        modeSelector.CornerRadius = new CornerRadius(17);
         modeSelector.Padding = new Thickness(4);
-        modeSelector.Margin = new Thickness(0, 4, 0, 6); settings.Children.Add(modeSelector);
+        reading = new ReadingToolbar(ZoomReading);
+        reading.ShowScale(1, 12d / DefaultTextSize, 40d / DefaultTextSize);
+        var commandBar = new DockPanel();
+        DockPanel.SetDock(reading, Dock.Right);
+        commandBar.Children.Add(reading);
+        modeSelector.Margin = new Thickness(0, 4, 12, 6);
+        commandBar.Children.Add(modeSelector);
+        settings.Children.Add(commandBar);
         modeDescription.Margin = new Thickness(2, 0, 0, 8); settings.Children.Add(modeDescription);
-        languagePair = new TranslationLanguagePicker(lastDirection, value => controller.UpdateSettings(s => s.TranslationDirection = value));
+        languagePair = new TranslationLanguagePicker(lastDirection, value =>
+        {
+            sourceVersion++;
+            controller.UpdateSettings(s => s.TranslationDirection = value);
+        });
         if (languagePair.Direction != lastDirection) lastDirection = languagePair.Direction;
         languagePair.Margin = new Thickness(0, 0, 0, 8);
         var translationSettings = new StackPanel(); translationSettings.Children.Add(languagePair);
@@ -85,28 +101,60 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
         translationSettings.Children.Add(packRow); translationSettings.Children.Add(packProgress);
         directionRow = translationSettings;
         // Windows OCR stays the default; the optional OCR pack is a second engine (spec section 8). The language list follows the engine.
-        ocrEngine = Ui.Choice([WindowsEngine, PackEngine], controller.Settings.OcrEngine == "Pack" ? PackEngine : WindowsEngine,
+        ocrEngine = Ui.Choice([WindowsEngine, PackEngine], LocalOcr.PackEngineChosen ? PackEngine : WindowsEngine,
             value => { if (!synchronizingSettings) controller.UpdateSettings(s => s.OcrEngine = value == PackEngine ? "Pack" : "Windows"); }, aiChoices: [PackEngine]);
         ocrEngine.Tag = "ocr-engine"; ocrEngine.MinWidth = 180;
         System.Windows.Automation.AutomationProperties.SetName(ocrEngine, L.T("Text reader"));
         var languages = LocalOcr.Choices();
         ocrLanguage = new ComboBox { ItemsSource = languages, MinWidth = 180, SelectedItem = LocalOcr.SelectChoice(languages, SavedOcrTag()) };
         ocrLanguage.SelectionChanged += (_, _) => { if (!synchronizingSettings && ocrLanguage.SelectedItem is OcrLanguage selected) SaveOcrChoice(selected); RefreshOcrPackStatus(); };
-        var ocrChoices = new StackPanel { Orientation = Orientation.Horizontal }; ocrChoices.Children.Add(ocrLanguage);
-        refreshLanguages = Ui.IconButton("Refresh", L.T("Refresh Windows OCR languages"), RefreshOcrLanguages); ocrChoices.Children.Add(refreshLanguages);
+        var ocrChoices = new DockPanel();
+        refreshLanguages = Ui.IconButton("Refresh", L.T("Refresh Windows OCR languages"), RefreshOcrLanguages);
+        DockPanel.SetDock(refreshLanguages, Dock.Right); ocrChoices.Children.Add(refreshLanguages);
         ocrPackDownload = Ui.Button(L.T("Download"), async () => await DownloadOcrPackAsync());
         ocrPackDownload.Content = Ui.IconLabel("Save", L.T("Download")); ocrPackDownload.Tag = "ocr-pack-download"; ocrPackDownload.Margin = new Thickness(8, 0, 0, 0);
-        ocrChoices.Children.Add(ocrPackDownload);
+        DockPanel.SetDock(ocrPackDownload, Dock.Right); ocrChoices.Children.Add(ocrPackDownload);
+        ocrChoices.Children.Add(ocrLanguage);
         var ocrSettings = new StackPanel();
-        ocrSettings.Children.Add(Ui.Row(L.T("Text reader"), L.T("Windows OCR is built in. The DesktopTools OCR pack is an optional download that reads small text more accurately."), ocrEngine));
-        ocrSettings.Children.Add(Ui.Row(L.T("Screen text language"), L.T("Uses installed Windows OCR language packs, or the OCR pack's alphabets."), ocrChoices));
+        var pickers = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        pickers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(.9, GridUnitType.Star) });
+        pickers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) });
+        void Picker(int column, string title, string description, FrameworkElement control)
+        {
+            var group = new StackPanel { Margin = new Thickness(column == 0 ? 0 : 6, 0, column == 0 ? 6 : 0, 0) };
+            var label = Ui.Text(title, 12, true);
+            label.Margin = new Thickness(1, 0, 0, 5);
+            Ui.Tip(group, description);
+            group.Children.Add(label); group.Children.Add(control);
+            Grid.SetColumn(group, column); pickers.Children.Add(group);
+        }
+        Picker(0, L.T("Text reader"), L.T("Windows OCR is built in. The DesktopTools OCR pack is an optional download that reads small text more accurately."), ocrEngine);
+        Picker(1, L.T("Screen text language"), L.T("Uses installed Windows OCR language packs, or the OCR pack's alphabets."), ocrChoices);
+        ocrSettings.Children.Add(pickers);
         ocrPackStatus.TextWrapping = TextWrapping.Wrap; ocrPackStatus.Tag = "ocr-pack-status"; ocrPackStatus.Margin = new Thickness(0, 0, 0, 8);
         ocrSettings.Children.Add(ocrPackStatus); ocrSettings.Children.Add(ocrPackProgress);
         languageRow = ocrSettings;
         var modeSettings = new Grid();
         modeSettings.Children.Add(directionRow);
         modeSettings.Children.Add(languageRow);
-        settings.Children.Add(modeSettings);
+        var options = new ScrollViewer
+        {
+            Content = modeSettings, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false
+        };
+        settings.Children.Add(options);
+        var preferences = Ui.IconButton("Settings", L.T("Settings"), () =>
+            options.Visibility = options.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
+        preferences.Visibility = Visibility.Collapsed;
+        reading.Children.Insert(0, preferences);
+        reading.FocusChanged += expanded =>
+        {
+            if (!IsHosted) header.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+            preferences.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            options.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+            modeDescription.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        };
+        root.SizeChanged += (_, e) => options.MaxHeight = Math.Clamp(e.NewSize.Height * .28, 90, 215);
         RefreshOcrPackStatus();
         DockPanel.SetDock(settings, Dock.Top); root.Children.Add(settings);
         var footer = new StackPanel(); activity.SetResourceReference(Border.BackgroundProperty, "AccentOnSurface"); footer.Children.Add(activity);
@@ -128,9 +176,12 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
         scan.HorizontalAlignment = HorizontalAlignment.Left; actions.Children.Add(scan);
         copySource = Ui.IconButton("Copy", L.T("Copy source"), () => { if (Copy(source.Text)) Ui.Flash(copySource!); });
         imageToggle = Ui.Button(L.T("Selected area"), ToggleTranslatedImage);
+        Ui.SetGlyph(imageToggle, null);
+        imageToggle.MinWidth = 94;
+        imageToggle.Margin = new Thickness(8, 0, 0, 0);
         imageToggle.Visibility = Visibility.Collapsed;
         DockPanel.SetDock(imageToggle, Dock.Right);
-        actions.Children.Insert(0, imageToggle);
+        actions.Children.Insert(1, imageToggle);
         footer.Children.Add(actions);
         var footerSurface = DialogPresentation.Footer(footer);
         footerSurface.Margin = new Thickness(0, 12, 0, 0); footerSurface.Padding = new Thickness(0);
@@ -139,7 +190,7 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
         fields.ColumnDefinitions.Add(new ColumnDefinition()); fields.ColumnDefinitions.Add(new ColumnDefinition());
         for (int column = 0; column < 2; column++)
         {
-            var surface = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), IsHitTestVisible = false };
+            var surface = fieldCards[column] = new ContourBorder { PanelShape = true, CornerRadius = DesignTokens.PanelRadius, BorderThickness = new Thickness(1), IsHitTestVisible = false };
             surface.SetResourceReference(Border.BackgroundProperty, "Card");
             surface.SetResourceReference(Border.BorderBrushProperty, "Stroke");
             surface.Margin = new Thickness(0, 0, column == 0 ? 12 : 0, 0);
@@ -150,22 +201,83 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
         source.Margin = new Thickness(10, 2, 22, 10); Grid.SetRow(source, 1); fields.Children.Add(source);
         output.Margin = new Thickness(10, 2, 10, 10); Grid.SetRow(output, 1); Grid.SetColumn(output, 1); fields.Children.Add(output);
         Grid.SetRow(capturedArea, 1); fields.Children.Add(capturedArea); root.Children.Add(fields);
-        Grid.SetRow(translationPicture, 1); Grid.SetColumnSpan(translationPicture, 2); fields.Children.Add(translationPicture);
+        Grid.SetRow(translationPicture, 1); fields.Children.Add(translationPicture);
+        Grid.SetRow(pictureScroll, 1); Grid.SetColumnSpan(pictureScroll, 2); fields.Children.Add(pictureScroll);
+        System.Windows.Automation.AutomationProperties.SetName(pictureScroll, L.T("Selected area"));
+        pictureScroll.Content = pictureOverlay;
+        pictureScroll.SizeChanged += (_, _) => SetPictureZoom(pictureZoom);
+        pictureScroll.PreviewMouseWheel += (_, e) =>
+        {
+            if (Keyboard.Modifiers != ModifierKeys.Control) return;
+            ZoomReading(Math.Sign(e.Delta)); e.Handled = true;
+        };
         Grid.SetRow(resultGlass, 1); Grid.SetColumn(resultGlass, 1); fields.Children.Add(resultGlass);
         System.Windows.Automation.AutomationProperties.SetName(capturedArea, L.T("Selected area"));
         glassHost.Children.Add(root);
         var card = Ui.Card(glassHost, 20); card.Margin = new Thickness(0); card.SetResourceReference(Border.BackgroundProperty, "GlassSurface"); card.SetResourceReference(Border.BorderBrushProperty, "GlassRim"); Content = card;
         source.VerticalContentAlignment = VerticalAlignment.Top; output.VerticalContentAlignment = VerticalAlignment.Top;
-        source.Padding = output.Padding = new Thickness(12); source.FontSize = output.FontSize = 14;
+        source.Padding = output.Padding = new Thickness(12); source.FontSize = output.FontSize = DefaultTextSize;
+        source.IsInactiveSelectionHighlightEnabled = output.IsInactiveSelectionHighlightEnabled = true;
+        foreach (var box in new[] { source, output })
+            box.PreviewMouseWheel += (_, e) =>
+            {
+                if (Keyboard.Modifiers != ModifierKeys.Control) return;
+                ZoomReading(Math.Sign(e.Delta)); e.Handled = true;
+            };
         System.Windows.Automation.AutomationProperties.SetName(source, L.T("Source text")); System.Windows.Automation.AutomationProperties.SetName(output, L.T("Translation"));
         System.Windows.Automation.AutomationProperties.SetName(languagePair, L.T("Translation direction")); System.Windows.Automation.AutomationProperties.SetName(ocrLanguage, L.T("Screen text language"));
-        source.TextChanged += (_, _) => { if (!writingSource) { recognizedLayout = null; Invalidate(); } RefreshButtons(); };
+        source.TextChanged += (_, _) =>
+        {
+            if (!writingSource)
+            {
+                // A correction in the OCR editor can reuse the same line positions.
+                // Inserting or removing rows invalidates the mapping.
+                if (!ocrMode || recognizedLayout == null ||
+                    source.Text.ReplaceLineEndings("\n").Split('\n').Length != recognizedLayout.Words.Select(w => w.LineIndex).Distinct().Count())
+                    recognizedLayout = null;
+                Invalidate();
+            }
+            RefreshButtons();
+        };
         controller.SettingsChanged += SettingsChanged;
         Closed += (_, _) => { closed = true; controller.SettingsChanged -= SettingsChanged; operation?.Cancel(); StopAnimation(); HideTranslatedImage(); recognizedLayout = null; source.Clear(); output.Clear(); capturedArea.Source = null; };
         WorkspaceVisibility += () => { if (WorkspaceVisible && !IsProcessing) RefreshOcrLanguages(); UpdateAnimation(); };
         Activated += (_, _) => { if (!IsProcessing) RefreshOcrLanguages(); };
-        PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { if (IsProcessing) operation?.Cancel(); else Close(); e.Handled = true; } };
+        PreviewKeyDown += (_, e) => OnWorkspaceKeyDown(e);
         Motion.WindowEntrance(this); ShowMode(!controller.Settings.TranslationEnabled); RefreshButtons();
+    }
+    protected override void OnWorkspaceKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && IsProcessing) { operation?.Cancel(); e.Handled = true; return; }
+        if (reading.Handle(e)) return;
+        if (e.Key == Key.Escape && !IsHosted) { Close(); e.Handled = true; }
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Enter && translate.IsEnabled)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) _ = TranslateAsync();
+        }
+    }
+
+    private void ZoomReading(int step)
+    {
+        if (pictureScroll.IsVisible)
+        {
+            SetPictureZoom(step == 0 ? 1 : pictureZoom * Math.Pow(1.25, step));
+            return;
+        }
+        source.FontSize = output.FontSize = step == 0 ? DefaultTextSize : Math.Clamp(source.FontSize + 2 * step, 12, 40);
+        UpdateReadingScale();
+    }
+
+    private void UpdateReadingScale()
+    {
+        if (pictureScroll.Visibility == Visibility.Visible) reading.ShowScale(pictureZoom, 1, 12);
+        else reading.ShowScale(source.FontSize / DefaultTextSize, 12d / DefaultTextSize, 40d / DefaultTextSize);
+    }
+
+    private void ExpandSmallResult()
+    {
+        if (WorkspaceVisible && !reading.Expanded && source.ActualHeight is > 0 and < 145) reading.Toggle();
     }
     internal void ShowMode(bool ocr)
     {
@@ -185,15 +297,15 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
         directionRow.Visibility = ocr ? Visibility.Hidden : Visibility.Visible;
         languageRow.Visibility = ocr ? Visibility.Visible : Visibility.Hidden;
         capturedArea.Visibility = ocr ? Visibility.Visible : Visibility.Collapsed;
-        source.Visibility = Visibility.Visible;
-        output.Visibility = ocr ? Visibility.Collapsed : Visibility.Visible;
+        source.Visibility = pictureScroll.Visibility == Visibility.Visible ? Visibility.Hidden : Visibility.Visible;
+        output.Visibility = ocr ? Visibility.Collapsed : source.Visibility;
         Grid.SetColumn(source, ocr ? 1 : 0); source.Margin = new Thickness(10, 2, ocr ? 10 : 22, 10);
         sourceHeading.Text = L.T(ocr ? "Selected area" : "Source text"); resultHeading.Text = L.T(ocr ? "Recognized text" : "Translation");
         System.Windows.Automation.AutomationProperties.SetName(source, L.T(ocr ? "Recognized text" : "Source text")); RefreshButtons();
         RefreshRuntimeWarning();
         if (modeChanged && recognizedLayout != null)
         {
-            string content = ocr ? source.Text : output.Text;
+            string content = ocr || string.IsNullOrWhiteSpace(output.Text) ? source.Text : output.Text;
             if (!string.IsNullOrWhiteSpace(content)) ShowImageText(content);
         }
         if (!modeChanged || !WorkspaceVisible) return;
@@ -354,10 +466,12 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
     }
     private void Invalidate()
     {
+        sourceVersion++;
         HideTranslatedImage();
         operation?.Cancel();
         ClearResultGlass();
         output.Clear();
+        if (!ocrMode && recognizedLayout != null) ShowImageText(source.Text);
         copy.IsEnabled = false;
         status.Text = !ocrMode ? L.T("Text changed. Translate when ready.")
             : string.IsNullOrWhiteSpace(source.Text) ? L.T("Select an area of your screen, then copy the recognized text.")
@@ -367,10 +481,22 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
     {
         recognizedLayout = null; capturedArea.Source = null; ShowMode(false); Invalidate(); writingSource = true; try { source.Text = text; } finally { writingSource = false; }
         status.Text = string.IsNullOrWhiteSpace(text) ? L.T("Selection unavailable. Paste text here or use Scan screen text.") : L.T("Review the source, then choose Translate."); RefreshButtons();
+        if (!string.IsNullOrWhiteSpace(text) && text.Length <= LocalTranslation.MaxCharacters)
+            _ = DetectSelectionAsync(text, sourceVersion);
     }
+
+    private async Task DetectSelectionAsync(string text, int version)
+    {
+        var detected = await Task.Run(() => ScreenLanguage.Detect(text));
+        if (closed || ocrMode || version != sourceVersion || IsProcessing) return;
+        if (!ApplyDetectedLanguage(detected))
+            status.Text = L.T("Check the source and target languages, then choose Translate.");
+    }
+
     internal async Task TranslateAsync()
     {
         if (closed || !controller.Settings.TranslationEnabled || string.IsNullOrWhiteSpace(source.Text)) return;
+        sourceVersion++;
         ShowMode(false);
         if (RefreshRuntimeWarning().Count > 0)
         {
@@ -390,11 +516,12 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
             if (!closed && operation == cancellation)
             {
                 output.Text = result; status.Text = L.T("Translation ready. Review it before use.");
+                ExpandSmallResult();
                 ShowImageText(result);
                 if (!string.IsNullOrWhiteSpace(result))
                 {
                     resultStatus.Ready();
-                    if (WorkspaceVisible) resultGlass.Complete(glassHost, translationPicture.IsVisible ? translationPicture : output);
+                    if (WorkspaceVisible) resultGlass.Complete(glassHost, pictureScroll.IsVisible ? pictureScroll : output);
                 }
             }
         }
@@ -404,7 +531,8 @@ internal sealed partial class TextToolsWindow : ToolWorkspaceWindow
     }
     private CancellationTokenSource Begin(string message, TimeSpan? timeout = null)
     {
-        HideTranslatedImage();
+        if (!ocrMode && recognizedLayout != null) ShowImageText(source.Text);
+        else HideTranslatedImage();
         ClearResultGlass();
         operation?.Cancel(); output.Clear(); translateProgress.Visibility = Visibility.Collapsed; var next = new CancellationTokenSource(timeout ?? TimeSpan.FromMinutes(2)); operation = next; status.Text = message; RefreshButtons(); UpdateAnimation(); return next;
     }

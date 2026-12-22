@@ -49,16 +49,22 @@ public sealed class TranslationBeamSearch
             double max = double.NegativeInfinity;
             foreach (float value in values) { if (float.IsNaN(value)) throw new InvalidDataException("The decoder returned an invalid result."); if (value > max) max = value; }
             if (!double.IsFinite(max)) throw new InvalidDataException("The decoder returned an invalid result.");
-            double sum = 0;
-            foreach (float value in values) sum += Math.Exp(value - max);
-            double normalizer = max + Math.Log(sum), baseScore = live[row].Score;
+            // Greedy decoding only compares values within one row.
+            double normalizer = 0, baseScore = live[row].Score;
+            if (beams > 1)
+            {
+                double sum = 0;
+                foreach (float value in values) sum += Math.Exp(value - max);
+                normalizer = max + Math.Log(sum);
+            }
             for (int token = 0; token < vocab; token++)
             {
                 if (token == forbiddenToken) continue;
                 double score = baseScore + values[token] - normalizer;
                 if (candidates.Count == width && score <= candidates[^1].Score) continue;
-                int at = candidates.FindIndex(c => score > c.Score);
-                candidates.Insert(at < 0 ? candidates.Count : at, (score, row, token));
+                int at = candidates.Count;
+                while (at > 0 && score > candidates[at - 1].Score) at--;
+                candidates.Insert(at, (score, row, token));
                 if (candidates.Count > width) candidates.RemoveAt(width);
             }
         }

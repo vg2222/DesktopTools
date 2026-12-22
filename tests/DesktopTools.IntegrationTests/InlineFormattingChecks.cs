@@ -15,6 +15,13 @@ using DesktopTools.Extras;
 
 internal static class InlineFormattingChecks
 {
+    private static System.Collections.Generic.IEnumerable<T> Controls<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T control) yield return control;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in Controls<T>(VisualTreeHelper.GetChild(root, i))) yield return child;
+    }
+
     internal static async Task RunAsync()
     {
         using var controller=new AppController(true); controller.ApplyTheme();
@@ -39,14 +46,39 @@ internal static class InlineFormattingChecks
             ((StackPanel)((Border)cancelPopup.Child).Child).Children.OfType<Button>().Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="Cancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(30);if(!canceled||cancelPopup.IsOpen)throw new Exception("Cancel retained toolbar");
         }
         finally{owner.Close();}
-        var pickerChrome = new ColorPickerWindow("#2563EB", _ => true);
+        string? selected = null;
+        var pickerChrome = new ColorPickerWindow("#2563EB", value => { selected = value; return true; });
         if (pickerChrome.WindowStyle != WindowStyle.None || !pickerChrome.AllowsTransparency || pickerChrome.Background != Brushes.Transparent)
             throw new Exception("Color picker uses an opaque system backing behind rounded corners");
-        pickerChrome.Close();
+        pickerChrome.Show();
+        await Task.Delay(320);
+        AutomationUiChecks.Save(pickerChrome, "picker-quick.png");
+        var hex = Controls<TextBox>(pickerChrome).Single(t => Equals(t.Tag, "color-hex"));
+        var apply = Controls<Button>(pickerChrome).Single(b => b.IsDefault);
+        hex.Text = "not-a-color";
+        if (apply.IsEnabled) throw new Exception("Invalid hex accepted");
+        hex.Text = "8099AAFF";
+        Controls<Slider>(pickerChrome).Single().Value = 152;
+        if (!hex.Text.StartsWith("#80")) throw new Exception("Hue change lost alpha");
+        hex.Text = "ffbe20";
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (selected != "#FFBE20") throw new Exception("Pasted hex did not commit");
         controller.Settings.DrawingEnabled = true;
         controller.ToggleDraw();
         try
         {
+            var palette = controller.Palette!;
+            controller.SetTool("Arrow");
+            await Task.Delay(350);
+            AutomationUiChecks.Save(palette, "drawing-quick.png");
+            var controls = Controls<Slider>(palette).Where(x => x.IsVisible).ToArray();
+            if (controls.Length != 3 || !controls.Any(x => Equals(x.Tag, "Arrowhead size")))
+                throw new Exception("Missing contextual drawing adjustments");
+            controls.Single(x => Equals(x.Tag, "Thickness")).Value = 12;
+            controls.Single(x => Equals(x.Tag, "Opacity")).Value = 65;
+            Controls<Button>(palette).Single(b => Equals(b.Tag, "#FFCF32")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (controller.Settings.Thickness != 12 || controller.Settings.Opacity != .65 ||
+                controller.Settings.Color != "#FFCF32") throw new Exception("Inline drawing controls did not commit");
             controller.SetTool("Text");
             var drawing = (OverlayWindow)typeof(AppController).GetField("overlay", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(controller)!;
             typeof(OverlayWindow).GetMethod("OpenText", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(drawing, [new Point(90, 150)]);

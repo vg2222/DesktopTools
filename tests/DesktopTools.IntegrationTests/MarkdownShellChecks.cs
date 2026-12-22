@@ -102,6 +102,8 @@ internal static class MarkdownShellChecks
             controller.OpenDocument(path);
             await Task.Delay(250);
             var editor = Application.Current.Windows.OfType<TextDocumentWindow>().Single();
+            Check(editor.Width <= 900 && editor.Height <= 680, "Editor opened above its compact default size");
+            AutomationUiChecks.Save(editor, "editor-default.png");
             Check(editor.Title.StartsWith(Path.GetFileName(path)) && editor.WindowStyle == WindowStyle.None &&
                 Find<DockPanel>(editor, p => p.Name == "DocumentCaption")?.ActualHeight == 52, "Wrong filename or native title bar");
             var viewer = Find<FlowDocumentScrollViewer>(editor, v => v.IsVisible);

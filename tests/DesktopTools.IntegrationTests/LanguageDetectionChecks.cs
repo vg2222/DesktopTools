@@ -6,7 +6,24 @@ internal static class LanguageDetectionChecks
 {
     internal static Task RunAsync()
     {
-        Check("Hello", null);
+        Check("Hello", "en");
+        Check("OK", null);
+        Check("Open the window!", "en");
+        Check("Настройки", "ru");
+        Check("Открыть файл", "ru");
+        Check("Привіт!", "uk");
+        Check("Bonjour", "fr");
+        Check("Hola mundo", "es");
+        Check("Einstellungen", "de");
+        Check("你好", "zh");
+        Check("ユーザーを追加", "ja");
+        Check("새로고침", "ko");
+        Check("Україна", "uk");
+        Check("123\0Hello", null);
+        Check("Настройки https://example.com/help?id=123", "ru");
+        Check("user@example.com 123456", null);
+        Check("Hola hello", null);
+        Check("Сегодня прекрасная погода, и мы решили отправиться на прогулку в парк. Ctrl", "ru");
         Check("12345678901234567890", null);
         Check("The weather is beautiful today. Сегодня прекрасная погода.", null);
         Check("The weather is beautiful today and the sun is shining brightly.", "en");

@@ -2,6 +2,20 @@ namespace DesktopTools.Core;
 
 public sealed class AppSettings
 {
+    public bool NewYearTheme { get; set; } = true;
+    public bool SnowInFullscreen { get; set; }
+    public bool DesktopSnow { get; set; }
+    public bool DesktopSnowPlay { get; set; }
+    public bool DesktopWinterCountdown { get; set; }
+    public string? WinterCountdownMonitor { get; set; }
+    public int DesktopSnowDensity { get; set; } = 100;
+    public bool WinterEffectsIntroduced { get; set; }
+    public bool WinterEffectsPending { get; set; }
+    public int WinterOfferPending { get; set; }
+    public int WinterOfferSeen { get; set; }
+    public int WinterLight { get; set; }
+    public DateOnly LastWinterGift { get; set; }
+    public int WinterGifts { get; set; }
     public AutoRedactOptions AutoRedact { get; set; } = new();
     public bool AutomaticUpdateChecks { get; set; } = true;
     public double UpdateCheckHours { get; set; } = 1;

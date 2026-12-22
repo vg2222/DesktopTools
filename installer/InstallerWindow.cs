@@ -21,16 +21,17 @@ internal sealed partial class InstallerWindow : Window
 {
     private static readonly Brush BackgroundBrush = Brush("#141414");
     private static readonly Brush RailBrush = new LinearGradientBrush(Color("#222224"), Color("#141414"), 90);
-    private static readonly Brush CardBrush = Brush("#242426");
-    private static readonly Brush StrokeBrush = Brush("#22FFFFFF");
-    private static readonly Brush TextBrush = Brush("#F3F4F6");
-    private static readonly Brush MutedBrush = Brush("#B8B8BE");
-    private static readonly Brush AccentBrush = Brush("#F5F5F6");
-    private static readonly Brush AccentHoverBrush = Brush("#FFFFFF");
-    private static readonly Brush AccentSoftBrush = Brush("#D8D8DE");
-    private static readonly Brush AccentInkBrush = Brush("#111112");
-    private static readonly Brush FaintBrush = Brush("#A2A2AA");
-    private static readonly Brush AccentGradientBrush = new LinearGradientBrush(Color("#F4F4F6"), Color("#D8D9DE"), new Point(0, 0), new Point(0, 1));
+    private readonly Brush CardBrush = Brush("#242426");
+    private readonly Brush StrokeBrush = Brush("#22FFFFFF");
+    private readonly Brush TextBrush = Brush("#F3F4F6");
+    private readonly Brush MutedBrush = Brush("#B8B8BE");
+    private readonly Brush AccentBrush = Brush("#F5F5F6");
+    private readonly Brush AccentHoverBrush = Brush("#FFFFFF");
+    private readonly Brush AccentSoftBrush = Brush("#D8D8DE");
+    private readonly Brush AccentInkBrush = Brush("#111112");
+    private readonly Brush FaintBrush = Brush("#A2A2AA");
+    private readonly Brush AccentGradientBrush = new LinearGradientBrush(Color("#F4F4F6"), Color("#D8D9DE"), new Point(0, 0), new Point(0, 1));
+    private readonly bool festive;
     private readonly bool uninstall;
     private readonly bool automaticUpdate;
     private readonly Program.SetupMode setupMode;
@@ -81,6 +82,20 @@ internal sealed partial class InstallerWindow : Window
         Func<CancellationToken, Task<GitHubRelease?>>? latestCheckOverride, Func<bool>? runtimeCheckOverride = null)
     {
         this.uninstall = uninstall;
+        festive = !uninstall && !SystemParameters.HighContrast && Presentation.WinterBackdrop.Season(DateTime.Now);
+        if (festive)
+        {
+            CardBrush = Brush("#131E2C");
+            TextBrush = Brush("#C5D1DE");
+            MutedBrush = Brush("#9AAFC4");
+            StrokeBrush = Brush("#263956");
+            FaintBrush = Brush("#92A6BD");
+            AccentBrush = Brush("#A0BBD4");
+            AccentHoverBrush = Brush("#B1C9E0");
+            AccentSoftBrush = Brush("#7896B4");
+            AccentInkBrush = Brush("#081523");
+            AccentGradientBrush = new LinearGradientBrush(Color("#A1BCD6"), Color("#849FBB"), 90);
+        }
         this.automaticUpdate = automaticUpdate;
         displayedInstalledVersion = installedVersionOverride ?? Program.InstalledVersion;
         displayedSetupVersion = setupVersionOverride ?? Program.Version;
@@ -274,7 +289,7 @@ internal sealed partial class InstallerWindow : Window
                 {
                     var start = new ProcessStartInfo(System.IO.Path.Combine(installDir, "DesktopTools.exe"))
                     { WorkingDirectory = installDir, UseShellExecute = true };
-                    if (automaticUpdate) start.ArgumentList.Add("--updated");
+                    if (automaticUpdate || setupMode == Program.SetupMode.Update) start.ArgumentList.Add("--updated");
                     else if (setupMode == Program.SetupMode.Install) start.ArgumentList.Add("--setup");
                     Process.Start(start);
                 }
@@ -472,7 +487,7 @@ internal sealed partial class InstallerWindow : Window
         </Style>
         """);
 
-    private static Button Button(string label, bool accent, Action action, double width)
+    private Button Button(string label, bool accent, Action action, double width)
     {
         var button = new Button
         {
@@ -534,7 +549,7 @@ internal sealed partial class InstallerWindow : Window
         }
         if (accent)
         {
-            var glow = new System.Windows.Media.Effects.DropShadowEffect { Color = Color("#FFFFFF"), BlurRadius = 18, ShadowDepth = 0, Opacity = .12 };
+            var glow = new System.Windows.Media.Effects.DropShadowEffect { Color = Color(festive ? "#6794C1" : "#FFFFFF"), BlurRadius = 18, ShadowDepth = 0, Opacity = .12 };
             if (!SystemParameters.HighContrast) button.Effect = glow;
             void Glow(double target)
             {
@@ -552,7 +567,7 @@ internal sealed partial class InstallerWindow : Window
             {
                 if (!button.IsEnabled || button.Background is not SolidColorBrush) return;
                 resting = button.Background;
-                Transition(Brush("#343438"));
+                Transition(Brush(festive ? "#24364B" : "#343438"));
             };
             button.MouseLeave += (_, _) => { if (resting != null) Transition(resting); resting = null; };
         }

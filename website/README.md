@@ -22,6 +22,10 @@ Search and sharing metadata use `https://www.desktoptools.cc/` as the canonical 
 
 After publishing, verify the URL-prefix property in Google Search Console and submit `https://www.desktoptools.cc/sitemap.xml`. Google may take time to crawl and index the page, and neither metadata nor a submitted sitemap guarantees a search result. The five language choices currently render client-side from one HTML page; they are not separate localized pages for search indexing. Link-preview services may cache older images and metadata for a while.
 
+## New Year artwork
+
+From December 1 through January 14 local time, the home and support pages use the app's winter backdrop. Snow falls while the scene is visible and pauses when the tab or scene is hidden. Reduced motion disables snowfall. Forced colors, disabled JavaScript, and dates outside the season keep the standard presentation. To refresh the WebP after changing the illustration, run `ffmpeg -i src/DesktopTools/Assets/Winter/backdrop.png -c:v libwebp -quality 86 -compression_level 6 website/images/winter.webp` from the repository root.
+
 ## Screenshots and demo videos
 
 `images/screens/home.webp` is the wide hero image. It comes from `home-wide.png`, a 2× render of the 1440 × 810 Home window from the `--github-gallery` integration harness (`docs/screenshots/gallery/`); these are real application windows with clean demo content, not mockups or personal desktop captures. From the repository root on Windows, regenerate the gallery with:

@@ -33,6 +33,13 @@ internal static class BeautifierTests
         var plain = ScreenshotBeautifier.Apply(source, new BeautifyOptions(true, "Paper", 0.05, 0, false, false));
         Check(bar.PixelHeight > plain.PixelHeight && bar.PixelWidth == plain.PixelWidth, "window bar adds height only");
 
+        foreach (var name in new[] { "Polar night", "Northern lights" })
+        {
+            Check(ScreenshotBeautifier.BackgroundBrush(name) is ImageBrush { ImageSource: BitmapSource { PixelWidth: > 1000 } }, "embedded winter artwork");
+            var frame = ScreenshotBeautifier.Apply(source, new BeautifyOptions(true, name, 0.1, 0, false));
+            Check(Pixel(frame, 1, 1)[3] == 255, "winter frame is opaque");
+            Check(Pixel(frame, 100, 60).SequenceEqual(Pixel(source, 100, 60)), "winter frame preserves screenshot pixels");
+        }
         var transparent = ScreenshotBeautifier.Apply(source, new BeautifyOptions(true, "None", 0.1, 0, false));
         Check(Pixel(transparent, 1, 1)[3] == 0, "no background stays transparent for PNG");
         var flat = ScreenshotBeautifier.Apply(source, new BeautifyOptions(true, "Ocean", 0, 0, false));

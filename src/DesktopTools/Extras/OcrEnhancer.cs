@@ -19,6 +19,53 @@ internal static class OcrEnhancer
     internal static double TargetTextHeight = 28;
     internal static double Sharpen = 0;
 
+    // Thin dim labels and colours with equal luminance can disappear entirely in grayscale.
+    // Estimate a robust contrast range first, then stretch only the most useful channel.
+    internal static BitmapSource? ContrastReading(BitmapSource source, CancellationToken token)
+    {
+        int width = source.PixelWidth, height = source.PixelHeight;
+        var bitmap = source.Format == PixelFormats.Bgra32 ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        var histogram = new int[4, 256];
+        var row = new byte[width * 4];
+        int count = 0;
+        for (int y = 0; y < height; y += Math.Max(1, height / 256))
+        {
+            token.ThrowIfCancellationRequested();
+            bitmap.CopyPixels(new Int32Rect(0, y, width, 1), row, row.Length, 0);
+            for (int p = 0; p < row.Length; p += 4 * Math.Max(1, width / 512))
+            {
+                for (int c = 0; c < 3; c++) histogram[c, row[p + c]]++;
+                histogram[3, (row[p] * 29 + row[p + 1] * 150 + row[p + 2] * 77) >> 8]++;
+                count++;
+            }
+        }
+        int End(int channel, int start, int step)
+        {
+            int skip = count / 1000;
+            while (skip >= histogram[channel, start]) { skip -= histogram[channel, start]; start += step; }
+            return start;
+        }
+        int Range(int channel) => End(channel, 255, -1) - End(channel, 0, 1);
+        int best = Enumerable.Range(0, 3).MaxBy(Range);
+        int range = Range(best), luma = Range(3);
+        if (range < 8 || (luma >= 64 && range < luma * 2)) return null;
+        int low = End(best, 0, 1);
+        int below = 0;
+        for (int i = 0; i <= low + range / 2; i++) below += histogram[best, i];
+        bool invert = below > count / 2;
+        var pixels = ToBgra(bitmap);
+        for (int p = 0; p < pixels.Length; p += 4)
+        {
+            if ((p & 65535) == 0) token.ThrowIfCancellationRequested();
+            int level = Math.Clamp((pixels[p + best] - low) * 255 / range, 0, 255);
+            pixels[p] = pixels[p + 1] = pixels[p + 2] = (byte)(invert ? 255 - level : level);
+            pixels[p + 3] = 255;
+        }
+        var result = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+        result.Freeze();
+        return result;
+    }
+
     /// <summary>
     /// Turns any text/background combination into dark text on a white page. Each pixel is compared with the average of its neighbourhood and
     /// the difference (in either direction) becomes "ink", so light-on-dark, dark-on-light and coloured regions all look the same to the engine.

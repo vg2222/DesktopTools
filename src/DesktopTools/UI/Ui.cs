@@ -168,7 +168,7 @@ internal static class Ui
         head.Children.Add(Text(label, 12));
         slider.ValueChanged += (_, _) => value.Text = format(slider.Value);
         AutomationProperties.SetName(slider, label);
-        var field = new StackPanel(); field.Children.Add(head); field.Children.Add(slider); return field;
+        var field = new StackPanel(); field.Children.Add(head); field.Children.Add(SliderDrag.Wrap(slider)); return field;
     }
     public static Button IconButton(string icon, string label, Action action)
     {

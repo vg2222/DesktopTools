@@ -233,6 +233,23 @@ internal static class TextSelectionChecks
             var shot = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32); shot.Render((Visual)window.Content);
             SavePng(shot, "screen-text-window.png");
             Check(window.ActualWidth > 900 && window.ActualHeight > 560, $"Window is too small: {window.ActualWidth:0}x{window.ActualHeight:0}");
+            var selected = view.SelectedText;
+            double ImageSpan() => view.ImageToSurface(new Point(100, 0)).X - view.ImageToSurface(new Point()).X;
+            double before = ImageSpan();
+            void Zoom(int step) => view.Reading.Children.OfType<System.Windows.Controls.Button>()
+                .Single(button => Equals(button.Tag, "reading-zoom-" + step))
+                .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Zoom(1);
+            Check(ImageSpan() > before, "The OCR zoom command did not magnify the image");
+            Zoom(0);
+            Check(Math.Abs(before - ImageSpan()) < .01, "OCR fit did not restore the picture");
+            view.Reading.Toggle();
+            var monitor = DesktopTools.Native.MonitorService.GetForWindow(window);
+            Check(view.Reading.Expanded && Math.Abs(window.ActualWidth * monitor.ScaleX - monitor.Bounds.Width) < 2 &&
+                Math.Abs(window.ActualHeight * monitor.ScaleY - monitor.Bounds.Height) < 2, "OCR reading mode did not fill the monitor");
+            view.Reading.Toggle();
+            Check(window.WindowState == WindowState.Normal && selected == view.SelectedText && selected.Length > 0,
+                "Restoring the window lost the OCR selection");
         }
         finally { window.Close(); }
         Console.WriteLine("PASS Scan screen text window opens large, recognizes on open and finds e-mail and phone links");
@@ -266,8 +283,21 @@ internal static class TextSelectionChecks
             back.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             Check(!view.InTextMode && view.Backdrop.Visibility == Visibility.Visible && view.PropertyCard.Visibility == Visibility.Visible && view.ToolCard.Visibility == Visibility.Visible, "Back to editing did not restore the editor");
             Check(!Visuals<TextSelectionView>(window).Any() && document.Items.Count == items, "Back to editing left the text view or changed the annotations");
+            BitmapSource? editedImage = null;
+            OcrLayout? sent = null;
+            view.TranslateLayoutRequested += (picture, words) => { editedImage = picture; sent = words; };
+            view.ShowTextMode();
+            var withImage = Visuals<TextSelectionView>(window).Single();
+            for (int i = 0; i < 100 && withImage.Model == null; i++) await Task.Delay(100);
+            Check(withImage.Model is { Count: > 1 }, "Editor did not finish its second scan");
+            withImage.Model!.SetOverride(0, "Corrected");
+            withImage.Model.SelectWord(0);
+            withImage.TranslateText();
+            Check(translated.Count == 1 && editedImage != null && !Bytes(editedImage).SequenceEqual(Bytes(image)) &&
+                sent?.Words.Count == 1 && sent.Words[0].Text == "Corrected" && sent.Words[0].Bounds == withImage.Model.Words[0].Bounds,
+                "Screenshot translation lost edited pixels, selected geometry or corrected text");
+            withImage.Model.Clear();
             // Escape in the text view leaves it (selection first) instead of closing the whole editor.
-            view.ShowTextMode(); await Task.Delay(100);
             var escape = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, System.Windows.Input.Key.Escape) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent };
             view.RaiseEvent(escape);
             Check(window.IsVisible && !view.InTextMode, "Escape in the text view closed the editor or did not leave the text view");
@@ -296,7 +326,10 @@ internal static class TextSelectionChecks
         string[] lines = ["Settings Capture tools Screen recorder", "Region capture Ctrl + Alt + S", "Total amount due this month"];
         var image = TextImage(lines, Color.FromRgb(235, 235, 240), Colors.Black);
         var sourceBytes = Bytes(image);
-        var window = new ImageToolsWindow(_ => { }) { WindowState = WindowState.Normal, Width = 1300, Height = 800 };
+        BitmapSource? translatedImage = null;
+        OcrLayout? sent = null;
+        var window = new ImageToolsWindow(_ => { }, translateLayout: (picture, words) => { translatedImage = picture; sent = words; })
+            { WindowState = WindowState.Normal, Width = 1300, Height = 800 };
         window.Show();
         try
         {
@@ -347,6 +380,9 @@ internal static class TextSelectionChecks
             Check(text != null && !window.ModeStrip.IsVisible && !window.Inspector.IsVisible, "Extract text did not take over the workspace");
             for (int i = 0; i < 100 && text!.Model == null; i++) await Task.Delay(100);
             Check(text!.AllText.Contains("Settings"), "Image tools text view did not read the picture");
+            text.TranslateText();
+            Check(ReferenceEquals(translatedImage, before) && sent?.Words.Count == text.Model!.Count &&
+                sent!.Words[0].Bounds == text.Model.Words[0].Bounds, "Image tools lost the source picture or OCR layout in translation");
             await Task.Delay(700); ShotOf(window, "image-tools-text.png");
             Check(!ByName(window, "Undo").IsEnabled && !ByName(window, "Redo").IsEnabled && !ByName(window, "Show original").IsEnabled, "Header undo/redo/original must be disabled while the text view is open");
             Click(ByName(window, "Back to editing")); await Task.Delay(200);

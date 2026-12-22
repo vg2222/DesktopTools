@@ -19,7 +19,7 @@
 
 ## GitHub publication
 
-For version 2.0.0, complete the [release News pull request](news-and-security-updates.md#announce-desktoptools-20) after publication so existing installations receive the announcement.
+For version 2.1.0, complete the [release News pull request](news-and-security-updates.md#announce-desktoptools-21) after publication so existing installations receive the announcement.
 
 The **Windows build and checks** workflow runs for pushes to `main`, pull requests and manual dispatches. It caches NuGet packages and checksum-pinned translation weights; model checksums are verified on every run, including cache hits. A newer run for the same branch or pull request cancels an older check run. Visible desktop, hardware and remote viewer acceptance checks remain manual.
 

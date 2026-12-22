@@ -611,7 +611,8 @@ function setLanguage(language, updateUrl = false) {
     if (value) element.alt = value;
     if (element.dataset.i18nAlt === "shotHome") {
       const suffix = chosen === "en" ? "" : `-${chosen}`;
-      const source = `./images/screens/home${suffix}.webp?v=wide-4`;
+      const variant = winterVisible ? "winter-home" : "home";
+      const source = `./images/screens/${variant}${suffix}.webp?v=wide-5`;
       if (element.getAttribute("src") !== source) element.src = source;
     }
   });
@@ -647,6 +648,46 @@ selector.addEventListener("change", event => setLanguage(event.target.value, tru
 
 const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
 let reduceMotion = motionPreference.matches;
+
+// Match WinterBackdrop.Season in the desktop app, using the visitor's local date.
+let winterVisible = false;
+function showWinterScene(today) {
+  const month = today.getMonth();
+  if (month !== 11 && !(month === 0 && today.getDate() <= 14)) return;
+  const hero = document.querySelector(".hero, .support-hero");
+  if (!hero || window.matchMedia("(forced-colors: active)").matches) return;
+  winterVisible = true;
+  document.documentElement.classList.add("winter");
+  const scene = document.createElement("div");
+  scene.className = "winter-scene";
+  scene.setAttribute("aria-hidden", "true");
+  hero.prepend(scene);
+  if (reduceMotion) return;
+
+  let visible = true;
+  const pause = () => scene.classList.toggle("paused", document.hidden || !visible);
+  document.addEventListener("visibilitychange", pause);
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      pause();
+    }).observe(scene);
+  }
+  pause();
+  const count = Math.min(84, Math.ceil(window.innerWidth / 17));
+  for (let i = 0; i < count; i++) {
+    const flake = document.createElement("i");
+    const depth = Math.random();
+    flake.style.left = (i + Math.random()) * 100 / count + "%";
+    const duration = 17 - depth * 9;
+    flake.style.width = 1.5 + depth * 2.5 + "px";
+    flake.style.setProperty("--drift", Math.random() * 54 - 27 + "px");
+    flake.style.animationDuration = duration + "s";
+    flake.style.animationDelay = -Math.random() * duration + "s";
+    scene.append(flake);
+  }
+}
+showWinterScene(new Date());
 
 const tilt = document.querySelector("[data-tilt]");
 const rise = document.querySelector("[data-rise]");

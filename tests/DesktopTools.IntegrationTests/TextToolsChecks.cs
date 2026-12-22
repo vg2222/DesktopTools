@@ -31,6 +31,47 @@ internal static class TextToolsChecks
         var text = controller.OpenTextTools()!; text.SetSource("Open the window.");
         var host = text.WorkspaceOwner;
         var sourceField = Field<TextBox>(text, "source");
+        var reading = Field<ReadingToolbar>(text, "reading");
+        var originalState = host.WindowState;
+        host.UpdateLayout();
+        var handle = new System.Windows.Interop.WindowInteropHelper(host).Handle;
+        Check(GetWindowRect(handle, out var originalBounds), "Missing initial window bounds");
+        double initialHeight = sourceField.ActualHeight;
+        void ReadingCommand(string tag) => reading.Children.OfType<Button>().Single(b => Equals(b.Tag, tag))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ReadingCommand("reading-expand");
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        host.UpdateLayout();
+        var display = MonitorService.GetForWindow(host).Bounds;
+        Check(GetWindowRect(new System.Windows.Interop.WindowInteropHelper(host).Handle, out var expanded) &&
+            expanded.Left == display.Left && expanded.Top == display.Top && expanded.Right == display.Right && expanded.Bottom == display.Bottom &&
+            reading.Expanded && sourceField.ActualHeight > initialHeight,
+            "The hosted reading mode did not expand the text area");
+        ReadingCommand("reading-zoom-1");
+        Check(sourceField.FontSize > 17 && sourceField.FontSize == Field<TextBox>(text, "output").FontSize,
+            "Reading zoom must enlarge the source and translation together");
+        host.UpdateLayout();
+        var focusedRender = new RenderTargetBitmap((int)host.ActualWidth, (int)host.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        focusedRender.Render(host);
+        var focusedEncoder = new PngBitmapEncoder(); focusedEncoder.Frames.Add(BitmapFrame.Create(focusedRender));
+        using (var file = File.Create("text-tools-focused.png")) focusedEncoder.Save(file);
+        var shell = (FrameworkElement)host.Content;
+        var screen = MonitorService.GetForWindow(host);
+        Check(Math.Abs(shell.ActualWidth * screen.ScaleX - display.Width) <= 1 &&
+            Math.Abs(shell.ActualHeight * screen.ScaleY - display.Height) <= 1,
+            $"Fullscreen content did not fill the monitor ({shell.ActualWidth} x {shell.ActualHeight})");
+        ReadingCommand("reading-zoom-0");
+        ReadingCommand("reading-expand");
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        Check(!reading.Expanded && host.WindowState == originalState && sourceField.FontSize == 17 && sourceField.Text == "Open the window.",
+            "Restoring the text workspace lost the window size, font or source");
+        Check(GetWindowRect(handle, out var restored) && restored.Equals(originalBounds), "Fullscreen changed the previous window bounds");
+        host.WindowState = WindowState.Maximized;
+        ReadingCommand("reading-expand");
+        Check(reading.Expanded, "Could not expand a maximized text workspace");
+        ReadingCommand("reading-expand");
+        Check(host.WindowState == WindowState.Maximized, "Fullscreen did not restore maximized state");
+        host.WindowState = originalState;
         sourceField.Focus(); text.ShowMode(true);
         await Application.Current.Dispatcher.InvokeAsync(() => { });
         Check(ReferenceEquals(Keyboard.FocusedElement, sourceField) && sourceField.Text == "Open the window.", "Mode switch lost source focus or text");
@@ -112,6 +153,55 @@ internal static class TextToolsChecks
             var zoom = ScreenEyedropperWindow.Magnify(sample, (int)point.X, (int)point.Y);
             Check(zoom.PixelWidth == 13 && zoom.PixelHeight == 13 && ScreenshotPixel.Read(zoom, 6, 6) == ScreenshotPixel.Read(sample, (int)point.X, (int)point.Y), "Pixel zoom center differs from selected pixel");
         }
+        var viewport = Field<ScrollViewer>(text, "pictureScroll");
+        var picture = Field<Viewbox>(text, "pictureOverlay");
+        var toggle = Field<Button>(text, "imageToggle");
+        await text.RecognizeAndTranslateAsync(sample);
+        await Task.Delay(450);
+        host.UpdateLayout();
+        Check(viewport.IsVisible && !Field<TextBox>(text, "output").IsVisible && toggle.IsVisible &&
+              picture.Child is Canvas overlay && overlay.Children.OfType<Image>().Single().Source == sample &&
+              overlay.Children.OfType<Button>().Any() && Field<TextBox>(text, "output").Text.Contains("123"),
+              "Screen translation did not open on the captured picture with translated lines: " + Field<TextBlock>(text, "status").Text);
+        AutomationUiChecks.Save(host, "translation-on-image.png");
+        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(!viewport.IsVisible && Field<TextBox>(text, "output").IsVisible && Field<TextBox>(text, "source").IsVisible,
+            "Text view is unavailable from the translated capture");
+        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(viewport.IsVisible && picture.Child != null, "Returning to the image lost the overlay");
+        var twoLines = new DrawingVisual();
+        using (var context = twoLines.RenderOpen())
+        {
+            context.DrawRectangle(Brushes.MidnightBlue, null, new Rect(0, 0, 400, 104));
+            foreach (var (line, y) in new[] { ("Open the window.", 2), ("Hello world!", 63) })
+                context.DrawText(new FormattedText(line, System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, new Typeface("Arial"), 32, Brushes.White, 1), new Point(2, y));
+        }
+        var crop = new RenderTargetBitmap(400, 104, 96, 96, PixelFormats.Pbgra32);
+        crop.Render(twoLines);
+        crop.Freeze();
+        var selectionLayout = new OcrLayout(400, 104, [
+            new OcrWordBox("Open the window.", new Rect(3, 5, 253, 33), 0),
+            new OcrWordBox("Hello world!", new Rect(4, 67, 174, 33), 1)]);
+        await text.TranslateLayoutAsync(crop, selectionLayout);
+        Check(viewport.IsVisible && picture.Child is Canvas selectionCanvas &&
+            selectionCanvas.Children.OfType<Button>().Count() == 2 &&
+            selectionCanvas.Children.OfType<Button>().Any(b => b.ToolTip?.ToString()?.Contains("окно") == true),
+            "An existing OCR selection lost its translated image overlay");
+        await Task.Delay(750);
+        AutomationUiChecks.Save(host, "translation-two-lines.png");
+        text.SetSource("Plain text");
+        Check(!viewport.IsVisible && picture.Child == null && !toggle.IsVisible && Field<TextBox>(text, "source").IsVisible,
+            "Plain text retained an earlier screenshot");
+        var pair = Field<TranslationLanguagePicker>(text, "languagePair");
+        text.SetSource("Открыть файл");
+        for (int i = 0; i < 50 && pair.Direction != "ru-en"; i++) await Task.Delay(20);
+        Check(pair.Direction == "ru-en" && controller.Settings.TranslationDirection == "en-ru",
+            "Selection detection did not reverse the pair temporarily");
+        text.SetSource("Настройки");
+        text.SetSource("Open the window.");
+        for (int i = 0; i < 50 && pair.Direction != "en-ru"; i++) await Task.Delay(20);
+        Check(pair.Direction == "en-ru", "A prior selection overrode the latest text");
         Check(controller.LastCapture == null && controller.CaptureHistory.Entries.Count == 0, "OCR added screenshot history");
         var selection = controller.CaptureAsync(textOnly: true); controller.CancelActiveTool(); await selection;
         Check(!controller.IsBusy && !Application.Current.Windows.OfType<SelectionWindow>().Any(), "OCR selection cancellation leaked windows");

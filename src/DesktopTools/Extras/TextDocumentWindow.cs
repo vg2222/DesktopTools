@@ -35,8 +35,8 @@ internal sealed partial class TextDocumentWindow : Window
     {
         var area = SystemParameters.WorkArea;
         MinWidth = Math.Min(420, area.Width); MinHeight = Math.Min(320, area.Height);
-        Width = Math.Clamp(area.Width * .78, MinWidth, 1080);
-        Height = Math.Clamp(area.Height * .83, MinHeight, 860);
+        Width = Math.Clamp(area.Width * .70, MinWidth, 900);
+        Height = Math.Clamp(area.Height * .76, MinHeight, 680);
         Icon = Ui.AppWindowIcon();
         UtilityWindowChrome.EnableBackdrop(this);
         UseLayoutRounding = true;

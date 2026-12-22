@@ -40,7 +40,16 @@ public sealed class SettingsStore
             }
             var settings = JsonSerializer.Deserialize<AppSettings>(json, Options) ?? throw new JsonException(L.T("Empty settings document."));
             if (settings.Version < 1) throw new JsonException(L.T("Unsupported settings version."));
-            Validate(settings); return settings;
+            Validate(settings);
+            // Upgrades can be launched manually after installation. A clean install
+            // may already have the installer's language-only settings file.
+            if ((settings.SetupExperienceVersion > 0 || settings.Setup.Status != SetupStatus.NotStarted) &&
+                !document.RootElement.EnumerateObject().Any(p => p.Name.Equals(nameof(AppSettings.NewYearTheme), StringComparison.OrdinalIgnoreCase)))
+            {
+                settings.NewYearTheme = false;
+                NewYear.QueueOffer(settings, DateTime.Now);
+            }
+            return settings;
         }
         catch (JsonException)
         {
@@ -111,6 +120,13 @@ public sealed class SettingsStore
 
     public static void Validate(AppSettings s)
     {
+        s.DesktopSnowDensity = Math.Clamp(s.DesktopSnowDensity, 20, 200);
+        s.DesktopSnowPlay &= s.DesktopSnow;
+        if (!s.DesktopWinterCountdown) s.WinterCountdownMonitor = null;
+        s.WinterEffectsPending &= s.NewYearTheme && !s.WinterEffectsIntroduced;
+        // Keep old seasonal preferences readable on rollback.
+        s.WinterGifts = Math.Clamp(s.WinterGifts, 0, 24);
+        s.WinterLight = Math.Clamp(s.WinterLight, 0, s.WinterGifts);
         s.AutoRedact ??= new(); s.AutoRedact.Normalize();
         s.Setup ??= new(); s.Setup.Validate(5);
         s.NotificationSeconds = Number(s.NotificationSeconds, 3, 30, 6);

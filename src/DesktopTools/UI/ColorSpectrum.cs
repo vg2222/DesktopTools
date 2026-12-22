@@ -47,8 +47,11 @@ internal sealed class ColorSpectrum : FrameworkElement
         dc.DrawRectangle(new LinearGradientBrush(Colors.White, FromHsv(hue, 1, 1), 0), null, rect);
         dc.DrawRectangle(new LinearGradientBrush(Colors.Transparent, Colors.Black, 90), null, rect);
         var point = new Point(saturation * ActualWidth, (1 - value) * ActualHeight);
-        dc.DrawEllipse(null, new Pen(Brushes.Black, 3), point, 5, 5);
-        dc.DrawEllipse(null, new Pen(Brushes.White, 1.5), point, 5, 5); dc.Pop();
+        dc.Pop();
+        point.X = Math.Clamp(point.X, 7, Math.Max(7, ActualWidth - 7));
+        point.Y = Math.Clamp(point.Y, 7, Math.Max(7, ActualHeight - 7));
+        dc.DrawEllipse(new SolidColorBrush(SelectedColor), new Pen(Brushes.Black, 4), point, 6, 6);
+        dc.DrawEllipse(null, new Pen(Brushes.White, 2.5), point, 6, 6);
     }
     internal static Color FromHsv(double h, double s, double v)
     {

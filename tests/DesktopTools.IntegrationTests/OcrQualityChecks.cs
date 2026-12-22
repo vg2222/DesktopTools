@@ -157,6 +157,32 @@ internal static class OcrQualityChecks
         if (Environment.GetEnvironmentVariable("OCR_DUMP") == "1") foreach (var c in Cases.Take(6)) { var img = Render(c); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(img)); using var f = File.Create(Path.Combine(AppContext.BaseDirectory, "ocr-case-" + c.Name.Replace(' ', '-') + ".png")); enc.Save(f); }
         if (enhancedTotal < plainTotal) throw new Exception("Enhanced OCR did not improve the average accuracy.");
         await CheckAutomaticAsync(languages);
+        if (language != null)
+        {
+            string[] labels = ["Review captured text", "Account settings", "Download the report"];
+            foreach (var sample in new[]
+            {
+                new Case("faint controls", labels, 16, Color.FromRgb(51, 53, 56), Color.FromRgb(30, 32, 35)),
+                new Case("equal luminance", labels, 16, Color.FromRgb(235, 20, 20), Color.FromRgb(15, 133, 20))
+            })
+            {
+                var image = Render(sample);
+                if (OcrEnhancer.ContrastReading(image, default) == null) throw new Exception("Missed " + sample.Name);
+                var result = await LocalOcr.RecognizeWordsAsync(image, language);
+                double accuracy = Accuracy(string.Join(" ", labels), string.Join(" ", result.Words.Select(word => word.Text)));
+                Console.WriteLine($"Recovery {sample.Name}: {accuracy:P2}");
+                if (accuracy < .90) throw new Exception($"Low OCR accuracy on {sample.Name}: {string.Join(" ", result.Words.Select(word => word.Text))}");
+                if (OcrPackEngine.IsInstalled(DesktopTools.Core.OcrPackScript.Latin))
+                {
+                    var pack = await LocalOcr.ReadWordsAsync(image, "pack:latin");
+                    var score = Accuracy(string.Join(" ", labels), string.Join(" ", pack.Layout.Words.Select(word => word.Text)));
+                    Console.WriteLine($"Pack {sample.Name}: {score:P2}");
+                    if (pack.Notice != null || score < .90) throw new Exception($"OCR pack failed {sample.Name}: {pack.Notice} {score:P2}");
+                }
+            }
+            if (OcrEnhancer.ContrastReading(Render(Cases[6]), default) != null)
+                throw new Exception("Ordinary high-contrast text incurred an extra OCR pass.");
+        }
 
         string? path = Environment.GetEnvironmentVariable("OCR_IMAGE");
         if (!string.IsNullOrEmpty(path) && File.Exists(path))

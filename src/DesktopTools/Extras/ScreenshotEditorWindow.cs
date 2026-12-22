@@ -19,10 +19,12 @@ public sealed class ScreenshotEditorWindow : ToolWorkspaceWindow
 
     public ScreenshotEditorWindow(BitmapSource image, Action<BitmapSource> onExport, Action<string> report, bool applyToImage = false, string? editorLayout = null,
         string? applyLabel = null, bool offerOriginal = false, AutoRedactOptions? autoRedact = null, bool reviewBeforeOutput = false,
-        Func<BitmapSource, ScreenshotExportAction, Task<bool>>? exportAsync = null, Action<string>? translate = null)
+        Func<BitmapSource, ScreenshotExportAction, Task<bool>>? exportAsync = null, Action<string>? translate = null,
+        Action<BitmapSource, OcrLayout>? translateLayout = null)
     {
         View = new ScreenshotEditorView(image, onExport, report, applyToImage, editorLayout, applyLabel, offerOriginal, autoRedact, reviewBeforeOutput, exportAsync);
         if (translate != null) View.TranslateRequested += translate;
+        if (translateLayout != null) View.TranslateLayoutRequested += translateLayout;
         Title = L.T(applyLabel == null ? "Edit screenshot · DesktopTools" : "Edit guide image"); Width = 1060; Height = 760; MinWidth = 640; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         SetResourceReference(BackgroundProperty, "Surface"); SetResourceReference(ForegroundProperty, "Text");

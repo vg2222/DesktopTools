@@ -93,6 +93,13 @@ internal static class SetupTransitionChecks
         Walk(pageHost).OfType<Button>().Single(button => Equals(button.Tag, "setup-theme-" + theme))
             .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(controller.Settings.Theme == theme, "Same-page appearance change did not persist");
+        if (DesktopTools.Core.NewYear.InSeason(DateTime.Now) && !SystemParameters.HighContrast)
+        {
+            Check(!controller.Settings.NewYearTheme, "Standard theme did not disable the holiday background");
+            Walk(pageHost).OfType<Button>().Single(button => Equals(button.Tag, "setup-theme-New Year theme"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(controller.Settings.NewYearTheme && controller.Settings.Theme == theme, "Holiday choice lost the base theme");
+        }
         Check(ReferenceEquals(samePage, Field<StackPanel>(setup, "content")) && pageHost.Children.Count == 1,
             "Same-page appearance change created a page transition");
         Check(samePage.RenderTransform.Value.IsIdentity && samePage.Opacity == 1 && samePage.OpacityMask == null,

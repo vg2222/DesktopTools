@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
@@ -10,11 +11,26 @@ internal sealed partial class MainWindow
 
     internal void ApplyCaptureDeskPalette()
     {
+        winterBackground?.Refresh();
         var resources = Application.Current.Resources;
         Color Read(string key) => WorkspaceTheme.Destination((SolidColorBrush)resources[key]);
         static Color Tint(Color color, byte alpha) => Color.FromArgb(alpha, color.R, color.G, color.B);
         bool contrast = SystemParameters.HighContrast;
         bool glass = controller.Settings.Transparency && !contrast;
+        bool winterGlass = glass && controller.Settings.NewYearTheme && Core.NewYear.InSeason(DateTime.Now);
+        Brush WinterSurface(string key, double opacity)
+        {
+            var source = (SolidColorBrush)resources[key];
+            if (!winterGlass) return source;
+            // Follow the shared palette transition without fading text, icons or captured pixels.
+            var tint = new SolidColorBrush { Opacity = opacity };
+            BindingOperations.SetBinding(tint, SolidColorBrush.ColorProperty,
+                new Binding(nameof(SolidColorBrush.Color)) { Source = source, Mode = BindingMode.OneWay });
+            return tint;
+        }
+        Resources["DeskTopBar"] = WinterSurface("Shell", .72);
+        Resources["DeskNavigationSurface"] = WinterSurface("Surface", .70);
+        Resources["DeskEmptyGallery"] = WinterSurface("Surface", .36);
         var baseColor = Read("Surface");
         var panel = Read("Card");
         var face = Read("Accent");

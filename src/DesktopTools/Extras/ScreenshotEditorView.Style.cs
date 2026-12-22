@@ -101,8 +101,7 @@ public sealed partial class ScreenshotEditorView
             if (name == "None") { swatch.Content = Ui.Icon("Close", 14); }
             else
             {
-                var probe = ScreenshotBeautifier.Apply(new WriteableBitmap(2, 2, 96, 96, PixelFormats.Bgra32, null), new BeautifyOptions(true, name, 0, 0, false));
-                swatch.Background = new ImageBrush(probe);
+                swatch.Background = ScreenshotBeautifier.BackgroundBrush(name);
             }
             Ui.Tip(swatch, L.T(name)); System.Windows.Automation.AutomationProperties.SetName(swatch, L.T(name)); swatches.Children.Add(swatch);
         }

@@ -17,7 +17,7 @@ internal sealed partial class MainWindow
         new("Appearance", "Navigation", "Navigation layout", (s, d) => s.NavigationLayout = d.NavigationLayout),
         new("Appearance", "Navigation", "Recent tools", (s, d) => s.ShowRecentTools = d.ShowRecentTools),
         new("Appearance", "Navigation", "Left sidebar"),
-        new("Appearance", "Theme", "Appearance", (s, d) => s.Theme = d.Theme),
+        new("Appearance", "Theme", "Appearance", (s, d) => { s.Theme = d.Theme; s.NewYearTheme = d.NewYearTheme; }),
         new("Appearance", "Theme", "Palette", (s, d) => { s.CaptureDeskPalette = d.CaptureDeskPalette; s.ThemePreset = d.ThemePreset; }),
         new("Appearance", "Theme", "Primary color", (s, d) => s.PrimaryColor = d.PrimaryColor),
         new("Appearance", "Theme", "Use custom background", (s, d) => s.UseCustomBackground = d.UseCustomBackground),

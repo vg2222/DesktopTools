@@ -163,7 +163,25 @@ internal sealed partial class AppController : IDisposable
         return OpenWorkspace("Text", "Text Tools", () => new TextToolsWindow(this));
     }
     private int textRequestVersion;
-    internal void OpenTextToolsForTranslation(string text) { textRequestVersion++; OpenTextTools()?.SetSource(text); }
+    internal void OpenTextToolsForTranslation(string text)
+    {
+        if (disposed || !Settings.TranslationEnabled) return;
+        textRequestVersion++;
+        OpenTextTools()?.SetSource(text);
+    }
+
+    private async void TranslateEditorLayout(BitmapSource image, OcrLayout layout)
+    {
+        // Editors can outlive a settings change or a pending selection request.
+        if (disposed || !Settings.TranslationEnabled) return;
+        textRequestVersion++;
+        try
+        {
+            if (OpenTextTools() is { } target) await target.TranslateLayoutAsync(image, layout);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (!disposed) Report(L.T("Translation failed: ") + ex.Message); }
+    }
     public void OpenTextToolsWindow() { textRequestVersion++; OpenTextTools(); }
     public async Task TranslateSelectionAsync()
     {
@@ -174,7 +192,8 @@ internal sealed partial class AppController : IDisposable
         if (!disposed && !IsBusy && version == textRequestVersion && Settings.TranslationEnabled) OpenTextTools()?.SetSource(text ?? "");
     }
     public void OpenImageTools() { if (Settings.ImageToolsEnabled) OpenWorkspace("Images", "Image Editor", () => new ImageToolsWindow(Report, getAutoRedact: () => Settings.AutoRedact, translate: Settings.TranslationEnabled ? OpenTextToolsForTranslation : null,
-            getBackgroundModel: () => Settings.BackgroundModel, setBackgroundModel: value => UpdateSettings(s => s.BackgroundModel = value))); }
+            getBackgroundModel: () => Settings.BackgroundModel, setBackgroundModel: value => UpdateSettings(s => s.BackgroundModel = value),
+            translateLayout: Settings.TranslationEnabled ? TranslateEditorLayout : null)); }
     public void OpenStepGuide() { if (Settings.CaptureEnabled) OpenWorkspace("StepGuide", "Step-by-step guide", () => new StepGuideWindow(() => LastCapture, () => CaptureHistory.Entries, Settings.SaveDirectory, Report, () => Settings.AutoRedact)); }
     public void ToggleWindowPin()
     {
@@ -334,6 +353,8 @@ internal sealed partial class AppController : IDisposable
     }
     private bool ReplaceSettings(AppSettings candidate)
     {
+        if (candidate.NewYearTheme && !Settings.NewYearTheme && !candidate.WinterEffectsIntroduced &&
+            NewYear.InSeason(DateTime.Now)) candidate.WinterEffectsPending = true;
         try
         {
             if (!candidate.FloatingNotesEnabled && floatingNotes != null && !floatingNotes.TryFlush()) return false;
@@ -392,7 +413,8 @@ internal sealed partial class AppController : IDisposable
             if (nextFailures is not null) unavailableShortcuts = nextFailures;
             bool textFeatureDisabled = (Settings.TranslationEnabled && !candidate.TranslationEnabled) || (Settings.ScreenTextEnabled && !candidate.ScreenTextEnabled);
             bool monitorChanged = candidate.MonitorMode != Settings.MonitorMode;
-            bool themeChanged = candidate.Theme != Settings.Theme || candidate.Transparency != Settings.Transparency || candidate.ThemePreset != Settings.ThemePreset || candidate.PrimaryColor != Settings.PrimaryColor || candidate.BackgroundColor != Settings.BackgroundColor || candidate.UseCustomBackground != Settings.UseCustomBackground || candidate.Animations != Settings.Animations;
+            bool themeChanged = candidate.Theme != Settings.Theme || candidate.NewYearTheme != Settings.NewYearTheme ||
+                candidate.Transparency != Settings.Transparency || candidate.ThemePreset != Settings.ThemePreset || candidate.PrimaryColor != Settings.PrimaryColor || candidate.BackgroundColor != Settings.BackgroundColor || candidate.UseCustomBackground != Settings.UseCustomBackground || candidate.Animations != Settings.Animations;
             bool cornersChanged = candidate.CornerStyle != Settings.CornerStyle;
             bool deskPaletteChanged = candidate.CaptureDeskPalette != Settings.CaptureDeskPalette;
             bool exclusionChanged = candidate.HideControlsFromCapture != Settings.HideControlsFromCapture || candidate.HideMainWindowFromCapture != Settings.HideMainWindowFromCapture || !candidate.VisibleCaptureFeatures.SequenceEqual(Settings.VisibleCaptureFeatures) || !candidate.HiddenCaptureTools.SequenceEqual(Settings.HiddenCaptureTools) || !candidate.CaptureVisibilityOverrides.OrderBy(p => p.Key).SequenceEqual(Settings.CaptureVisibilityOverrides.OrderBy(p => p.Key));
@@ -513,13 +535,18 @@ internal sealed partial class AppController : IDisposable
         if (ShowActiveFirstRunSetup()) return;
         if (State == OverlayState.Draw) Interact(false);
         NativeWindowService.ShowForeground(EnsureMainWindow());
-        if (!smoke && !Settings.SharingWelcomeSeen)
-            Application.Current.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, OpenSharingWelcome);
+        if (!smoke)
+            Application.Current.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, OpenStartupWelcome);
     }
     private MainWindow EnsureMainWindow()
     {
         if (main == null) { main = new MainWindow(this); main.Closed += (_, _) => main = null; main.IsVisibleChanged += (_, e) => { if (e.NewValue is false) MemoryTrimmer.Request(); }; }
         return main;
+    }
+    internal void RestoreDesktopEffects()
+    {
+        if (Settings.DesktopSnow || Settings.DesktopWinterCountdown)
+            EnsureMainWindow().RestoreWinterOptions();
     }
     public void RecordDrawingShortcut(string action) => RecordShortcut(Settings.DrawingShortcuts[action], (s, value) => s.DrawingShortcuts[action] = value, true);
     internal void ShowFirstTrayHint()
@@ -819,10 +846,7 @@ internal sealed partial class AppController : IDisposable
                     if (utilityWindows.TryGetValue("ScreenText", out var previous)) previous.Close();
                     OpenWorkspace("ScreenText", "Extract text", () => new ScreenTextWindow(shown, Report,
                         Settings.TranslationEnabled ? OpenTextToolsForTranslation : null,
-                        Settings.TranslationEnabled ? (image, layout) =>
-                        {
-                            if (OpenTextTools() is { } target) _ = target.TranslateLayoutAsync(image, layout);
-                        } : null));
+                        Settings.TranslationEnabled ? TranslateEditorLayout : null));
                 }
             }
         }
@@ -1041,7 +1065,8 @@ internal sealed partial class AppController : IDisposable
         screenshotEditingSource = source;
         OpenWorkspace("Screenshot", "Edit screenshot", () => window = new ScreenshotEditorWindow(source, _ => { }, Report, autoRedact: Settings.AutoRedact,
             exportAsync: (image, action) => ExportReviewedImageAsync(image, action, window!.WorkspaceOwner, cancellationToken: window.ExportCancellationToken),
-            translate: Settings.TranslationEnabled ? OpenTextToolsForTranslation : null));
+            translate: Settings.TranslationEnabled ? OpenTextToolsForTranslation : null,
+            translateLayout: Settings.TranslationEnabled ? TranslateEditorLayout : null));
         window!.Closed += (_, _) => { screenshotEditingCaptureId = null; screenshotEditingSource = null; };
     }
     private Guid? screenshotEditingCaptureId;
@@ -1116,7 +1141,7 @@ internal sealed partial class AppController : IDisposable
         // Embedded dialogs have no HWND. Their brushes update through resources on the main window.
         foreach (Window w in Application.Current.Windows) { if (!w.AllowsTransparency && new System.Windows.Interop.WindowInteropHelper(w).Handle != IntPtr.Zero) NativeWindowService.ApplyBackdrop(w, dark, Settings.Transparency && !SystemParameters.HighContrast); }
     }
-    private void DisplayChanged(object? sender, EventArgs e) => Application.Current.Dispatcher.BeginInvoke(() => { if (disposed) return; quickWheel?.Close(); captureCancellation?.Cancel(); Hud.StopAll(); RemoveOverlay(); StopPresentation(); lastRegion = null; Report(L.T("Display configuration changed. Activate a tool to use the updated layout.")); });
+    private void DisplayChanged(object? sender, EventArgs e) => Application.Current.Dispatcher.BeginInvoke(() => { if (disposed) return; main?.RefreshDesktopDisplays(); quickWheel?.Close(); captureCancellation?.Cancel(); Hud.StopAll(); RemoveOverlay(); StopPresentation(); lastRegion = null; Report(L.T("Display configuration changed. Activate a tool to use the updated layout.")); });
     private void PreferenceChanged(object sender, UserPreferenceChangedEventArgs e) => Application.Current.Dispatcher.BeginInvoke(() => { if (!disposed) ApplyTheme(); });
     public async Task RunSmokeAsync()
     {

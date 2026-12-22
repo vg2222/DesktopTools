@@ -48,10 +48,14 @@ internal static class GitHubGallery
         {
             if (Environment.GetEnvironmentVariable("GALLERY_WEBSITE_ONLY") == "1")
                 CultureInfo.CurrentCulture = CultureInfo.CreateSpecificCulture(language);
+            bool winterTour = Environment.GetEnvironmentVariable("GALLERY_WINTER_TOUR") == "1";
+            if (winterTour && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GALLERY_OUT")))
+                throw new InvalidOperationException("Set GALLERY_OUT for the isolated winter tour.");
             using var controller = new AppController(true);
             controller.UpdateSettings(s =>
             {
-                s.Language = language; s.Theme = "Dark"; s.Animations = false; s.Transparency = false;
+                s.Language = language; s.Theme = "Dark"; s.Animations = false; s.Transparency = winterTour;
+                if (winterTour) s.NewYearTheme = true;
                 s.SharingWelcomeSeen = true; s.StartAtLogin = false; s.RecordingMicrophone = false; s.RecordingSystemAudio = false;
                 s.RecordingQuality = "High"; s.RecordingFramesPerSecond = 60;
             });
@@ -74,6 +78,53 @@ internal static class GitHubGallery
 
             bool readmeOnly = Environment.GetEnvironmentVariable("GALLERY_README_ONLY") == "1";
             bool websiteOnly = Environment.GetEnvironmentVariable("GALLERY_WEBSITE_ONLY") == "1";
+            if (winterTour)
+            {
+                var slide = new BitmapImage(new Uri(Path.Combine(repo, "scripts", "readme-slide.png")));
+                slide.Freeze();
+                foreach (string imageName in new[] { "aurora.png", "day.png" })
+                    controller.CaptureHistory.Add(new BitmapImage(new Uri(Path.Combine(repo, "src", "DesktopTools", "Assets", "Winter", imageName))));
+                controller.CaptureHistory.Add(slide);
+                async Task Tour(Window window, string name)
+                {
+                    window.Width = websiteOnly ? 1440 : 1200;
+                    window.Height = websiteOnly ? 810 : 780;
+                    await Task.Delay(180);
+                    foreach (var clock in Walk(window).OfType<Viewbox>().Where(v => Equals(v.Tag, "winter-banner-clock")).ToList())
+                        clock.Visibility = Visibility.Collapsed;
+                    await Capture(window, name);
+                }
+                main.Navigate("Home");
+                await Tour(main, "home");
+                if (websiteOnly) { main.Hide(); return; }
+                var canvas = new ScreenshotEditorWindow(slide, _ => { }, _ => { }, editorLayout: "A");
+                canvas.Show();
+                Walk(canvas).OfType<Button>().Single(b => b.Background is SolidColorBrush c && c.Color == Colors.Gold)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Tour(canvas, "editor");
+                canvas.Close();
+                var demoWindow = new Window { Title = "Presentation demo", Width = 960, Height = 540,
+                    Content = new Image { Source = slide }, ShowInTaskbar = false };
+                demoWindow.Show();
+                var demoSource = new RecordingWindowInfo(new WindowInteropHelper(demoWindow).Handle,
+                    (uint)Environment.ProcessId, demoWindow.Title);
+                controller.OpenScreenRecorder();
+                ((ScreenRecorderWindow)main.ActiveToolWorkspace!).SetSource(
+                    new RecordingSelection("Presentation demo · application window", Window: demoSource), slide);
+                await Tour(main, "recorder");
+                main.Navigate("Home");
+                demoWindow.Close();
+                string path = Path.Combine(demo, "Winter release.md");
+                File.WriteAllText(path, "# Winter release\n\n## Release checklist\n- [x] Capture the new theme\n- [ ] Review the preview\n\n## Keyboard shortcuts\n| Shortcut | Action |\n| --- | --- |\n| Ctrl+O | Open a document |\n| Ctrl+S | Save changes |");
+                controller.OpenDocument(path);
+                var notes = Application.Current.Windows.OfType<TextDocumentWindow>().Single();
+                await Tour(notes, "markdown");
+                Walk(notes).OfType<MarkdownSurface>().Single().ShowPreview(false);
+                await Tour(notes, "markdown-source");
+                notes.Close();
+                main.Hide();
+                return;
+            }
             foreach (int i in new[] { 2, 1, 0 }) controller.CaptureHistory.Add(PresentationSlide(i, language));
             main.Width = 1440;
             main.Height = 810;
