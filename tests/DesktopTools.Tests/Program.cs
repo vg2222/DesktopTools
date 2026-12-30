@@ -67,6 +67,19 @@ internal static class Program
             Check(!stopped.DesktopSnowPlay && stopped.WinterCountdownMonitor == null &&
                 stopped.DesktopSnowDensity == 200 && !stopped.WinterEffectsPending);
         }));
+        Test("Snow exceptions persist as unique executable names, even when snow is off", () => InStore((store, root) =>
+        {
+            var file = Path.Combine(root, "settings.json");
+            File.WriteAllText(file, """{"SnowExcludedApps":["  Game.EXE ","GAME.exe","C:\\Apps\\app.beta.exe","Пример.exe",null,"*.exe","","bad?.exe","file.txt",".exe"]}""");
+            store.Save(store.Load());
+            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+            Check(json.RootElement.TryGetProperty("SnowExcludedApps", out var names), "Exceptions lost on save");
+            Check(names.EnumerateArray().Select(e => e.GetString()).SequenceEqual(["Game.exe", "app.beta.exe", "Пример.exe"]));
+            File.WriteAllText(file, """{"SnowExcludedApps":null}""");
+            store.Save(store.Load());
+            using var empty = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+            Check(empty.RootElement.GetProperty("SnowExcludedApps").GetArrayLength() == 0);
+        }));
         Test("Fullscreen snow is opt-in and saved independently of the theme", () => InStore((store, _) =>
         {
             var s = new AppSettings { NewYearTheme = false };
@@ -335,6 +348,7 @@ internal static class Program
         Test("Notes persistence, recovery and bounds", NotesStoreTests.Run);
         Test("Diagnostic report hides personal details", DiagnosticReportTests.Run);
         Test("Portable data export, validation and import", PortableDataTests.Run);
+        DataSafetyTests.Run(Test);
         Test("Screenshot beautifier adds background, corners and shadow", BeautifierTests.Run);
         Test("Capture auto-save chooses a folder, never reuses a name and persists", CaptureAutoSaveTests.Run);
         Test("Animated GIF encoder writes valid, compact animations", GifEncoderTests.Run);

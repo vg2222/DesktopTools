@@ -74,6 +74,13 @@ internal static class Program
             {
                 if (args.Contains("--image-review")) await Test("Local screenshot review", () => ImageReviewChecks.RunAsync(args.Skip(1).ToArray()));
                 else if (args.Contains("--winter-offer-only")) await Test("Holiday update choices and modal lifecycle", WinterOfferChecks.RunAsync);
+                else if (args.Contains("--snow-only")) await Test("Snow geometry and motion", () => { SnowMotionChecks.Run(); return Task.CompletedTask; });
+                else if (args.Contains("--snow-load-only")) await Test("Standalone desktop snowfall", SnowMotionChecks.MeasureDesktopAsync);
+                else if (args.Contains("--snow-drag-only")) await Test("Overlapping window movement", SnowDragChecks.RunAsync);
+                else if (args.Contains("--snow-powder-only")) await Test("Falling snow during UI stalls", SnowPowderChecks.RunAsync);
+                else if (args.Contains("--snow-visible-only")) await Test("Composed snow while dragging and after release", SnowVisibleChecks.RunAsync);
+                else if (args.Contains("--snow-exceptions-only")) await Test("Snow app exceptions", SnowExceptionChecks.RunAsync);
+                else if (args.Contains("--snow-restore-only")) await Test("Snow restore overlap", SnowRestoreChecks.RunAsync);
                 else if (args.Contains("--overlay-lines-only")) await Test("On-image text actions", () => { TextImageOverlayChecks.Run(); return Task.CompletedTask; });
                 else if (args.Contains("--markdown-shell-only")) await Test("Markdown and upgrade setup", MarkdownShellChecks.RunAsync);
                 else if (args.Contains("--topbar-onboarding-only")) await Test("Top bar post-onboarding stability", TopBarOnboardingChecks.RunAsync);

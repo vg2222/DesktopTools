@@ -32,6 +32,7 @@ internal static partial class Program
     private static void RefreshPortable(string target, IProgress<(int, string)> progress)
     {
         CheckPortableTarget(target);
+        CheckApplicationAvailable(target);
         ReplaceApplicationFiles(target, target, Version, progress,
             () => OpenResource("DesktopTools.Payload.zip"), null, () => { }, _ => { });
     }

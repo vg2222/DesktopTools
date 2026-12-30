@@ -40,12 +40,16 @@ internal static class UpdateChecks
             Check(controller.Settings.AutomaticUpdateChecks && controller.Settings.UpdateCheckHours == 1, "Default hourly checks missing");
             controller.OpenMain(); var main = Application.Current.Windows.OfType<MainWindow>().Single();
             string repo = GitHubReleaseClient.RepositoryUrl;
-            string json = JsonSerializer.Serialize(new { draft = false, prerelease = false, tag_name = "v2.1.0", assets = new[] {
-                new { name = "DesktopTools-2.1.0-win-x64-setup.exe", size = 100, browser_download_url = repo + "/releases/download/v2.1.0/DesktopTools-2.1.0-win-x64-setup.exe" },
-                new { name = "SHA256SUMS.txt", size = 100, browser_download_url = repo + "/releases/download/v2.1.0/SHA256SUMS.txt" } } });
+            var current = Version.Parse(AppController.CurrentVersion);
+            string next = $"{current.Major}.{current.Minor}.{current.Build + 1}";
+            string setup = $"DesktopTools-{next}-win-x64-setup.exe";
+            string download = $"{repo}/releases/download/v{next}/";
+            string json = JsonSerializer.Serialize(new { draft = false, prerelease = false, tag_name = "v" + next, assets = new[] {
+                new { name = setup, size = 100, browser_download_url = download + setup },
+                new { name = "SHA256SUMS.txt", size = 100, browser_download_url = download + "SHA256SUMS.txt" } } });
             using var http = new HttpClient(new FixtureHandler(json)); controller.UpdateClient.Dispose(); controller.UpdateClient = new GitHubReleaseClient(http);
             await controller.CheckForUpdatesAsync(); await Task.Delay(60); main.UpdateLayout();
-            Check(controller.AvailableUpdate?.Version == "2.1.0" && !controller.CheckingUpdate, "Manual update check did not finish");
+            Check(controller.AvailableUpdate?.Version == next && !controller.CheckingUpdate, "Manual update check did not finish");
             var indicator = Walk(main).OfType<Button>().Single(b => Equals(b.Tag, "update-indicator")); Check(indicator.IsVisible, "Update missing from main navigation");
             var notice = Application.Current.Windows.OfType<NotificationWindow>().Single(); notice.UpdateLayout();
             Check(Walk(notice).OfType<Button>().Any(button => AutomationProperties.GetName(button) == "Update"),
@@ -68,7 +72,7 @@ internal static class UpdateChecks
             Render(notice, Path.Combine(original, "update-available.png"));
             Uri? opened = null; controller.UpdateLinkLauncher = uri => opened = uri;
             controller.OpenUpdateNotes(); notice.UpdateLayout();
-            Check(opened?.AbsoluteUri == repo + "/releases/tag/v2.1.0" && notice.IsVisible, "Release notes closed notice or used wrong release");
+            Check(opened?.AbsoluteUri == repo + "/releases/tag/v" + next && notice.IsVisible, "Release notes closed notice or used wrong release");
             Check(Walk(notice).OfType<TextBlock>().Any(t => t.Text == "Release notes opened in browser."), "Release notes feedback missing");
             notice.Close(); Check(controller.AvailableUpdate != null && indicator.IsVisible, "Dismissing notification lost update access");
             indicator.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); main.UpdateLayout();
@@ -99,8 +103,17 @@ internal static class UpdateChecks
                 }
                 finally { progress.Close(); }
             }
+            var offer = controller.AvailableUpdate;
+            await controller.BeginBackgroundUpdateAsync();
+            var confirmation = Application.Current.Windows.OfType<NotificationWindow>().Single();
+            controller.AcceptUpdate(offer, manual: true);
+            Check(confirmation.IsVisible && confirmation.HoldOpen, "Checking the same version interrupted confirmation");
             var absent = new GitHubReleaseClient(new HttpClient(new FixtureHandler(null))); controller.UpdateClient.Dispose(); controller.UpdateClient = absent;
             await controller.CheckForUpdatesAsync(); Check(controller.AvailableUpdate == null, "Unavailable public release leaves obsolete update state");
+            Check(!confirmation.IsVisible, "Withdrawn release left a dead download confirmation open");
+            controller.AcceptUpdate(offer, manual: false);
+            Check(Application.Current.Windows.OfType<NotificationWindow>().Any(w => w.IsVisible), "Republished update stayed suppressed");
+            controller.AcceptUpdate(null, manual: false);
             string quietStatus = controller.UpdateStatus;
             var seenStatuses = new List<string>(); controller.UpdateChanged += () => seenStatuses.Add(controller.UpdateStatus);
             controller.UpdateClient.Dispose(); controller.UpdateClient = new GitHubReleaseClient(new HttpClient(new FixtureHandler("invalid json")));

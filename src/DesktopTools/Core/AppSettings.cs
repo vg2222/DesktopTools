@@ -4,6 +4,7 @@ public sealed class AppSettings
 {
     public bool NewYearTheme { get; set; } = true;
     public bool SnowInFullscreen { get; set; }
+    public string[] SnowExcludedApps { get; set; } = [];
     public bool DesktopSnow { get; set; }
     public bool DesktopSnowPlay { get; set; }
     public bool DesktopWinterCountdown { get; set; }

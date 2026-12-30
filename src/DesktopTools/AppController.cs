@@ -101,12 +101,13 @@ internal sealed partial class AppController : IDisposable
     {
         if (preparingQuit || IsExiting) return;
         using var documents = TextDocumentWindow.ReviewShutdown();
-        if (documents == null) return;
+        if (documents == null || !TrySaveNotes()) return;
         preparingQuit = true;
         try
         {
             await PrepareForShutdownAsync();
             await AiRuntime.ReleaseForExitAsync();
+            if (!TrySaveNotes()) { preparingQuit = false; return; }
         }
         catch (Exception ex)
         {
@@ -213,6 +214,8 @@ internal sealed partial class AppController : IDisposable
     private Window? controlDialog;
     private FileShelfWindow? fileShelf;
     private FloatingNotesService? floatingNotes;
+    // WPF ignores Closing cancellation during Shutdown. Flush pending edits after asynchronous waits too.
+    private bool TrySaveNotes() => floatingNotes?.TryFlush() != false;
     private AudioControlsWindow? audioControls;
     public void OpenFileShelf()
     {
@@ -928,7 +931,7 @@ internal sealed partial class AppController : IDisposable
             // Explicitly own it with the persistent main window, even when hidden in the tray.
             _ = new System.Windows.Interop.WindowInteropHelper(owner).EnsureHandle();
             if (showDialog(dialog, owner) != true || cancellationToken.IsCancellationRequested) return false;
-            using (var stream = File.Create(dialog.FileName)) { var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image)); encoder.Save(stream); }
+            ImageOutput.WritePng(dialog.FileName, image, overwrite: true);
             UpdateSettings(s => s.SaveDirectory = Path.GetDirectoryName(dialog.FileName)!); Report(L.T("Saved ") + Path.GetFileName(dialog.FileName));
             return true;
         }

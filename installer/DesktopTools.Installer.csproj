@@ -23,6 +23,7 @@
     <EmbeddedResource Include="$(UninstallerExe)" LogicalName="DesktopTools.Uninstall.exe" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../shared/ApplicationInstance.cs" Link="ApplicationInstance.cs" />
     <Compile Include="../shared/MarkdownRegistration.cs" Link="MarkdownRegistration.cs" />
     <Compile Include="../src/DesktopTools/Localization/L.cs" Link="Localization/L.cs" />
     <EmbeddedResource WithCulture="false" Include="../src/DesktopTools/Localization/*.json" Link="Localization/%(Filename)%(Extension)" />

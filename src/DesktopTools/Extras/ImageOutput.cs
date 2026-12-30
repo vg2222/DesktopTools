@@ -1,3 +1,4 @@
+using DesktopTools.Core;
 using DesktopTools.Localization;
 using System.Windows;
 using System.Windows.Media.Imaging;
@@ -24,10 +25,16 @@ internal static class ImageOutput
         {
             var dialog = new SaveFileDialog { Filter = L.T("PNG image (*.png)|*.png"), DefaultExt = ".png", AddExtension = true, FileName = $"DesktopTools-{DateTime.Now:yyyyMMdd-HHmmss}.png" };
             if (dialog.ShowDialog(owner) != true) return false;
-            var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image));
-            using var stream = new FileStream(dialog.FileName, FileMode.Create, FileAccess.Write); encoder.Save(stream);
+            WritePng(dialog.FileName, image, overwrite: true);
             report(L.T("PNG saved.")); return true;
         }
         catch (Exception ex) { report(L.T("Could not save the image: ") + ex.Message); return false; }
+    }
+
+    internal static void WritePng(string path, BitmapSource image, bool overwrite)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        FileExport.Write(path, encoder.Save, overwrite);
     }
 }

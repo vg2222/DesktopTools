@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using Edge = DesktopTools.Native.SnowWindowSurvey.Edge;
+using Frame = DesktopTools.Native.SnowWindowSurvey.Frame;
 
 namespace DesktopTools.Extras;
 
@@ -9,18 +10,22 @@ namespace DesktopTools.Extras;
 internal sealed class SnowBank
 {
     private const int MaxSamples = 2049;
-    private static readonly Brush ice = FrozenIce();
+    private static readonly Brush ice = FrozenIce(0);
     private readonly double seed;
     private readonly bool isFloor;
-    private double[] depth = [], capacity = [];
+    private double[] depth = [], capacity = [], shedding = [];
     private double width, corner, step, loose, unpaintedLoss;
     private bool dirty = true, painted;
+    private bool joinedLeft, joinedRight;
+    private readonly record struct Join(double X, double Top, double Lip, double Shift);
+    private readonly List<Join> joins = [];
     internal readonly DrawingVisual Visual = new();
     internal Point Origin { get; private set; }
     internal event Action? PositionChanged;
     internal int DrawingVersion { get; private set; }
     internal bool Painted => painted;
     internal double Width => width;
+    internal double Bottom => Math.Max(6, Math.Min(corner, width * .25));
     internal long LastSeen { get; set; }
     internal bool Visible { get; set; }
 
@@ -41,21 +46,23 @@ internal sealed class SnowBank
         int old = depth.Length;
         Array.Resize(ref depth, count);
         Array.Resize(ref capacity, count);
+        Array.Resize(ref shedding, count);
         for (int i = 0; i < count; i++)
         {
             double x = i * step;
             double drift = .84 + .12 * Math.Sin(x / 32 + seed) + .075 * Math.Sin(x / 13 + seed * .3)
                 + .045 * Math.Sin(x / 4.5 + seed);
             capacity[i] = (radius == 0 ? 18 : 13) * drift;
+            shedding[i] = .86 + .14 * Math.Sin(i * .49 + seed);
             if (i >= old) depth[i] = initial * drift;
         }
         dirty = true;
     }
 
-    internal void Place(List<Edge> edges, int start, int end)
+    internal void Place(Frame frame, IReadOnlyList<Frame> windows, IReadOnlyList<Frame>? previous)
     {
-        var frame = edges[start].Window;
         var box = frame.Bounds;
+        bool moved = Origin != box.TopLeft || width != box.Width || corner != frame.Corner;
         Fit(box.Width, frame.Corner, 1.8);
         if (Origin != box.TopLeft)
         {
@@ -63,29 +70,69 @@ internal sealed class SnowBank
             if (painted) Visual.Offset = (Vector)Origin;
             PositionChanged?.Invoke();
         }
-        if (end == start + 1 && edges[start].Left == box.Left && edges[start].Right == box.Right)
-        {
-            if (Visual.Clip != null) Visual.Clip = null;
-        }
-        else
-        {
-            if (Visual.Clip is GeometryGroup current && current.Children.Count == end - start)
-            {
-                int i = start;
-                while (i < end && current.Children[i - start] is RectangleGeometry part &&
-                    part.Rect.X == edges[i].Left - box.Left && part.Rect.Width == edges[i].Right - edges[i].Left) i++;
-                if (i == end) return;
-            }
-            var visible = new GeometryGroup();
-            for (int i = start; i < end; i++)
-                visible.Children.Add(new RectangleGeometry(new Rect(edges[i].Left - box.Left, -32,
-                    edges[i].Right - edges[i].Left, 80)));
-            visible.Freeze();
-            Visual.Clip = visible;
-        }
+        var local = new Rect(0, -24, width, 24 + Bottom);
+        if (!moved && previous != null && !SnowOcclusion.Changed(previous, windows, frame.Handle,
+            Rect.Offset(local, (Vector)Origin))) return;
+        var clip = SnowOcclusion.Clip(windows, frame.Handle, Origin, local);
+        if (Visual.Clip != clip) Visual.Clip = clip;
     }
 
     internal double DepthAt(double x) => depth[Math.Clamp((int)Math.Round(x / step), 0, depth.Length - 1)];
+
+    // Both sides use the same world-space crest, underside and light at the
+    // meeting point. Never transfer mass between independently movable windows.
+    internal void MatchEdges(List<Edge> edges, int start, int end, Dictionary<nint, SnowBank> banks)
+    {
+        int count = 0;
+        bool left = false, right = false;
+        for (int i = start; i < end; i++)
+        {
+            var edge = edges[i];
+            foreach (var other in edges)
+            {
+                if (other.Handle == edge.Handle || Math.Abs(other.Top - edge.Top) > 3) continue;
+                // Only join actual neighbours. The endpoints of a clipped
+                // fragment are not new corners of the underlying window.
+                var aBox = edge.Window.Bounds;
+                var bBox = other.Window.Bounds;
+                if (Math.Min(aBox.Right, bBox.Right) - Math.Max(aBox.Left, bBox.Left) > 1) continue;
+                bool atLeft = Math.Abs(other.Right - edge.Left) <= 1;
+                if (!atLeft && Math.Abs(other.Left - edge.Right) > 1) continue;
+                var neighbour = banks[other.Handle];
+                double x = (atLeft ? edge.Left : edge.Right) - Origin.X;
+                double a = DepthAt(x), b = neighbour.DepthAt((atLeft ? other.Right : other.Left) - neighbour.Origin.X);
+                if (Math.Min(a, b) < .25) continue;
+                double shift = (other.Top - edge.Top) * .5;
+                var join = new Join(x, shift - (a + b) * .5, shift + (Overhang(a) + neighbour.Overhang(b)) * .5, shift);
+                left |= atLeft && x <= corner;
+                right |= !atLeft && width - x <= corner;
+                if (count == joins.Count) { joins.Add(join); dirty = true; }
+                else if (joins[count] != join) { joins[count] = join; dirty = true; }
+                count++;
+            }
+        }
+        if (count < joins.Count) { joins.RemoveRange(count, joins.Count - count); dirty = true; }
+        dirty |= joinedLeft != left || joinedRight != right;
+        joinedLeft = left;
+        joinedRight = right;
+    }
+
+    private double Contour(double x, double y, bool upper)
+    {
+        if (joins.Count == 0) return y;
+        double closest = 24, target = y;
+        foreach (var join in joins)
+        {
+            double distance = Math.Abs(x - join.X);
+            if (distance >= closest) continue;
+            closest = distance;
+            target = upper ? join.Top : join.Lip;
+        }
+        double t = Math.Clamp((24 - closest) / 18, 0, 1);
+        return y + (target - y) * t * t * (3 - 2 * t);
+    }
+
+    private double Overhang(double amount) => corner == 0 ? 0 : Math.Min(5.5, Math.Min(amount * 3, 4.1 + amount * .13));
 
     internal void Grow(double left, double right, double amount)
     {
@@ -116,7 +163,10 @@ internal sealed class SnowBank
         double removed = 0;
         for (int i = first; i <= last; i++)
         {
-            double spill = depth[i] * loss * (.86 + .14 * Math.Sin(i * .49 + seed));
+            // A thin packed base adheres to the frame. Only loose snow
+            // shakes off, without filling holes made by scooping or clearing.
+            double packed = Math.Min(1.25, capacity[i] * .10);
+            double spill = Math.Max(0, depth[i] - packed) * loss * shedding[i];
             depth[i] -= spill;
             removed += spill;
         }
@@ -125,8 +175,8 @@ internal sealed class SnowBank
         unpaintedLoss += removed / count;
         dirty |= unpaintedLoss >= .08;
         loose += removed;
-        int pieces = Math.Min(64, (int)(loose / 2.4));
-        if (pieces == 0) return;
+        if (loose < 2.4) return;
+        int pieces = Math.Min(SnowPowder.Limit - powder.Count, Math.Min(64, (int)(loose / 2.4)));
         loose %= 2.4;
         for (int i = 0; i < pieces; i++)
         {
@@ -156,6 +206,7 @@ internal sealed class SnowBank
             Vector gap = point - (from + drag * t);
             double weight = 1 - gap.X * gap.X / (radius * radius) - Math.Pow(gap.Y / (depth[i] * .5 + 4), 2);
             if (weight <= 0) continue;
+            if (Visual.Clip is { } clip && !clip.FillContains(from + drag * t - (Vector)Origin)) continue;
             double take = depth[i] * Math.Min(.85, distance * .075) * weight;
             depth[i] -= take;
             removed += take;
@@ -201,7 +252,7 @@ internal sealed class SnowBank
         for (int i = first; i <= last; i++)
         {
             double x = i * step;
-            if (isFloor && Visual.Clip is { } visible && !visible.FillContains(new Point(x, -depth[i] * .5))) continue;
+            if (Visual.Clip is { } visible && !visible.FillContains(new Point(x, -depth[i] * .5))) continue;
             double d = (x - Math.Clamp(x, lo, hi)) / radius;
             double amount = Math.Max(0, depth[i] - .35) * .86 * (1 - d * d);
             depth[i] -= amount;
@@ -211,10 +262,11 @@ internal sealed class SnowBank
         return area;
     }
 
-    private static Brush FrozenIce()
+    private static Brush FrozenIce(double shift, double slope = 0)
     {
-        var fill = new LinearGradientBrush { StartPoint = new Point(0, -11), EndPoint = new Point(0, 6),
+        var fill = new LinearGradientBrush { StartPoint = new Point(0, -11 + shift), EndPoint = new Point(0, 6 + shift),
             MappingMode = BrushMappingMode.Absolute };
+        if (slope != 0) fill.Transform = new MatrixTransform(1, slope, 0, 1, 0, 0);
         fill.GradientStops.Add(new GradientStop(Color.FromRgb(252, 254, 255), 0));
         fill.GradientStops.Add(new GradientStop(Color.FromRgb(222, 239, 251), .54));
         fill.GradientStops.Add(new GradientStop(Color.FromRgb(162, 199, 226), .9));
@@ -241,46 +293,66 @@ internal sealed class SnowBank
             // Round the lip over the actual corner and return along the frame's
             // inside curve. Occluded sections are clipped after this path is built.
             double r = Math.Min(corner, width * .25);
-            double a = DepthAt(r), b = DepthAt(width - r);
+            double start = joinedLeft ? -1 : r, end = joinedRight ? width + 1 : width - r;
+            double a = DepthAt(start), b = DepthAt(end);
             const double arc = .55228475; // Quarter-circle cubic control distance.
             double inset = r * (1 - arc);
             // Let the outer lip bulge slightly beyond the circular underside,
             // including the last antialiased pixel on either side.
             double lip = inset * .64;
-            ctx.BeginFigure(new Point(0, r), true, true);
-            ctx.BezierTo(new Point(0, lip - arc * a), new Point(lip, -a), new Point(r, -a), true, true);
-            var prior = new Point(r, -a);
+            var prior = new Point(start, Contour(start, -a, true));
+            ctx.BeginFigure(joinedLeft ? prior : new Point(0, r), true, true);
+            if (!joinedLeft) ctx.BezierTo(new Point(0, lip - arc * a), new Point(lip, -a), prior, true, true);
             for (int i = 1; i < depth.Length - 1; i++)
             {
                 double x = i * step;
-                if (x <= r || x >= width - r) continue;
-                var point = new Point(x, -depth[i]);
+                if (x <= start || x >= end) continue;
+                var point = new Point(x, Contour(x, -depth[i], true));
                 ctx.QuadraticBezierTo(prior, prior + (point - prior) * .5, true, true);
                 prior = point;
             }
-            ctx.QuadraticBezierTo(prior, new Point(width - r, -b), true, true);
-            ctx.BezierTo(new Point(width - lip, -b), new Point(width, lip - arc * b), new Point(width, r), true, true);
+            ctx.QuadraticBezierTo(prior, new Point(end, Contour(end, -b, true)), true, true);
             // A soft overhang covers the few transparent pixels some window
             // frames leave above the painted title bar. It recedes when scooped.
-            double lipRight = Overhang(b), lipLeft = Overhang(a);
-            ctx.BezierTo(new Point(width - .8, inset + lipRight * .55),
-                new Point(width - inset, lipRight), new Point(width - r, lipRight), true, true);
-            prior = new Point(width - r, lipRight);
-            for (int i = depth.Length - 2; i > 0; i -= 2)
+            double lipRight = Contour(end, Overhang(b), false), lipLeft = Contour(start, Overhang(a), false);
+            prior = new Point(end, lipRight);
+            if (joinedRight) ctx.LineTo(prior, true, true);
+            else
+            {
+                ctx.BezierTo(new Point(width - lip, -b), new Point(width, lip - arc * b), new Point(width, r), true, true);
+                ctx.BezierTo(new Point(width - .8, inset + lipRight * .55), new Point(width - inset, lipRight), prior, true, true);
+            }
+            for (int i = depth.Length - 2; i > 0; i -= joins.Count == 0 ? 2 : 1)
             {
                 double x = i * step;
-                if (x >= width - r || x <= r) continue;
-                var point = new Point(x, Overhang(depth[i]));
+                if (x >= end || x <= start) continue;
+                var point = new Point(x, Contour(x, Overhang(depth[i]), false));
                 ctx.QuadraticBezierTo(prior, prior + (point - prior) * .5, true, true);
                 prior = point;
             }
-            ctx.QuadraticBezierTo(prior, new Point(r, lipLeft), true, true);
-            ctx.BezierTo(new Point(inset, lipLeft), new Point(.8, inset + lipLeft * .55), new Point(0, r), true, true);
+            ctx.QuadraticBezierTo(prior, new Point(start, lipLeft), true, true);
+            if (!joinedLeft) ctx.BezierTo(new Point(inset, lipLeft), new Point(.8, inset + lipLeft * .55), new Point(0, r), true, true);
         }
         shape.Freeze();
-        dc.DrawGeometry(ice, null, shape);
+        if (!joins.Exists(j => j.Shift != 0)) dc.DrawGeometry(ice, null, shape);
+        else
+        {
+            // Bend the light only near the contact. A long bank can meet
+            // different heights at each end without the middle flashing.
+            dc.PushClip(shape);
+            dc.DrawRectangle(ice, null, new Rect(-1, -24, width + 2, Bottom + 24));
+            foreach (var join in joins)
+            {
+                if (join.Shift == 0) continue;
+                dc.PushTransform(new TranslateTransform(join.X, 0));
+                double slope = join.Shift / 18;
+                dc.DrawRectangle(FrozenIce(24 * slope, slope), null, new Rect(-24, -24, 19, Bottom + 24));
+                dc.DrawRectangle(FrozenIce(24 * slope, -slope), null, new Rect(5, -24, 19, Bottom + 24));
+                dc.DrawRectangle(FrozenIce(join.Shift), null, new Rect(-6, -24, 12, Bottom + 24));
+                dc.Pop();
+            }
+            dc.Pop();
+        }
         return true;
-
-        double Overhang(double amount) => corner == 0 ? 0 : Math.Min(5.5, Math.Min(amount * 3, 4.1 + amount * .13));
     }
 }

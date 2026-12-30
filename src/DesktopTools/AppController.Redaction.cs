@@ -67,8 +67,7 @@ internal sealed partial class AppController
                 string path = CaptureAutoSave.UniquePath(directory, stem, File.Exists);
                 try
                 {
-                    using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image)); encoder.Save(stream);
+                    ImageOutput.WritePng(path, image, overwrite: false);
                     return path;
                 }
                 catch (IOException) when (attempt < 3 && File.Exists(path)) { } // another capture took the name first

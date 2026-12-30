@@ -1,4 +1,12 @@
 {
+  "App exceptions": "アプリの例外設定",
+  "Manage": "管理",
+  "While an excluded app is active, snow pauses on its display, even in fullscreen.": "除外したアプリがアクティブな間は、全画面表示でも、そのディスプレイでの降雪が一時停止します。",
+  "Search or enter an .exe name": "検索または .exe ファイル名を入力",
+  "Add": "追加",
+  "Excluded apps": "除外したアプリ",
+  "Running apps": "実行中のアプリ",
+  "No apps excluded": "除外したアプリはありません",
   "Turn on snowfall here. Your choices are saved for next time.": "ここで雪を降らせることができます。設定は次回も保持されます。",
   "Countdown to {0}": "{0}年まであと",
   "Brush snow aside with the pointer or shake a window to knock it off.": "ポインターで雪をかき分けたり、ウィンドウを揺らして雪を落としたりできます。",

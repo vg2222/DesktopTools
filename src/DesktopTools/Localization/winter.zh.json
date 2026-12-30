@@ -1,4 +1,12 @@
 {
+  "App exceptions": "应用例外",
+  "Manage": "管理",
+  "While an excluded app is active, snow pauses on its display, even in fullscreen.": "当例外列表中的应用处于活动状态时，其所在的屏幕会暂停飘雪，全屏时也一样。",
+  "Search or enter an .exe name": "搜索或输入 .exe 文件名",
+  "Add": "添加",
+  "Excluded apps": "已排除的应用",
+  "Running apps": "正在运行的应用",
+  "No apps excluded": "尚未排除任何应用",
   "Turn on snowfall here. Your choices are saved for next time.": "在这里开启降雪。下次启动时将保留你的选择。",
   "Countdown to {0}": "距离 {0} 年还有",
   "Brush snow aside with the pointer or shake a window to knock it off.": "用鼠标指针拨开积雪，或晃动窗口将雪抖落。",

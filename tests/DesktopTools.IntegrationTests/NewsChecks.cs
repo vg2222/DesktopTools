@@ -123,7 +123,8 @@ internal static class NewsChecks
                 catch (Exception ex) when (ex is InvalidDataException or FormatException or JsonException) { }
             }
             using var controller = new AppController(true);
-            controller.UpdateSettings(s => { s.Language = "en"; s.Theme = "Dark"; s.Animations = false; s.ReadNewsIds = []; s.NotifiedNewsIds = []; });
+            // This fixture checks the standard dark surface even when the seasonal theme is the default.
+            controller.UpdateSettings(s => { s.Language = "en"; s.Theme = "Dark"; s.NewYearTheme = false; s.Animations = false; s.ReadNewsIds = []; s.NotifiedNewsIds = []; });
             Check(Application.Current.Resources["Surface"] is SolidColorBrush darkSurface && darkSurface.Color == Color.FromRgb(20, 20, 20),
                 "Default dark app surface is not #141414");
             DesktopTools.Localization.L.Use("en");

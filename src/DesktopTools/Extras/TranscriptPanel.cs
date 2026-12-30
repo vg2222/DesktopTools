@@ -272,7 +272,11 @@ internal sealed class TranscriptPanel : DockPanel
             // The caption file next to the video goes through the store so it keeps track of what it wrote; the dialog already asked before replacing.
             if (format == CaptionFormat.Srt && string.Equals(Path.GetFullPath(output), TranscriptStore.CaptionPath(video.Path), StringComparison.OrdinalIgnoreCase))
                 store.WriteCaptionFile(video.Path, lines, _ => true);
-            else File.WriteAllText(output, CaptionFiles.Format(lines, format), new System.Text.UTF8Encoding(true));
+            else FileExport.Write(output, stream =>
+            {
+                using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(true), leaveOpen: true);
+                writer.Write(CaptionFiles.Format(lines, format));
+            }, overwrite: true);
             status.Text = L.F($"Captions saved: {output}");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { status.Text = L.F($"Captions could not be saved: {e.Message}"); }

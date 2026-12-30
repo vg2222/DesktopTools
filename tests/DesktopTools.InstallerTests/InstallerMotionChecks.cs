@@ -15,6 +15,8 @@ internal static class InstallerMotionChecks
                 {
                     var dismissal = installer.GetType("DesktopTools.Presentation.WindowDismissal", true)!;
                     var attach = dismissal.GetMethod("Attach", BindingFlags.Static | BindingFlags.NonPublic)!;
+                    void Attach(Window window) => attach.Invoke(null,
+                        [window, new Func<bool>(() => true), .. attach.GetParameters().Skip(2).Select(_ => Type.Missing)]);
                     var active = dismissal.GetMethod("IsDismissing", BindingFlags.Static | BindingFlags.NonPublic)!;
                     bool Running(Window window) => (bool)active.Invoke(null, [window])!;
                     async Task Finish(Window window)
@@ -26,7 +28,7 @@ internal static class InstallerMotionChecks
                     // Uninstall presentation skips release discovery. No action is executed.
                     var setup = (Window)Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.NonPublic,
                         null, [true], null)!;
-                    attach.Invoke(null, [setup, new Func<bool>(() => true), null]);
+                    Attach(setup);
                     setup.Show(); await Task.Delay(80);
                     var busy = type.GetField("busy", BindingFlags.Instance | BindingFlags.NonPublic)!;
                     busy.SetValue(setup, true);
@@ -38,7 +40,7 @@ internal static class InstallerMotionChecks
                     await Finish(setup);
 
                     var progress = (Window)Activator.CreateInstance(installer.GetType("DesktopTools.Installer.BackgroundUpdateWindow", true)!, true)!;
-                    attach.Invoke(null, [progress, new Func<bool>(() => true), null]);
+                    Attach(progress);
                     progress.Show(); await Task.Delay(80); progress.Close();
                     if (!progress.IsVisible || !Running(progress)) throw new Exception("Background update notice skipped closing animation");
                     await Finish(progress);

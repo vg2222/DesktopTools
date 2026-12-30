@@ -143,6 +143,15 @@ internal sealed class SnowToys : FrameworkElement
             if (b.Sleeping && b.Support == 0) Rest(b, Floor, 0);
     }
 
+    internal void SetRestore(nint handle, double opacity)
+    {
+        foreach (var b in balls)
+        {
+            if (!b.Sleeping || b.Support != handle) continue;
+            b.Visual.Opacity = opacity;
+        }
+    }
+
     private void UpdateClip(Ball b, IReadOnlyList<Frame>? previous = null)
     {
         double half = b.Radius * (b.Layers == 3 ? 1.65 : 1) + 1;
@@ -212,6 +221,7 @@ internal sealed class SnowToys : FrameworkElement
         b.Velocity = default;
         b.Sleeping = false;
         b.Support = 0;
+        b.Visual.Opacity = 1;
         lastMove = timer.Elapsed.TotalSeconds;
         b.Visual.Clip = null;
         if (drawings.Contains(b.Visual)) drawings.Remove(b.Visual);
@@ -340,6 +350,7 @@ internal sealed class SnowToys : FrameworkElement
     {
         b.Missing = b.Sleeping = false;
         b.Visual.Clip = null;
+        b.Visual.Opacity = 1;
         b.Support = 0;
         if (!Motion.Enabled) Rest(b, Below(b, b.Center.Y + b.Radius, out var support), support);
     }

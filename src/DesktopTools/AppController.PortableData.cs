@@ -19,14 +19,19 @@ internal sealed partial class AppController
             Title = L.T("Export settings"), Filter = L.T("DesktopTools data") + " (*.zip)|*.zip", DefaultExt = ".zip", AddExtension = true, OverwritePrompt = true,
             FileName = $"DesktopTools-data-{DateTime.Now:yyyyMMdd}.zip"
         };
-        if (dialog.ShowDialog(owner) != true) return;
+        if (dialog.ShowDialog(owner) == true) TryExportSettings(dialog.FileName, DataRoot);
+    }
+
+    internal bool TryExportSettings(string zipPath, string dataRoot)
+    {
+        if (!TrySaveNotes()) return false;
         try
         {
-            if (File.Exists(dialog.FileName)) File.Delete(dialog.FileName); // the save dialog already asked about replacing it
-            PortableData.Export(DataRoot, dialog.FileName, typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "unknown");
-            Report(L.T("Settings exported to ") + Path.GetFileName(dialog.FileName));
+            PortableData.Export(dataRoot, zipPath, typeof(AppController).Assembly.GetName().Version?.ToString(3) ?? "unknown", overwrite: true);
+            Report(L.T("Settings exported to ") + Path.GetFileName(zipPath));
+            return true;
         }
-        catch (Exception ex) { Report(L.T("Could not export settings: ") + ex.Message, NotificationKind.Warning); }
+        catch (Exception ex) { Report(L.T("Could not export settings: ") + ex.Message, NotificationKind.Warning); return false; }
     }
 
     internal async void RequestSettingsImport(Window owner)
@@ -49,7 +54,7 @@ internal sealed partial class AppController
         if (documents == null) return;
         try { await PrepareForShutdownAsync(); }
         catch (Exception ex) { Report(ex.Message, NotificationKind.Error); return; }
-        if (disposed) return;
+        if (disposed || !TrySaveNotes()) return;
         importArchive = dialog.FileName;
         documents.Shutdown();
     }
@@ -61,7 +66,7 @@ internal sealed partial class AppController
         try { PortableData.Import(importArchive, dataRoot ?? DataRoot); return true; }
         catch (Exception ex)
         {
-            MessageBox.Show(L.T("Could not import the settings. Your current data was not changed: ") + ex.Message, L.T("DesktopTools"), MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(L.T("This file cannot be imported: ") + ex.Message, L.T("DesktopTools"), MessageBoxButton.OK, MessageBoxImage.Error);
             return true; // reopen with the data that is still in place
         }
     }

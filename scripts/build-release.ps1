@@ -77,11 +77,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "GUI setup publish failed with exit code $LASTEXITCODE." }
     $builtSetup = Join-Path $setupOutput 'DesktopTools.Installer.exe'
     if (-not (Test-Path -LiteralPath $builtSetup)) { throw 'GUI setup executable is missing.' }
-    # Verify both embedded resources before the staging uninstaller is removed.
+    # Check both resources and exercise the real setup transaction in an isolated folder.
     $payloadHash = (Get-FileHash -LiteralPath $portableArchive -Algorithm SHA256).Hash
     $uninstallHash = (Get-FileHash -LiteralPath $uninstaller -Algorithm SHA256).Hash
-    $check = Start-Process -FilePath $builtSetup -ArgumentList @('--verify-payload', $payloadHash, $uninstallHash) -Wait -PassThru -WindowStyle Hidden
-    if ($check.ExitCode -ne 0) { throw "Setup payload verification failed with exit code $($check.ExitCode)." }
+    $check = Start-Process -FilePath $builtSetup -ArgumentList @('--verify-package', $payloadHash, $uninstallHash) -Wait -PassThru -WindowStyle Hidden
+    if ($check.ExitCode -ne 0) { throw "Setup package verification failed with exit code $($check.ExitCode)." }
     $setup = Join-Path $releaseRoot "DesktopTools-$version-win-x64-setup.exe"
     Copy-Item -LiteralPath $builtSetup -Destination $setup
 }

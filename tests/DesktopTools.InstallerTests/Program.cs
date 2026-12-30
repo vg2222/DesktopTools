@@ -41,6 +41,7 @@ foreach (string icon in new[] { "screenshot", "pen", "presenter", "dismiss", "tr
     if (resource is null) throw new Exception("Installer package is missing the " + icon + " icon");
 }
 var program = installer.GetType("DesktopTools.Installer.Program", throwOnError: true)!;
+InstallerAvailabilityChecks.Run(program);
 if (args is ["--package-cycle", var oldZip, var newZip, var uninstaller])
 {
     PackageCycle.Run(program, oldZip, newZip, uninstaller);

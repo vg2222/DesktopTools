@@ -40,17 +40,23 @@ internal static partial class Program
         {
             L.Use(L.SystemLanguage());
 #if SETUP
-            // Read-only post-publish check. Do not initialize the installer UI or touch an installation.
-            if (args is ["--verify-payload", var archiveHash, var uninstallHash])
+            // Both checks run without the installer UI or the user's installation.
+            if (args is ["--verify-payload" or "--verify-package", var archiveHash, var uninstallHash])
             {
-                static bool Matches(string name, string expected)
+                try
                 {
-                    using var data = OpenResource(name);
-                    return string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data)),
-                        expected, StringComparison.OrdinalIgnoreCase);
+                    static bool Matches(string name, string expected)
+                    {
+                        using var data = OpenResource(name);
+                        return string.Equals(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data)),
+                            expected, StringComparison.OrdinalIgnoreCase);
+                    }
+                    if (!Matches("DesktopTools.Payload.zip", archiveHash) ||
+                        !Matches("DesktopTools.Uninstall.exe", uninstallHash)) return 2;
+                    if (args[0] == "--verify-package") VerifyStaging(uninstallHash);
+                    return 0;
                 }
-                return Matches("DesktopTools.Payload.zip", archiveHash) &&
-                    Matches("DesktopTools.Uninstall.exe", uninstallHash) ? 0 : 2;
+                catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
             }
             SetupArguments setupArguments = ParseSetupArguments(args);
             if (setupArguments.Command is SetupCommand.BackgroundUpdate or SetupCommand.PortableRefresh)
@@ -498,12 +504,24 @@ internal static partial class Program
         path.Equals(root, StringComparison.OrdinalIgnoreCase) ||
         path.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    private static void CheckTarget(string target)
+    private static void CheckApplicationAvailable(string? installed)
     {
         if (!Environment.Is64BitOperatingSystem) throw new InvalidOperationException("DesktopTools requires 64-bit Windows.");
-        ValidatePath(target);
-        if (Process.GetProcessesByName(Product).Length != 0)
-            throw new InvalidOperationException("DesktopTools is running. Choose Quit from its tray menu, then try again.");
+        if (installed == null) return;
+        // A second Windows session has a separate Local mutex. Check the
+        // registered executable itself before moving or removing any files.
+        // Open never creates, truncates or writes the file.
+        try
+        {
+            using var probe = File.OpenHandle(Path.Combine(installed, "DesktopTools.exe"), FileMode.Open,
+                FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+        }
+        catch (FileNotFoundException) { } // Repair can restore a missing executable or folder.
+        catch (DirectoryNotFoundException) { }
+        catch (IOException ex) when ((uint)ex.HResult is 0x80070020 or 0x80070021)
+        {
+            throw new InvalidOperationException(AppRunningMessage, ex);
+        }
     }
 
     private static void CheckInstalledTarget(string target)
@@ -569,8 +587,8 @@ internal static partial class Program
     private static void InstallCore(string requestedPath, IProgress<(int, string)> progress, bool allowDowngrade)
     {
         string target = ValidatePath(requestedPath);
-        CheckTarget(target);
         string? previous = GetRegisteredInstallDir();
+        CheckApplicationAvailable(previous);
         string? previousVersion = InstalledVersion;
         if (!CanReplaceInstalledVersion(previousVersion, allowDowngrade))
             throw new InvalidOperationException("This setup is older than the installed DesktopTools version. Choose Advanced options to install it explicitly.");
@@ -729,7 +747,7 @@ internal static partial class Program
     private static void RemoveCore(IProgress<(int, string)> progress, bool deleteManagedData)
     {
         string target = GetRegisteredInstallDir() ?? throw new InvalidOperationException("The uninstall entry is missing.");
-        CheckTarget(target);
+        CheckApplicationAvailable(target);
         CheckInstalledTarget(target);
         RegistryValueSnapshot startup = ReadStartupValue();
         bool removeStartup = ShouldRemoveStartupValue(startup.Exists, startup.Value, target);
@@ -749,6 +767,8 @@ internal static partial class Program
         progress.Report((95, "Finishing…"));
     }
 
+    private const string AppRunningMessage = "DesktopTools is running. Choose Quit from its tray menu, then try again.";
+
     internal static void RunExclusiveTransaction(Action action)
     {
         using var mutex = new Mutex(false, @"Local\DesktopTools.Installer.Transaction");
@@ -756,8 +776,18 @@ internal static partial class Program
         try { entered = mutex.WaitOne(0); }
         catch (AbandonedMutexException) { entered = true; }
         if (!entered) throw new InvalidOperationException("Another DesktopTools setup or uninstall is already running.");
-        try { action(); }
+        try { RunWhileAppClosed(DesktopTools.Native.ApplicationInstance.Name, action); }
         finally { mutex.ReleaseMutex(); }
+    }
+
+    private static void RunWhileAppClosed(string instanceName, Action action)
+    {
+        // Reserve the same slot used by the app until the entire swap or
+        // rollback finishes. This avoids reading the system process list
+        // and closes the race between the old startup check and the swap.
+        using var instance = DesktopTools.Native.ApplicationInstance.TryReserve(instanceName)
+            ?? throw new InvalidOperationException(AppRunningMessage);
+        action();
     }
 
     private static Stream OpenResource(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(name)

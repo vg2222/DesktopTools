@@ -20,7 +20,7 @@ public sealed class AutomationStore(string directory)
             string text=File.ReadAllText(PathName);
             using var parsed=JsonDocument.Parse(text);
             if(parsed.RootElement.ValueKind!=JsonValueKind.Object)throw new JsonException();
-            if(parsed.RootElement.TryGetProperty("Version",out var version) && version.TryGetInt32(out int number) && number>2)
+            if(parsed.RootElement.TryGetProperty("Version",out var version) && version.ValueKind == JsonValueKind.Number && version.TryGetInt64(out long number) && number>2)
             {RecoveryMessage=L.T("Automation uses a newer format. Saving is disabled.");return [];}
             if(!parsed.RootElement.TryGetProperty("Version",out _) || !parsed.RootElement.TryGetProperty("Scripts",out _)) throw new JsonException();
             var doc=JsonSerializer.Deserialize<Document>(text)??throw new JsonException();

@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using DesktopTools.Core;
 using DesktopTools.Extras;
 using DesktopTools.Localization;
+using DesktopTools.Native;
 using DesktopTools.Presentation;
 
 namespace DesktopTools.UI;
@@ -18,6 +19,7 @@ internal sealed class WinterEffectsMenu : Window
     private readonly Snowfall snow = new() { PauseWhenInactive = true };
     private readonly StackPanel seasonal = new();
     private readonly CheckBox snowfall, play, fullscreen, countdown;
+    private readonly TextBlock playControls;
     private readonly Button stop;
     private bool syncing;
 
@@ -35,6 +37,8 @@ internal sealed class WinterEffectsMenu : Window
         SizeToContent = SizeToContent.Height;
         ShowInTaskbar = false;
         var root = new DockPanel();
+        var panel = new ContourBorder { PanelShape = true, Child = root, CornerRadius = new CornerRadius(22),
+            BorderThickness = new Thickness(1), Tag = "winter-menu" };
         var header = new DockPanel { Margin = new Thickness(21, 12, 12, 10) };
         var close = Ui.IconButton("Close", L.T("Close"), Close);
         close.Margin = new Thickness(0);
@@ -46,7 +50,7 @@ internal sealed class WinterEffectsMenu : Window
         root.Children.Add(header);
         var footer = new DockPanel { Margin = new Thickness(21, 12, 20, 17) };
         stop = Ui.Button(L.T("Stop all effects"), stopAll);
-        Ui.SetGlyph(stop, null);
+        Compact(stop);
         stop.Tag = "winter-stop";
         stop.Margin = new Thickness(14, 0, 0, 0);
         DockPanel.SetDock(stop, Dock.Right);
@@ -97,6 +101,24 @@ internal sealed class WinterEffectsMenu : Window
             options.InFullscreen = on;
         });
         body.Children.Add(Setting("Snow in fullscreen apps", fullscreen));
+        var exceptionRow = new DockPanel { MinHeight = 35, Margin = new Thickness(12, 0, 12, 3) };
+        var exceptionLabel = Ui.Text("", 14, true);
+        Button manage = null!;
+        manage = Ui.Button(L.T("Manage"), OpenExceptions);
+        Compact(manage);
+        manage.Tag = "winter-exceptions";
+        manage.Margin = new Thickness(12, 0, 0, 0);
+        DockPanel.SetDock(manage, Dock.Right);
+        exceptionRow.Children.Add(manage);
+        void UpdateCount()
+        {
+            int count = options.ExcludedApps.Length;
+            exceptionLabel.Text = L.T("App exceptions") + (count > 0 ? $"  ({count})" : "");
+            AutomationProperties.SetName(manage, L.T("Manage") + " · " + exceptionLabel.Text);
+        }
+        UpdateCount();
+        exceptionRow.Children.Add(exceptionLabel);
+        body.Children.Add(exceptionRow);
         play = Switch("Play in the snow", "winter-play", options.Play, on =>
         {
             options.Play = on;
@@ -107,9 +129,9 @@ internal sealed class WinterEffectsMenu : Window
         var roll = Ui.Text(L.T("Roll snow along a window or the bottom of the screen to grow a snowball. Stack three to build a snowman."), 13, muted: true);
         roll.Margin = new Thickness(11, 0, 11, 0);
         playCard.Children.Add(roll);
-        var hint = Ui.Text(L.T("Double-click to change the scarf. Right-click to remove a figure. With snow selected, Delete clears all and Esc ends play."), 12, muted: true);
-        hint.Margin = new Thickness(11, 5, 11, 0);
-        playCard.Children.Add(hint);
+        playControls = Ui.Text(L.T("Double-click to change the scarf. Right-click to remove a figure. With snow selected, Delete clears all and Esc ends play."), 12, muted: true);
+        playControls.Margin = new Thickness(11, 5, 11, 0);
+        playCard.Children.Add(playControls);
         var playPanel = new ContourBorder { PanelShape = true, CornerRadius = DesignTokens.PanelRadius, Child = playCard,
             Padding = new Thickness(0, 2, 0, 12), Margin = new Thickness(0, 5, 0, 5), BorderThickness = new Thickness(1) };
         playPanel.SetResourceReference(Border.BackgroundProperty, "Card");
@@ -120,10 +142,28 @@ internal sealed class WinterEffectsMenu : Window
         body.Children.Add(seasonal);
         root.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false });
-        var panel = new ContourBorder { PanelShape = true, Child = root, CornerRadius = new CornerRadius(22),
-            BorderThickness = new Thickness(1), Tag = "winter-menu" };
         panel.SetResourceReference(Border.BackgroundProperty, "Surface");
         panel.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        void OpenExceptions()
+        {
+            void Back()
+            {
+                panel.Child = root;
+                panel.Height = double.NaN;
+                manage.Focus();
+            }
+            bool Commit(string[] names)
+            {
+                if (!controller.UpdateSettings(s => s.SnowExcludedApps = names)) return false;
+                options.ExcludedApps = controller.Settings.SnowExcludedApps;
+                UpdateCount();
+                if (options.Snow) apply();
+                return true;
+            }
+            panel.Height = 552;
+            panel.Child = new SnowExceptionsView(options.ExcludedApps, SnowAppFilter.RunningApps(controller.IsSmoke), Commit, Back);
+        }
+        Closing += (_, _) => (panel.Child as SnowExceptionsView)?.ReleasePreviews();
         Content = panel;
         Sync();
         RenderSeason();
@@ -137,7 +177,7 @@ internal sealed class WinterEffectsMenu : Window
         void FitPreview(object? sender, SizeChangedEventArgs? args)
         {
             double height = host?.ActualHeight ?? 800;
-            preview.Height = Math.Clamp(height - 540, 46, 118);
+            preview.Height = Math.Clamp(height - 550, 44, 118);
             header.Margin = new Thickness(21, height < 620 ? 6 : 12, 12, height < 620 ? 4 : 10);
             footer.Margin = new Thickness(21, height < 620 ? 7 : 12, 20, height < 620 ? 9 : 17);
         }
@@ -157,6 +197,16 @@ internal sealed class WinterEffectsMenu : Window
         Closed += (_, _) => calendar.Stop();
     }
 
+    internal static void Compact(Button button)
+    {
+        Ui.SetGlyph(button, null);
+        button.MinHeight = button.Height = 28;
+        button.Padding = new Thickness(11, 3, 11, 3);
+        button.FontSize = 12;
+        button.VerticalAlignment = VerticalAlignment.Center;
+        DesignTokens.SetButtonRadius(button, DesignTokens.CompactRadius);
+    }
+
     private void PreviewSnow() => snow.Configure(Motion.Enabled && !options.Snow, true, options.Density);
 
     internal void Sync()
@@ -164,6 +214,7 @@ internal sealed class WinterEffectsMenu : Window
         syncing = true;
         snowfall.IsChecked = options.Snow;
         play.IsChecked = options.Play;
+        playControls.Visibility = options.Play ? Visibility.Visible : Visibility.Collapsed;
         fullscreen.IsChecked = options.InFullscreen;
         countdown.IsChecked = options.Countdown;
         stop.IsEnabled = options.Active;
