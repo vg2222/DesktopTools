@@ -1,4 +1,12 @@
 {
+  "App exceptions": "Excepciones por aplicación",
+  "Manage": "Gestionar",
+  "While an excluded app is active, snow pauses on its display, even in fullscreen.": "Mientras una aplicación excluida esté activa, la nieve se pausa en su monitor, incluso a pantalla completa.",
+  "Search or enter an .exe name": "Buscar o escribir un nombre .exe",
+  "Add": "Añadir",
+  "Excluded apps": "Aplicaciones excluidas",
+  "Running apps": "Aplicaciones en ejecución",
+  "No apps excluded": "No hay aplicaciones excluidas",
   "Turn on snowfall here. Your choices are saved for next time.": "Activa aquí la nieve. Guardaremos tus preferencias para la próxima vez.",
   "Countdown to {0}": "Cuenta atrás para {0}",
   "Brush snow aside with the pointer or shake a window to knock it off.": "Aparta la nieve con el puntero o sacude la ventana para que caiga.",

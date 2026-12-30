@@ -126,6 +126,17 @@ internal static class SnowMotionChecks
         Check(sample[0] != first, "Loose snow waited for an ambient frame");
         for (int i = 0; i < 220; i++) field.AdvancePowder(.016);
         Check(field.Powder.Count == 0, "A native cascade never settled");
+        // Simulate the worker detecting a hit while WPF is stalled. The
+        // target then moves before its bank is allowed to collect the snow.
+        field.Powder.Emit(99, new Point(190, 35), 0, 0);
+        for (int i = 0; i < 50; i++) field.Powder.Cloud.Advance(.016, original, 800, 440, sample);
+        Check(field.Powder.Cloud.HasLandings && field.Powder.Count == 0 && field.DepthAt(7, 150) == 0,
+            "Worker missed a collision or touched the WPF bank");
+        field.Update(Ledges(240), .01, 0, independentMotion: true);
+        Check(!field.Powder.Cloud.HasLandings && Enumerable.Range(125, 50).Any(x => field.DepthAt(7, x) > 0),
+            "The pending deposit did not travel with its window");
+        field.ClearSnow();
+        field.Update(original, .016, 0);
         field.Powder.Native = false;
         field.Powder.Emit(99, new Point(190, 35), 0, 0);
         for (int i = 0; i < 50; i++) field.Update(original, .016, 0);
@@ -145,6 +156,272 @@ internal static class SnowMotionChecks
         CheckOverlap(field, fixture);
         CheckMovingMasks();
         if (DesktopTools.UI.Motion.Enabled) CheckGravity(field);
+        CheckIndependentBanks();
+        CheckBankSeams();
+        CheckUnevenBanks();
+        CheckRestoredProfile();
+    }
+
+    private static void CheckIndependentBanks()
+    {
+        var field = new SnowPlayfield();
+        field.Measure(new Size(800, 440));
+        field.Arrange(new Rect(0, 0, 800, 440));
+        field.UpdateLayout();
+        Frame back = new(7, new Rect(160, 90, 300, 180));
+        Frame front = new(8, new Rect(100, 89, 440, 180));
+        void Stack(double dt, params Frame[] windows) =>
+            field.Update(SnowWindowSurvey.VisibleEdges(windows, 800, 440), dt, 100, stack: windows);
+        Stack(35, back);
+        var old = field.VisibleBank(7)!;
+        var depth = old.DepthAt(150);
+        Stack(0, front, back);
+        var moving = field.VisibleBank(8)!;
+        Check(field.VisibleBank(7) == old && old.Visual.Clip?.FillContains(new Point(150, -7)) != false,
+            "Covering the contact line removed the visible crest of the rear bank");
+        var bitmap = new RenderTargetBitmap(800, 120, 96, 96, PixelFormats.Pbgra32);
+        var pixels = new byte[800 * 120 * 4];
+        int Pixel(int x, int y, int channel = 3) => pixels[(y * 800 + x) * 4 + channel];
+        void Render()
+        {
+            bitmap.Clear();
+            bitmap.Render(field);
+            bitmap.CopyPixels(pixels, 800 * 4, 0);
+        }
+        Render();
+        Check(Pixel(310, 83) > 230 && Pixel(310, 90) > 230 && Pixel(310, 97) == 0,
+            "The two banks did not overlap above the foreground window");
+        var image = new PngBitmapEncoder();
+        image.Frames.Add(BitmapFrame.Create(new CroppedBitmap(bitmap, new Int32Rect(80, 60, 480, 50))));
+        using (var output = File.Create("snow-layers.png")) image.Save(output);
+        var frontColor = Pixel(310, 88, 2);
+        field.PresentSeparately(moving, true);
+        field.PresentSeparately(moving, false);
+        Render();
+        Check(Pixel(310, 88, 2) == frontColor, "Releasing the window swapped the two snow layers");
+        Stack(0, back, front);
+        Render();
+        Check(Pixel(310, 88, 2) != frontColor, "Changing Z order did not change which bank was on top");
+        for (int i = 0; i < 80; i++)
+        {
+            int x = 70 + (i % 40) * 11;
+            Stack(0, front with { Bounds = new Rect(x, 87 + i % 7, 440, 180) }, back);
+            Check(field.VisibleBank(8) == moving && field.VisibleBank(7) == old &&
+                old.DepthAt(150) == depth, "An overlap replaced or altered a resting bank");
+            Render();
+            Check(Pixel(310, 83) > 230, "Overlapping and separating windows caused a blank frame");
+        }
+        Stack(0, front with { Bounds = new Rect(100, 30, 440, 180) }, back);
+        Render();
+        Check(Pixel(310, 83) == 0, "Rear snow bled through an opaque window");
+        Stack(0, back);
+        Render();
+        Check(Pixel(310, 83) > 230 && field.VisibleBank(7) == old, "Uncovering a crest required a growth tick");
+        for (int i = 0; i < 12; i++)
+            field.Update(Ledges(i % 2 == 0 ? 410 : 40), .016, 0, 7, independentMotion: true);
+        Check(old.Painted && old.DepthAt(150) > .4 && field.Powder.Count > 0,
+            "A fast drag shed the entire bank and left a blank title bar");
+    }
+
+    private static void CheckUnevenBanks()
+    {
+        var field = new SnowPlayfield();
+        field.Measure(new Size(800, 440));
+        field.Arrange(new Rect(0, 0, 800, 440));
+        field.UpdateLayout();
+        Frame left = new(7, new Rect(40, 90, 360, 165));
+        Frame right = new(12, new Rect(400, 93, 300, 180));
+        void Stack(double elapsed, params Frame[] windows) =>
+            field.Update(SnowWindowSurvey.VisibleEdges(windows, 800, 440), elapsed, 100, stack: windows);
+        Stack(28, left);
+        Stack(5, right, left);
+        double depth = field.DepthAt(7, 360);
+        var failures = new List<string>();
+        foreach (double scale in new[] { 1, 1.25, 1.5, 2 })
+        {
+            int width = (int)(800 * scale);
+            var bitmap = new RenderTargetBitmap(width, (int)(120 * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            var pixels = new byte[width * bitmap.PixelHeight * 4];
+            foreach (int overlap in new[] { 0, 5, 40 })
+            foreach (int delta in new[] { 3, 0, -3 })
+            {
+                int x = 400 - overlap;
+                var shifted = right with { Bounds = new Rect(x, 90 + delta, 300, 180) };
+                void Render(params Frame[] stack)
+                {
+                    Stack(0, stack);
+                    bitmap.Clear();
+                    bitmap.Render(field);
+                    bitmap.CopyPixels(pixels, width * 4, 0);
+                }
+                int seam = (int)Math.Round(x * scale);
+                var samples = Enumerable.Range(seam - 4, 8).ToArray();
+                if (overlap > 0)
+                {
+                    // The silhouette must be the union of the two original
+                    // crests. Their undersides can now cross at different heights.
+                    Render(left);
+                    var tops = samples.Select(px => Column(px).Top).ToArray();
+                    Render(shifted);
+                    for (int i = 0; i < samples.Length; i++)
+                        tops[i] = Math.Min(tops[i], Column(samples[i]).Top);
+                    Render(shifted, left);
+                    for (int i = 0; i < samples.Length; i++)
+                    {
+                        var actual = Column(samples[i]);
+                        if (Math.Abs(actual.Top - tops[i]) > 1 || actual.Bottom <= actual.Top)
+                            failures.Add($"Missing independent crest at {scale}x, overlap {overlap}, offset {delta}");
+                    }
+                    continue;
+                }
+                Render(shifted, left);
+                if (scale == 1 && delta == 3 && overlap == 0)
+                {
+                    var png = new PngBitmapEncoder();
+                    png.Frames.Add(BitmapFrame.Create(new CroppedBitmap(bitmap, new Int32Rect(300, 65, 200, 46))));
+                    using var output = File.Create("snow-uneven.png");
+                    png.Save(output);
+                }
+                (int Top, int Bottom, int Shade) Column(int px)
+                {
+                    int top = bitmap.PixelHeight, bottom = 0;
+                    for (int y = 0; y < bitmap.PixelHeight; y++)
+                        if (pixels[(y * width + px) * 4 + 3] >= 128)
+                        {
+                            top = Math.Min(top, y);
+                            bottom = y;
+                        }
+                    return (top, bottom, pixels[((int)(90 * scale) * width + px) * 4 + 2]);
+                }
+                for (int px = seam - 3; px <= seam + 3; px++)
+                {
+                    var a = Column(px - 1);
+                    var b = Column(px);
+                    if (Math.Abs(a.Top - b.Top) > 1 || Math.Abs(a.Bottom - b.Bottom) > 1 ||
+                        Math.Abs(a.Shade - b.Shade) > 6 || a.Bottom <= a.Top)
+                    {
+                        failures.Add($"scale {scale}, overlap {overlap}, offset {delta}: {a} to {b}");
+                        break;
+                    }
+                }
+            }
+            // A central window can join at two different levels. Neither
+            // neighbour should tint the whole window when it moves by 3 DIPs.
+            byte Shade(int x) => pixels[((int)(90 * scale) * width + (int)(x * scale)) * 4 + 2];
+            Frame middle = new(21, new Rect(300, 90, 200, 145));
+            Stack(15, middle);
+            bitmap.Clear();
+            bitmap.Render(field);
+            bitmap.CopyPixels(pixels, width * 4, 0);
+            byte original = Shade(400);
+            Stack(0, new Frame(20, new Rect(40, 87, 260, 165)), middle,
+                new Frame(22, new Rect(500, 93, 220, 180)));
+            bitmap.Clear();
+            bitmap.Render(field);
+            bitmap.CopyPixels(pixels, width * 4, 0);
+            if (Math.Abs(Shade(299) - Shade(301)) > 6 || Math.Abs(Shade(499) - Shade(501)) > 6 ||
+                Shade(400) != original)
+                failures.Add($"Three-window gradient mismatch at scale {scale}");
+        }
+        Stack(0, left);
+        Check(field.DepthAt(7, 360) == depth, "Joining changed the original snow profile");
+        Check(failures.Count == 0, "Hard step at a bank join: " + string.Join("; ", failures.Take(4)));
+    }
+
+    private static void CheckRestoredProfile()
+    {
+        var field = new SnowPlayfield();
+        field.Measure(new Size(800, 440));
+        field.Arrange(new Rect(0, 0, 800, 440));
+        field.SetPlaying(true);
+        field.UpdateLayout();
+        field.Update(Ledges(40), 30, 100);
+        var toys = field.Children.OfType<SnowToys>().Single();
+        Check(toys.PickUp(new Point(130, 85)), "Cannot create a passenger on the restored bank");
+        toys.Release();
+        var ball = (DrawingVisual)VisualTreeHelper.GetChild(toys, 0);
+        var bank = field.VisibleBank(7)!;
+        var before = toys.Item(0);
+        double depth = field.DepthAt(7, 90);
+        field.Update([], 0, 0);
+        field.SetRestoring(7, true);
+        field.Update(Ledges(40), 0, 0);
+        field.AdvanceMotion(.07);
+        Check(bank.Visual.Opacity is > 0 and < 1 && ball.Opacity == bank.Visual.Opacity &&
+            ball.Transform == null && bank.Visual.Transform == null && toys.Item(0) == before,
+            "The figure jumped ahead of its restoring support");
+        field.SetRestoring(7, false);
+        Check(!field.InMotion && bank.Visual.Opacity == 1 && ball.Opacity == 1 &&
+            bank.Visual.Transform == null && ball.Transform == null && field.DepthAt(7, 90) == depth,
+            "An immediate drag retained the restore animation or changed the bank");
+        field.SetRestoring(7, true);
+        field.ClearSnow();
+        Check(!field.InMotion && field.BankCount == 0, "Clearing snow retained a pending restore");
+    }
+
+    private static void CheckBankSeams()
+    {
+        var field = new SnowPlayfield();
+        field.Measure(new Size(800, 440));
+        field.Arrange(new Rect(0, 0, 800, 440));
+        field.UpdateLayout();
+        Frame left = new(7, new Rect(40, 90, 360, 165));
+        Frame right = new(12, new Rect(400, 90, 300, 180));
+        void Stack(params Frame[] stack) => field.Update(SnowWindowSurvey.VisibleEdges(stack, 800, 440),
+            0, 0, stack: stack, independentMotion: true);
+        Stack(left, right);
+        field.Update(SnowWindowSurvey.VisibleEdges([left, right], 800, 440), 30, 100, stack: [left, right]);
+        var issues = new List<string>();
+        void Expect(bool ok, string error) { if (!ok) issues.Add(error); }
+        foreach (double scale in new[] { 1, 1.25, 1.5, 2 })
+        {
+            int width = (int)(800 * scale);
+            var bitmap = new RenderTargetBitmap(width, (int)(120 * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            var pixels = new byte[width * bitmap.PixelHeight * 4];
+            void Render(string? name = null)
+            {
+                bitmap.Clear();
+                bitmap.Render(field);
+                bitmap.CopyPixels(pixels, width * 4, 0);
+                if (scale != 1 || name == null) return;
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(new CroppedBitmap(bitmap, new Int32Rect(300, 62, 200, 46))));
+                using var output = File.Create($"snow-{name}.png");
+                encoder.Save(output);
+            }
+            int Alpha(double x, double y) => pixels[((int)(y * scale) * width + (int)(x * scale)) * 4 + 3];
+            foreach (int overlap in new[] { 0, 1, 6, 40 })
+            {
+                int seam = 400 - overlap;
+                Stack(right with { Bounds = new Rect(seam, 90, 300, 180) }, left);
+                Render(overlap == 0 ? "abutting" : overlap == 40 ? "overlap" : null);
+                for (int x = (int)(seam * scale) - 3; x <= (int)(seam * scale) + 3; x++)
+                    Expect(Alpha((x + .5) / scale, 87) >= 230, $"gap at {x}px, overlap {overlap}, scale {scale}");
+            }
+            Stack(left, right with { Bounds = new Rect(410, 90, 300, 180) });
+            Render();
+            Expect(Alpha(404, 89) == 0 && Alpha(399.5, 84) < 70, "Separated windows lost their free corners");
+            Frame popup = new(18, new Rect(350, 20, 90, 66), false, 0);
+            Stack(popup, left);
+            Render("popup");
+            Expect(Alpha(360, 84) == 0 && Alpha(360, 88) >= 230 && field.LandingHeights![90] < 90,
+                "A menu above the frame punched a full-height hole in the bank");
+            Stack(popup with { Bounds = new Rect(350, 92, 90, 120) }, left);
+            Render();
+            Expect(Alpha(360, 88) >= 230 && Alpha(360, 93) == 0, "Snow overhang leaked onto a foreground window");
+            Stack(left, popup);
+            Render();
+            Expect(Alpha(360, 84) >= 230 && Alpha(360, 93) >= 230, "Reordering windows left a stale cutout");
+        }
+        // A pointer passing over an opaque menu must not brush the bank
+        // behind it, even when the bottom two DIPs remain visible.
+        Frame[] covered = [new(18, new Rect(160, 10, 100, 79), false, 0), left];
+        Stack(covered);
+        double before = field.DepthAt(7, 160);
+        field.Update(SnowWindowSurvey.VisibleEdges(covered, 800, 440), .016, 0,
+            from: new Point(180, 85), to: new Point(220, 85), stack: covered);
+        Expect(field.DepthAt(7, 160) == before, "A pointer over a floating menu carved snow behind it");
+        Check(issues.Count == 0, string.Join("; ", issues.Distinct()));
     }
 
     private static void CheckMovingMasks()
@@ -368,7 +645,44 @@ internal static class SnowMotionChecks
         finally { host.Topmost = wasTopmost; }
     }
 
-    internal static async Task VerifyRestoreAsync(SnowPlayfield field, DesktopEffectsWindow overlay)
+    internal static async Task MeasureDesktopAsync()
+    {
+        var options = new DesktopEffectsWindow.Options { Snow = true, InFullscreen = true };
+        var overlays = MonitorService.GetAll().Select(m => new DesktopEffectsWindow(m, options)).ToArray();
+        using var process = Process.GetCurrentProcess();
+        Console.WriteLine($"Snow load PID {process.Id}, {Environment.ProcessorCount} logical processors, {overlays.Length} displays");
+        try
+        {
+            foreach (var overlay in overlays) overlay.Start();
+            await Task.Delay(1500);
+            foreach (int density in new[] { 100, 200 })
+            {
+                options.Density = density;
+                var counts = new int[overlays.Length];
+                var samples = overlays.Select((_, i) => (Action)(() => System.Threading.Interlocked.Increment(ref counts[i]))).ToArray();
+                for (int i = 0; i < overlays.Length; i++)
+                {
+                    overlays[i].Refresh();
+                    overlays[i].SnowPresented += samples[i];
+                }
+                var start = process.TotalProcessorTime;
+                long allocated = GC.GetTotalAllocatedBytes();
+                var watch = Stopwatch.StartNew();
+                await Task.Delay(4500);
+                double elapsed = watch.Elapsed.TotalSeconds;
+                double cpu = (process.TotalProcessorTime - start).TotalSeconds / elapsed / Environment.ProcessorCount;
+                Console.WriteLine($"Density {density}%: {cpu:P2} CPU, {(GC.GetTotalAllocatedBytes() - allocated) / elapsed / 1024:F0} KiB/s allocated, " +
+                    $"frames/s per display: {string.Join(", ", counts.Select(n => (n / elapsed).ToString("F1")))}");
+                for (int i = 0; i < overlays.Length; i++) overlays[i].SnowPresented -= samples[i];
+                if (DesktopTools.UI.Motion.Enabled) Check(counts.All(n => n > 45), "An overlay stopped presenting");
+            }
+        }
+        finally { foreach (var overlay in overlays) overlay.Close(); }
+        Check(overlays.All(w => w.FallingLayer == 0 && !w.PhysicsRunning), "Standalone snow retained resources");
+    }
+
+    internal static async Task VerifyRestoreAsync(SnowPlayfield field, DesktopEffectsWindow overlay,
+        IReadOnlyDictionary<MonitorInfo, SnowPlayfield> displays)
     {
         var display = overlay.Display;
         var fixture = new Window
@@ -395,9 +709,27 @@ internal static class SnowMotionChecks
             await Task.Delay(400);
             Check(field.VisibleBank(hwnd) == null, "A floating bank remained after minimizing");
             fixture.WindowState = WindowState.Normal;
-            await Task.Delay(550);
+            var reveal = Stopwatch.StartNew();
+            var levels = new List<double>();
+            double firstVisible = -1;
+            while (reveal.ElapsedMilliseconds < 550)
+            {
+                if (field.VisibleBank(hwnd) is { } visible)
+                {
+                    if (visible.Visual.Opacity > 0 && firstVisible < 0) firstVisible = reveal.Elapsed.TotalMilliseconds;
+                    if (levels.Count == 0 || levels[^1] != visible.Visual.Opacity) levels.Add(visible.Visual.Opacity);
+                }
+                await Task.Delay(5);
+            }
             Check(ReferenceEquals(field.VisibleBank(hwnd), bank), "Restoring reset the window's snow profile");
             Check(states.Contains(true) && states.LastOrDefault() == false, "Missing minimize or restore event");
+            if (SystemParameters.MinimizeAnimation)
+            {
+                Console.WriteLine($"Restore: first visible snow {firstVisible:F1} ms, {levels.Count} opacity levels");
+                Check(levels.Count(x => x > 0 && x < 1) >= 3 && levels.SequenceEqual(levels.Order()) &&
+                    bank.Visual.Opacity == 1 && bank.Visual.Transform == null,
+                    "The restored ridge popped into view or retained a transition transform");
+            }
             var before = bank.Origin;
             for (int i = 1; i <= 16; i++)
             {
@@ -433,6 +765,7 @@ internal static class SnowMotionChecks
             // Drive the real HWND and location hooks without moving the user's
             // cursor. Each burst changes direction before the dispatcher runs.
             var latencies = new List<double>();
+            var afterMove = new List<double>();
             for (int burst = 0; burst < 6; burst++)
             {
                 overlay.DragChanged(hwnd, true);
@@ -456,8 +789,10 @@ internal static class SnowMotionChecks
                             foreach (int offset in new[] { -30, 35, 0 })
                                 Check(NativeMethods.SetWindowPos(hwnd, 0, x + dx + offset, y + dy, 0, 0, flags),
                                     "Could not move fast drag fixture");
+                            var lastMove = Stopwatch.GetTimestamp();
                             var finished = await applied.Task.WaitAsync(TimeSpan.FromMilliseconds(250));
                             latencies.Add(Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds);
+                            afterMove.Add(Math.Max(0, Stopwatch.GetElapsedTime(lastMove, finished).TotalMilliseconds));
                         }
                         finally { bank.PositionChanged -= Observe; }
                         Check(Aligned() && ReferenceEquals(field.VisibleBank(hwnd), bank), "Fast reversal lost the bank");
@@ -467,19 +802,85 @@ internal static class SnowMotionChecks
                 await Task.Delay(25);
             }
             latencies.Sort();
+            afterMove.Sort();
             Console.WriteLine($"Fast drag: 108 moves, 36 latest positions, median {latencies[18]:F1} ms, p95 {latencies[34]:F1} ms, max {latencies[^1]:F1} ms (model, not compositor)");
+            Console.WriteLine($"After final SetWindowPos: median {afterMove[18]:F2} ms, p95 {afterMove[34]:F2} ms, max {afterMove[^1]:F2} ms");
             var survey = new SnowWindowSurvey(display);
-            survey.MinimizeChanged(hwnd, false, 1, true);
-            survey.Update(1.05, hwnd, 0, 0);
-            Check(survey.Edges.All(e => e.Handle != hwnd), "A bank appeared during shell animation");
+            survey.MinimizeChanged(hwnd, false);
+            survey.Update(1.001, hwnd, 0, 0);
+            Check(survey.Edges.Any(e => e.Handle == hwnd), "A live frame waited for a restore timer");
             survey.BeginDrag(hwnd);
             survey.Update(1.06, hwnd, 0, 0);
             Check(survey.Edges.Any(e => e.Handle == hwnd), "Immediate drag did not reclaim the restoring frame");
-            survey.MinimizeChanged(hwnd, false, 2, true);
+            survey.MinimizeChanged(hwnd, false);
             survey.Update(2.01, hwnd, 0, 0);
+            survey.Update(2.10, hwnd, 0, 0);
+            Check(survey.Edges.Any(e => e.Handle == hwnd), "A restored window waited for the entire shell animation");
             survey.Update(2.25, hwnd, 0, 0);
             Check(survey.Edges.Any(e => e.Handle == hwnd), "Delayed bank did not reappear");
             Console.WriteLine("PASS native minimize, restore, immediate drag and 16 window moves");
+            // A non-activating always-on-top palette can appear and disappear
+            // between surveys without a foreground or position change.
+            var popup = new Window
+            {
+                Width = 165, Height = 110, Topmost = true, ShowActivated = false,
+                WindowStyle = WindowStyle.SingleBorderWindow, ShowInTaskbar = false, Background = Brushes.SlateGray,
+                WindowStartupLocation = WindowStartupLocation.Manual
+            };
+            try
+            {
+                var menu = new WindowInteropHelper(popup).EnsureHandle();
+                var point = bank.Origin;
+                int px = (int)Math.Round(display.Bounds.Left + (point.X + 80) * display.ScaleX);
+                int py = (int)Math.Round(display.Bounds.Top + (point.Y - 48) * display.ScaleY);
+                Check(NativeMethods.SetWindowPos(menu, 0, px, py, 0, 0, flags), "Cannot place palette");
+                var sample = new Point(120, -1);
+                bool Covered() => bank.Visual.Clip?.FillContains(sample) == false;
+                Check(!Covered(), "Palette fixture started behind another window");
+                popup.Show();
+                var watch = Stopwatch.StartNew();
+                while (!Covered() && watch.ElapsedMilliseconds < 180) await Task.Delay(5);
+                Check(Covered(), "New floating window failed to mask the bank promptly");
+                popup.Hide();
+                watch.Restart();
+                while (Covered() && watch.ElapsedMilliseconds < 180) await Task.Delay(5);
+                Check(!Covered(), "Closing a palette left a stale hole in the bank");
+            }
+            finally { popup.Close(); }
+            fixture.WindowState = WindowState.Minimized;
+            await Task.Delay(350);
+            fixture.WindowState = WindowState.Normal;
+            await Task.Delay(130);
+            fixture.WindowState = WindowState.Minimized;
+            await Task.Delay(350);
+            Check(field.VisibleBank(hwnd) == null, "A cancelled restore left floating snow");
+            fixture.WindowState = WindowState.Normal;
+            await Task.Delay(450);
+            Check(ReferenceEquals(field.VisibleBank(hwnd), bank) && bank.Visual.Opacity == 1 &&
+                bank.Visual.Transform == null, "A second restore retained the interrupted transition");
+            foreach (var (other, target) in displays)
+            {
+                if (other.Id == display.Id) continue;
+                async Task MoveTo(int left, int top, bool here, bool there)
+                {
+                    Check(NativeMethods.SetWindowPos(hwnd, 0, left, top, 0, 0, flags), "Cannot move between monitors");
+                    bool Ready() => (field.VisibleBank(hwnd) != null) == here && (target.VisibleBank(hwnd) != null) == there;
+                    var watch = Stopwatch.StartNew();
+                    while (!Ready() && watch.ElapsedMilliseconds < 250) await Task.Delay(4);
+                    Check(Ready(), $"Stale snow at display boundary ({left}, {top}): " +
+                        $"here {field.VisibleBank(hwnd)?.Origin} (expected {here}), " +
+                        $"there {target.VisibleBank(hwnd)?.Origin} (expected {there})");
+                }
+                double top = Math.Max(display.WorkingArea.Top, other.WorkingArea.Top) + 115;
+                double seam = Math.Max(display.Bounds.Left, other.Bounds.Left);
+                if (Math.Min(display.Bounds.Right, other.Bounds.Right) == seam &&
+                    top + 50 < Math.Min(display.WorkingArea.Bottom, other.WorkingArea.Bottom))
+                    await MoveTo((int)seam - 130, (int)top, true, true);
+                await MoveTo((int)other.WorkingArea.Left + 120, (int)other.WorkingArea.Top + 160, false, true);
+                await MoveTo(x, y, true, false);
+                Check(ReferenceEquals(field.VisibleBank(hwnd), bank), "A display round trip reset the bank");
+                Console.WriteLine($"PASS physical monitor round trip {display.Bounds.Size} to {other.Bounds.Size}");
+            }
         }
         finally
         {
@@ -504,6 +905,27 @@ internal static class SnowMotionChecks
               surface.AlphaAt(2, 2) == 215 && surface.AlphaAt(36, 40) == 235 &&
               surface.Present([]) && surface.AlphaAt(2, 2) == 0 && surface.AlphaAt(36, 40) == 0,
               "Ambient and loose snow did not share a clean native frame");
+        Snowfall.Particle[] ambient = [new(5.25, 7.25, 2, 2, 2), new(46, 37, 2, 2, 1)];
+        Check(surface.Present(ambient), "Cannot seed a static flake frame");
+        long start = surface.UploadedPixels;
+        for (int i = 0; i < 32; i++)
+        {
+            Check(surface.Present(ambient, [new(5.25 + i, 7.25, 2, 2, 4)]) &&
+                surface.AlphaAt(10 + i * 2, 14) >= 235 && surface.AlphaAt(92, 74) > 0,
+                "A moving particle damaged a stationary flake");
+        }
+        Check(surface.Present(ambient) && surface.AlphaAt(10, 14) == 215 && surface.AlphaAt(72, 14) == 0,
+            "The last powder frame did not restore the snow beneath it");
+        long pixels = surface.UploadedPixels - start;
+        Console.WriteLine($"Moving powder over unchanged snow: {pixels} pixels uploaded over 33 frames");
+        Check(pixels < 96 * 80 * 3, "Local powder motion uploaded the entire monitor repeatedly");
+        Snowfall.Particle flake = new(5.25, 7.25, 2, 2, 4);
+        Check(surface.Present(ambient, [flake, flake, flake]) && surface.AlphaAt(10, 14) > 235 &&
+            surface.Present(ambient) && surface.AlphaAt(10, 14) == 215,
+            "Overlapping powder left an extra layer over the static flakes");
+        Check(surface.Present(ambient, [flake, flake]) && surface.Present([]) &&
+            surface.AlphaAt(10, 14) == 0 && surface.AlphaAt(92, 74) == 0,
+            "Changing the background replayed stale powder pixels");
         var handle = surface.Handle;
         surface.Dispose();
         Check(!NativeMethods.IsWindow(handle) && !surface.Present([]), "A released snow surface still accepts frames");
@@ -518,6 +940,7 @@ internal static class SnowMotionChecks
         Check(NativeMethods.GetWindowRect(handle, out var rect), "Could not read the native test frame");
         var ledge = survey.Edges.FirstOrDefault(e => e.Handle == handle);
         Check(ledge.Handle == handle, "The DTools main window cannot collect snow");
+        VerifyClippedDrag(monitor, survey, handle);
         var adjacentBounds = new Rect(rect.Right + 15, rect.Top - 100, 440, 500);
         var adjacent = new SnowWindowSurvey(new MonitorInfo("adjacent", adjacentBounds, adjacentBounds, 1.5, 1.5));
         adjacent.Update(0, handle, 0, 0, true);
@@ -599,5 +1022,57 @@ internal static class SnowMotionChecks
         }
         finally { popup.IsOpen = false; }
         Console.WriteLine("Native frame movement and popup passed on " + monitor.Bounds.Size + " scale " + monitor.ScaleX);
+    }
+
+    private static void VerifyClippedDrag(MonitorInfo monitor, SnowWindowSurvey survey, nint handle)
+    {
+        var field = new SnowPlayfield();
+        field.Measure(new Size(800, 440));
+        field.Arrange(new Rect(0, 0, 800, 440));
+        field.UpdateLayout();
+        using var strip = new SnowDragStrip(monitor, field, survey);
+        Frame support = new(handle, new Rect(50, 90, 360, 165));
+        void Sync(params Frame[] stack)
+        {
+            field.Update(SnowWindowSurvey.VisibleEdges(stack, 800, 440), 30, 100, stack: stack);
+            strip.Sync(handle, handle);
+        }
+        Sync(support);
+        nint original = strip.Handle;
+        Check(original != 0 && strip.HasCoverage, "No drag surface before occlusion");
+        var mask = new Frame(-1, new Rect(235, 30, 250, 150), false, 0);
+        for (int i = 0; i < 12; i++)
+        {
+            int x = 50 + i * 6;
+            Sync(mask, support with { Bounds = new Rect(x, 90, 360, 165) });
+            Check(strip.Handle == original && strip.HasCoverage && NativeMethods.GetWindowRect(original, out var r) &&
+                r.Left == (int)Math.Round(monitor.Bounds.Left + x * monitor.ScaleX),
+                "A partial overlap dropped or recreated the moving strip");
+            int boundary = (int)Math.Round((235 - x) * monitor.ScaleX);
+            Check(strip.AlphaAt(boundary - 2) > 0 && strip.AlphaAt(boundary + 2) == 0,
+                "The moving strip retained an obsolete overlap mask");
+        }
+        Sync(support);
+        Check(strip.Handle == original && strip.HasCoverage, "Uncovering a window lost its moving strip");
+        bool AboveHost()
+        {
+            nint first = 0;
+            NativeMethods.EnumWindows((window, _) =>
+            {
+                if (window != original && window != handle) return true;
+                first = window;
+                return false;
+            }, 0);
+            return first == original;
+        }
+        Frame crossing = new(-2, new Rect(160, 89, 400, 180));
+        Sync(support, crossing);
+        Check(strip.Handle == original && AboveHost(), "Foreground drag appeared under the rear bank");
+        Sync(crossing, support);
+        Check(strip.Handle == original && !AboveHost() && strip.HasCoverage, "Rear strip lost its position in the stack");
+        Sync(support, crossing);
+        Check(strip.Handle == original && AboveHost(), "Restacking did not put the moving bank back on top");
+        Sync(mask with { Bounds = new Rect(0, 0, 600, 220) }, support);
+        Check(strip.Handle == 0 && !NativeMethods.IsWindow(original), "A hidden bank left its drag strip on screen");
     }
 }

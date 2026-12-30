@@ -1,4 +1,5 @@
 using DesktopTools.Native;
+using System.Windows.Media;
 
 namespace DesktopTools.Extras;
 
@@ -8,60 +9,75 @@ internal sealed class SnowDragStrip(MonitorInfo monitor, SnowPlayfield field, Sn
 {
     private DesktopSnowLayer? layer;
     private SnowBank? bank;
-    private NativeMethods.Rect anchor;
-    private int xInset, yInset, version, stripWidth;
+    private Geometry? mask;
+    private nint orderedAgainst;
+    private bool inFront;
+    private int version, stripWidth, stripHeight, stripBottom;
     private readonly int baseline = (int)Math.Ceiling(24 * monitor.ScaleY);
     internal nint Handle => layer?.Handle ?? 0;
     internal bool HasCoverage => layer != null && Enumerable.Range(0, stripWidth)
         .Any(x => layer.AlphaAt(x, baseline - 1) != 0);
+    internal byte AlphaAt(int x) => layer?.AlphaAt(x, baseline - 1) ?? 0;
 
-    internal void Follow(nint hwnd)
-    {
-        if (layer == null || !NativeMethods.GetWindowRect(hwnd, out var raw) ||
-            raw.Right - raw.Left != anchor.Right - anchor.Left ||
-            raw.Bottom - raw.Top != anchor.Bottom - anchor.Top) return;
-        int x = raw.Left + xInset, y = raw.Top + yInset;
-        if (x >= monitor.Bounds.Left && x + bank!.Width * monitor.ScaleX <= monitor.Bounds.Right &&
-            y >= monitor.Bounds.Top && y + baseline + 16 * monitor.ScaleY <= monitor.WorkingArea.Bottom)
-            layer.MoveStrip(x, y);
-    }
+    internal void Follow() => layer?.FollowStrip();
 
-    internal void Sync(nint hwnd, nint overlay)
+    internal void Sync(nint hwnd, nint overlay, bool refreshPixels = true)
     {
         var current = field.VisibleBank(hwnd);
-        // Partial ledges need the playfield's exact clipping at display seams,
-        // the taskbar and overlapping windows. Hand them back immediately.
-        if (current == null || !current.Painted || current.Visual.Clip != null ||
-            current.Origin.Y * monitor.ScaleY < baseline ||
-            (current.Origin.Y + 16) * monitor.ScaleY + monitor.Bounds.Top > monitor.WorkingArea.Bottom)
+        if (current == null || !current.Painted || current.Visual.Clip == Geometry.Empty)
         {
             Dispose();
             return;
         }
         int x = (int)Math.Round(monitor.Bounds.Left + current.Origin.X * monitor.ScaleX);
         int y = (int)Math.Round(monitor.Bounds.Top + current.Origin.Y * monitor.ScaleY) - baseline;
-        int width = (int)Math.Ceiling(current.Width * monitor.ScaleX);
-        if (current != bank || width != stripWidth)
-        {
-            Dispose();
-            // Read the same raw sample that produced the visual. A fresh
-            // GetWindowRect here may already be several pointer events ahead.
-            if (!survey.TryPosition(hwnd, out anchor)) return;
-            stripWidth = width;
-            xInset = x - anchor.Left;
-            yInset = y - anchor.Top;
-            layer = DesktopSnowLayer.TryCreateStrip(monitor, overlay, width, baseline + (int)Math.Ceiling(16 * monitor.ScaleY));
-            if (layer == null) return;
-            version = -1;
-        }
-        if (layer == null) return;
-        if (!layer.MoveStrip(x, y) || (version != current.DrawingVersion &&
-            !layer.PaintStrip(current.Visual.Drawing, baseline)))
+        int width = (int)Math.Round(current.Width * monitor.ScaleX);
+        int height = baseline + (int)Math.Ceiling(current.Bottom * monitor.ScaleY);
+        // A window can straddle two displays. Keep each display's own
+        // profile, allowing the native layer to crop it at presentation.
+        int bottom = (int)Math.Round(monitor.Bounds.Bottom - field.BottomInset * monitor.ScaleY);
+        if (x >= monitor.Bounds.Right || x + width <= monitor.Bounds.Left ||
+            y >= bottom || y + height <= monitor.Bounds.Top)
         {
             Dispose();
             return;
         }
-        version = current.DrawingVersion;
+        if (current != bank || width != stripWidth || height != stripHeight || bottom != stripBottom)
+        {
+            Dispose();
+            // Read the same raw sample that produced the visual. A fresh
+            // GetWindowRect here may already be several pointer events ahead.
+            if (!survey.TryPosition(hwnd, out var anchor)) return;
+            stripWidth = width;
+            stripHeight = height;
+            stripBottom = bottom;
+            layer = DesktopSnowLayer.TryCreateStrip(monitor, overlay, width, height,
+                hwnd, anchor, x - anchor.Left, y - anchor.Top, bottom);
+            if (layer == null) return;
+            version = -1;
+        }
+        if (layer == null) return;
+        // Keep the foreground ridge above the rear crest during the drag,
+        // just as it will be when WPF takes the drawing back on release.
+        bool above = field.IsFrontBank(hwnd, current);
+        if (orderedAgainst != overlay || inFront != above)
+        {
+            if (!layer.OrderStrip(overlay, above)) { Dispose(); return; }
+            orderedAgainst = overlay;
+            inFront = above;
+        }
+        // Position follows every notification. Coalesce only changes to
+        // depth until the next snow frame, keeping cutouts synchronous.
+        var clip = current.Visual.Clip;
+        bool repaint = version < 0 || mask != clip || (refreshPixels && version != current.DrawingVersion);
+        if (repaint ? !layer.PaintStrip(current.Visual.Drawing, baseline, x, y, clip, version != current.DrawingVersion)
+                    : !layer.MoveStrip(x, y))
+        {
+            Dispose();
+            return;
+        }
+        if (repaint) version = current.DrawingVersion;
+        mask = clip;
         if (bank == null)
         {
             bank = current;
@@ -73,6 +89,8 @@ internal sealed class SnowDragStrip(MonitorInfo monitor, SnowPlayfield field, Sn
     {
         layer?.Dispose();
         layer = null;
+        orderedAgainst = 0;
+        mask = null;
         if (bank != null) field.PresentSeparately(bank, false);
         bank = null;
     }

@@ -1,3 +1,4 @@
+using DesktopTools.Core;
 using DesktopTools.Localization;
 using System.IO;
 using System.Windows;
@@ -104,8 +105,6 @@ internal static class ImageTransforms
     {
         if (original.Length > 0 && string.Equals(Path.GetFullPath(path), Path.GetFullPath(original), StringComparison.OrdinalIgnoreCase)) throw new ArgumentException(L.T("Choose a different filename to keep the original image safe."));
         byte[] bytes = Encode(source, Path.GetExtension(path), quality);
-        string temporary = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, ".desktoptools-" + Guid.NewGuid().ToString("N") + ".tmp");
-        try { File.WriteAllBytes(temporary, bytes); File.Move(temporary, path, true); }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        FileExport.Write(path, stream => stream.Write(bytes), overwrite: true);
     }
 }

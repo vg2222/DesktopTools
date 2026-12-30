@@ -18,6 +18,8 @@ internal sealed class DesktopEffectsWindow : Window
     internal sealed class Options
     {
         public bool Snow, Play, Countdown, InFullscreen;
+        internal string[] ExcludedApps = [];
+        internal readonly SnowAppFilter AppFilter = new();
         internal string? CountdownMonitor;
         public int Density = 100;
         public bool Active => Snow || Countdown;
@@ -28,15 +30,17 @@ internal sealed class DesktopEffectsWindow : Window
     private readonly Options options;
     private readonly Action? changed, clearAll;
     internal MonitorInfo Display => monitor;
+    internal delegate nint ActiveWindowSource(out bool dragging);
+    internal ActiveWindowSource ReadActiveWindow { get; set; } = SnowWindowSurvey.MovingOrForeground;
     private bool ShowCountdown => options.Countdown && (options.CountdownMonitor == null || options.CountdownMonitor == monitor.Id);
     private readonly Grid scene = new() { IsHitTestVisible = false, ClipToBounds = true };
     private readonly Snowfall snow = new();
-    private DesktopSnowLayer? layer;
-    private DispatcherOperation? pendingSnow;
+    private SnowFramePump? layer;
     private readonly Snowfall.FrameClock motionClock;
-    private Snowfall.Particle[] flakes = [];
-    private int flakeCount;
+    private readonly int interval;
     internal event Action? SnowPresented;
+    // Test probes run on the presenting thread and must not access WPF visuals.
+    internal event Action<DesktopSnowLayer, Snowfall.Particle>? PowderPresented;
     internal nint FallingLayer => layer?.Handle ?? 0;
     private readonly SnowPlayfield field = new();
     private readonly SnowWindowSurvey survey;
@@ -44,9 +48,12 @@ internal sealed class DesktopEffectsWindow : Window
     internal SnowDragStrip MovingLayer => dragStrip;
     private DispatcherOperation? pendingMove;
     private bool following;
-    private nint dragWindow;
-    private double dragCheck;
-    private TimeSpan dragFrame = TimeSpan.MinValue;
+    private nint dragWindow, dragCandidate;
+    private bool inferredDrag;
+    private double dragCheck, candidateTime;
+    private double nextLayout;
+    private bool deferredLayout;
+    private double lastAmbient = -1;
     private double lastMotion = -1;
     private readonly WinterCountdown caption;
     private Border? widget;
@@ -54,7 +61,7 @@ internal sealed class DesktopEffectsWindow : Window
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private double lastUpdate = -1;
     private double lastPhysics, nextWorkArea;
-    internal bool PhysicsRunning => motionClock.IsEnabled;
+    internal bool PhysicsRunning => motionClock.IsEnabled || layer?.Animating == true;
     private Point? cursor;
     private long lastSecond;
     private nint handle, playHandle;
@@ -84,7 +91,9 @@ internal sealed class DesktopEffectsWindow : Window
         scene.Children.Add(field.Powder);
         field.SetBottomInset(Math.Max(0, (monitor.Bounds.Bottom - monitor.WorkingArea.Bottom) / monitor.ScaleY));
         field.MotionStarted += StartPhysics;
-        motionClock = new Snowfall.FrameClock(Dispatcher, 16, DispatcherPriority.Loaded);
+        interval = SnowMotionTimer.Interval(monitor);
+        motionClock = new Snowfall.FrameClock(Dispatcher, interval, DispatcherPriority.Input,
+            tick => SnowMotionTimer.Start(interval, tick));
         motionClock.Tick += PhysicsFrame;
         field.SetPlaying(false);
         scene.Children.Add(field);
@@ -157,25 +166,39 @@ internal sealed class DesktopEffectsWindow : Window
             SnowWindowFollower.Moved += WindowMoved;
             SnowWindowFollower.DragChanged += DragChanged;
             SnowWindowFollower.MinimizeChanged += MinimizeChanged;
+            SnowWindowFollower.VisibilityChanged += WindowVisibilityChanged;
         }
         else
         {
             EndDragTracking();
             SnowWindowFollower.DragChanged -= DragChanged;
             SnowWindowFollower.MinimizeChanged -= MinimizeChanged;
+            SnowWindowFollower.VisibilityChanged -= WindowVisibilityChanged;
             SnowWindowFollower.Moved -= WindowMoved;
             pendingMove?.Abort();
             pendingMove = null;
         }
     }
 
+    private void WindowVisibilityChanged(nint hwnd, bool shown)
+    {
+        if (!following || closing || hwnd == handle || hwnd == playHandle) return;
+        if (!shown && (hwnd == dragWindow || hwnd == dragCandidate)) EndDragTracking();
+        if (!survey.MarkVisibility(hwnd, shown)) return;
+        ScheduleMove(DispatcherPriority.Render);
+    }
+
     private void MinimizeChanged(nint hwnd, bool minimizing)
     {
         if (!following || closing || hwnd == handle || hwnd == playHandle) return;
-        if (dragWindow == hwnd) EndDragTracking();
-        survey.MinimizeChanged(hwnd, minimizing, clock.Elapsed.TotalSeconds,
-            Motion.Enabled && SystemParameters.MinimizeAnimation);
-        pendingMove ??= Dispatcher.InvokeAsync(FlushMoves, DispatcherPriority.Render);
+        if (minimizing)
+        {
+            if (dragWindow == hwnd || dragCandidate == hwnd) EndDragTracking();
+            field.SetRestoring(hwnd, false);
+        }
+        else if (hwnd == dragWindow) return;
+        if (!survey.MinimizeChanged(hwnd, minimizing)) return;
+        ScheduleMove(DispatcherPriority.DataBind);
     }
 
     internal void DragChanged(nint hwnd, bool started)
@@ -185,72 +208,69 @@ internal sealed class DesktopEffectsWindow : Window
         {
             StartDragTracking(hwnd);
         }
-        else if (hwnd == dragWindow) EndDragTracking();
-        // Include the exact final position even if Windows omits the last
-        // location event or the drag ended between two compositor frames.
+        else if (hwnd == dragWindow)
+        {
+            // Sample while the drag insets are still valid. Reattaching the
+            // drawing first would show its previous position for one frame.
+            if (survey.MarkMoved(hwnd)) UpdateScene(false, notifiedOnly: true);
+            EndDragTracking();
+            return;
+        }
         survey.MarkMoved(hwnd);
-        pendingMove ??= Dispatcher.InvokeAsync(FlushMoves, DispatcherPriority.Render);
+        ScheduleMove(DispatcherPriority.Render);
     }
 
-    private void StartDragTracking(nint hwnd)
+    private void StartDragTracking(nint hwnd, bool inferred = false)
     {
         if (dragWindow != hwnd) dragStrip.Dispose();
+        dragCandidate = 0;
+        inferredDrag = inferred;
+        field.SetRestoring(hwnd, false);
         survey.BeginDrag(hwnd);
-        if (dragWindow == 0) CompositionTarget.Rendering += FollowDrag;
         dragWindow = hwnd;
-        dragStrip.Sync(hwnd, handle);
-        dragStrip.Follow(hwnd);
-        dragCheck = clock.Elapsed.TotalSeconds + .25;
+        dragStrip.Sync(hwnd, playHandle != 0 ? playHandle : handle);
+        dragStrip.Follow();
+        dragCheck = clock.Elapsed.TotalSeconds + (inferred ? .11 : .25);
     }
 
     private void EndDragTracking()
     {
+        dragCandidate = 0;
+        inferredDrag = false;
         if (dragWindow == 0) return;
-        CompositionTarget.Rendering -= FollowDrag;
         dragStrip.Dispose();
         survey.EndDrag();
         dragWindow = 0;
-        dragFrame = TimeSpan.MinValue;
-    }
-
-    private void FollowDrag(object? sender, EventArgs e)
-    {
-        if (closing || !following || suspended || !Motion.Enabled || dragWindow == 0)
-        {
-            EndDragTracking();
-            return;
-        }
-        var stamp = ((RenderingEventArgs)e).RenderingTime;
-        if (stamp == dragFrame) return;
-        dragFrame = stamp;
-        double now = clock.Elapsed.TotalSeconds;
-        if (now >= dragCheck)
-        {
-            dragCheck = now + .25;
-            // Handle a cancelled move loop or a window destroyed mid-drag.
-            if (SnowWindowSurvey.MovingOrForeground(out bool dragging) != dragWindow || !dragging)
-            {
-                DragChanged(dragWindow, false);
-                return;
-            }
-        }
-        // Sample the newest Win32 rectangle just before WPF commits this
-        // frame. Do not replay a backlog of intermediate mouse positions.
-        if (survey.MarkMoved(dragWindow)) UpdateScene(false, notifiedOnly: true);
+        nextLayout = 0;
     }
 
     private void WindowMoved(nint hwnd)
     {
-        // The native callback can be reentrant. Only mark an existing frame
-        // here. One dispatcher operation handles a burst of movements.
         if (closing || !following || !survey.MarkMoved(hwnd)) return;
-        bool live = hwnd == dragWindow;
-        if (live) dragStrip.Follow(hwnd);
-        // Keep only one operation in flight, but never drop a trailing
-        // reversal just because it arrived close to the previous sample.
-        var priority = live ? DispatcherPriority.DataBind : DispatcherPriority.Render;
-        if (pendingMove == null) pendingMove = Dispatcher.InvokeAsync(FlushMoves, priority);
-        else if (live && pendingMove.Priority < priority) pendingMove.Priority = priority;
+        // A single display interval can contain many location events.
+        // Reconcile geometry once per layout tick while it is running.
+        if (hwnd == dragWindow && motionClock.IsEnabled)
+        {
+            deferredLayout = true;
+            return;
+        }
+        if (hwnd == dragWindow) dragStrip.Follow();
+        if (clock.Elapsed.TotalSeconds >= nextLayout)
+            ScheduleMove(DispatcherPriority.Background);
+        else if (hwnd == dragWindow && !deferredLayout)
+        {
+            // A reversal just after a survey may be the last event. Consume
+            // it on the next physics tick, including when a clipped strip
+            // cannot be translated until its mask has been recomputed.
+            deferredLayout = true;
+            StartPhysics();
+        }
+    }
+
+    private void ScheduleMove(DispatcherPriority priority)
+    {
+        pendingMove ??= Dispatcher.InvokeAsync(FlushMoves, priority);
+        if (pendingMove.Priority < priority) pendingMove.Priority = priority;
     }
 
     private void FlushMoves()
@@ -260,23 +280,22 @@ internal sealed class DesktopEffectsWindow : Window
         UpdateScene(false, notifiedOnly: true);
     }
 
-    // WPF can skip Rendering events when the transparent play window is
-    // occluded. Advance both kinds of falling snow on one monotonic clock.
-    // A ball alone needs no additional full-monitor native layer uploads.
+    // The WPF timer is only needed for retained visuals, window geometry
+    // and the software fallback. Loose particles have their own deadline.
     private void StartPhysics()
     {
         if (closing || suspended || !options.Snow || !Motion.Enabled) return;
-        if (field.Powder.Native && field.Powder.Count > 0)
-        {
-            pendingSnow?.Abort();
-            pendingSnow = null;
-        }
-        if (motionClock.IsEnabled || (!field.InMotion && field.Powder.Count == 0)) return;
+        if (field.Powder.Count > 0) layer?.Wake();
+        if (motionClock.IsEnabled || (!deferredLayout && !field.InMotion)) return;
         lastPhysics = clock.Elapsed.TotalSeconds;
         motionClock.Start();
     }
 
-    private void StopPhysics() => motionClock.Stop();
+    private void StopPhysics()
+    {
+        deferredLayout = false;
+        motionClock.Stop();
+    }
 
     private void PhysicsFrame()
     {
@@ -284,66 +303,92 @@ internal sealed class DesktopEffectsWindow : Window
         double now = clock.Elapsed.TotalSeconds;
         double dt = Math.Clamp(now - lastPhysics, 0, .08);
         lastPhysics = now;
-        bool loose = field.Powder.Native && field.Powder.Count > 0;
-        if (loose) field.AdvancePowder(dt);
         if (field.InMotion) field.AdvanceMotion(dt);
-        // Include the last empty frame to erase the final footprints.
-        if (loose) FlushSnow();
-        if (!field.InMotion && field.Powder.Count == 0) StopPhysics();
+        if (deferredLayout)
+        {
+            if (now >= nextLayout) UpdateScene(false, notifiedOnly: true);
+            else if (dragWindow != 0) dragStrip.Follow();
+        }
+        if (!deferredLayout && !field.InMotion) StopPhysics();
     }
 
     private void ReleaseLayer()
     {
         motionClock.Stop();
-        pendingSnow?.Abort();
-        pendingSnow = null;
         snow.Present = null;
         field.Powder.Native = false;
+        if (layer != null && !closing) SetSparseRendering(handle, false);
         layer?.Dispose();
         layer = null;
-        flakeCount = 0;
+    }
+
+    // The few changing ledges on a full-screen layered HWND are cheaper
+    // to paint directly than to read a monitor-sized GPU texture back
+    // synchronously. Keep this local to the snow targets. Normal windows
+    // and the WPF fallback for animated flakes retain their default mode.
+    private static void SetSparseRendering(nint hwnd, bool enabled)
+    {
+        if (HwndSource.FromHwnd(hwnd)?.CompositionTarget is { } target)
+            target.RenderMode = enabled ? RenderMode.SoftwareOnly : RenderMode.Default;
     }
 
     private bool PresentSnow(ReadOnlySpan<Snowfall.Particle> frame)
     {
         if (layer == null) return false;
-        // A layered-window upload can block the dispatcher for several ms.
-        // Yield to geometry updates, but don't leave the second monitor
-        // behind a continuous stream of background work or pointer input.
-        if (flakes.Length < frame.Length) Array.Resize(ref flakes, Math.Max(frame.Length, flakes.Length * 2));
-        frame.CopyTo(flakes);
-        flakeCount = frame.Length;
-        if (motionClock.IsEnabled && field.Powder.Count > 0) return true;
-        pendingSnow ??= Dispatcher.InvokeAsync(FlushSnow, DispatcherPriority.Loaded);
-        return true;
+        // A monitor-sized upload competes with the shell's moving window.
+        // Reuse the distant flakes between uploads, while the much smaller
+        // powder region and title-bar strip can still move on every tick.
+        double now = clock.Elapsed.TotalSeconds;
+        if ((dragWindow != 0 || now - lastMotion < .10) && now - lastAmbient < .052) return true;
+        lastAmbient = now;
+        return layer.Submit(frame);
     }
 
-    private void FlushSnow()
+    private void UseNativeLayer(SnowFramePump native)
     {
-        pendingSnow = null;
-        if (closing || layer == null) return;
-        Span<Snowfall.Particle> loose = stackalloc Snowfall.Particle[field.Powder.Count];
-        field.Powder.WriteParticles(loose);
-        if (layer.Present(flakes.AsSpan(0, flakeCount), loose)) SnowPresented?.Invoke();
-        else
+        layer = native;
+        native.Presented += () => SnowPresented?.Invoke();
+        native.PowderPresented += (surface, p) => PowderPresented?.Invoke(surface, p);
+        native.Failed += () =>
         {
+            if (closing || layer != native) return;
             ReleaseLayer();
             StartPhysics();
-        }
+        };
+        SetSparseRendering(handle, true);
+        field.Powder.Native = true;
+        snow.Present = PresentSnow;
     }
 
     private void UpdateScene(bool force, bool notifiedOnly = false)
     {
         if (closing) return;
+        deferredLayout = false;
         double now = clock.Elapsed.TotalSeconds;
         double elapsed = now - lastUpdate;
         var oldStack = survey.Windows;
-        bool dragging = notifiedOnly && dragWindow != 0;
-        nint active = dragging ? dragWindow : options.Snow ? SnowWindowSurvey.MovingOrForeground(out dragging) : 0;
+        bool dragging = notifiedOnly && dragWindow != 0 && !inferredDrag;
+        nint active = dragging ? dragWindow : options.Snow ? ReadActiveWindow(out dragging) : 0;
+        // MOVE/SIZE and the shell's foreground query can disagree briefly.
+        // Flipping between their HWNDs would repeatedly rebuild the survey
+        // and lose the displacement that should shake the snow loose.
+        if (!dragging && dragWindow != 0 && !inferredDrag && now < dragCheck)
+        {
+            active = dragWindow;
+            dragging = true;
+        }
         nint moved = options.Snow ? survey.Update(now, active, handle, playHandle, force, notifiedOnly) : 0;
+        if (dragWindow != 0)
+        {
+            if (dragging && active == dragWindow) inferredDrag = false;
+            if (moved == dragWindow) dragCheck = now + (inferredDrag ? .11 : .25);
+            else if (!notifiedOnly && now >= dragCheck && (!dragging || active != dragWindow)) EndDragTracking();
+        }
         if (notifiedOnly && ReferenceEquals(oldStack, survey.Windows)) return;
+        if (moved != 0) nextLayout = now + 1d / 75;
         lastUpdate = now;
-        bool pause = options.Snow && !options.InFullscreen && survey.Fullscreen;
+        bool pause = options.Snow && ((!options.InFullscreen && survey.Fullscreen) ||
+            options.AppFilter.Pauses(active, handle, options.ExcludedApps));
         bool showSnow = options.Snow && !pause;
         bool continuous = elapsed < .15 && !suspended && !force;
         if (pause != suspended)
@@ -359,18 +404,14 @@ internal sealed class DesktopEffectsWindow : Window
         }
         bool animate = showSnow && Motion.Enabled;
         if (!animate) EndDragTracking();
-        else if (dragging && dragWindow == 0) StartDragTracking(active);
+        else if (dragging && active != dragWindow) StartDragTracking(active);
         FollowWindows(showSnow);
         if (moving != animate || density != options.Density)
         {
             if (!animate) { StopPhysics(); ReleaseLayer(); }
-            else if (moving != true && DesktopSnowLayer.TryCreate(monitor, handle) is { } native)
-            {
-                layer = native;
-                field.Powder.Native = true;
-                snow.Present = PresentSnow;
-            }
-            if (!animate) field.Powder.Clear();
+            else if (moving != true && SnowFramePump.TryCreate(monitor, handle, field.Powder.Cloud, interval) is { } native)
+                UseNativeLayer(native);
+            if (!animate) { field.FinishRestores(); field.Powder.Clear(); }
             moving = animate;
             density = options.Density;
             snow.Configure(animate, true, density);
@@ -390,13 +431,34 @@ internal sealed class DesktopEffectsWindow : Window
                 ? MonitorService.PhysicalToLocal(new Point(p.X, p.Y), monitor) : null;
             double motionStep = Math.Clamp(now - lastMotion, 1d / 240, .05);
             if (moved != 0 || notifiedOnly) lastMotion = now;
+            if (survey.Restored.Count > 0 && animate && SystemParameters.MinimizeAnimation)
+            {
+                foreach (var hwnd in survey.Restored)
+                    if (hwnd != dragWindow && field.VisibleBank(hwnd) == null && survey.Edges.Exists(e => e.Handle == hwnd))
+                        field.SetRestoring(hwnd, true);
+            }
+            layer?.UpdateEdges(survey.Edges);
             field.Update(survey.Edges, Math.Min(elapsed, .2), options.Density,
                 continuous && animate ? moved : 0, continuous && !dragging && now - lastMotion > .1 ? cursor : null, next,
                 survey.Windows, independentMotion: animate, motionStep: motionStep);
             if (animate && (field.InMotion || field.Powder.Count > 0)) StartPhysics();
             cursor = next;
-            snow.LandingHeights = field.LandingHeights;
-            if (dragWindow != 0) dragStrip.Sync(dragWindow, handle);
+            if (!notifiedOnly) snow.LandingHeights = field.LandingHeights;
+            if (dragWindow != 0) dragStrip.Sync(dragWindow, playHandle != 0 ? playHandle : handle, refreshPixels: !notifiedOnly);
+            else if (animate && moved != 0 && field.VisibleBank(moved) is { Painted: true } bank &&
+                bank.Visual.Opacity == 1 && bank.Visual.Clip != Geometry.Empty)
+            {
+                // Custom title bars may never enter the OS move/size loop.
+                // Require two real translations, not duplicate notifications,
+                // a resize or the first appearance of a restored window.
+                if (dragCandidate == moved && now - candidateTime <= .10)
+                    StartDragTracking(moved, inferred: true);
+                else
+                {
+                    dragCandidate = moved;
+                    candidateTime = now;
+                }
+            }
         }
         else
         {
@@ -413,10 +475,9 @@ internal sealed class DesktopEffectsWindow : Window
     internal void ClearSnow()
     {
         dragStrip.Dispose();
-        bool erase = field.Powder.Native && field.Powder.Count > 0;
         StopPhysics();
         field.ClearSnow();
-        if (erase) FlushSnow();
+        layer?.ClearPowder();
     }
 
     private void BeginPlay()
@@ -429,7 +490,11 @@ internal sealed class DesktopEffectsWindow : Window
             AllowsTransparency = true, Background = null, ShowActivated = false, ShowInTaskbar = false,
             Topmost = true, Width = Width, Height = Height, Content = root, Tag = "snow-playfield"
         };
-        window.SourceInitialized += (_, _) => playHandle = new WindowInteropHelper(window).Handle;
+        window.SourceInitialized += (_, _) =>
+        {
+            playHandle = new WindowInteropHelper(window).Handle;
+            SetSparseRendering(playHandle, true);
+        };
         window.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { e.Handled = true; FinishPlay(); }

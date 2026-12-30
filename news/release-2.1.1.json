@@ -1,0 +1,52 @@
+{
+  "id": "desktoptools-2-1-1",
+  "kind": "news",
+  "title": {
+    "en": "Choose where it snows ❄️",
+    "ru": "Выберите, где будет идти снег ❄️",
+    "de": "Wo darf es schneien? ❄️",
+    "fr": "Choisissez où tombe la neige ❄️",
+    "es": "Elige dónde nieva ❄️",
+    "uk": "Виберіть, де падатиме сніг ❄️",
+    "zh": "选择在哪些屏幕上下雪 ❄️",
+    "pt": "Escolha onde vai nevar ❄️",
+    "ja": "雪を降らせる画面を選べます ❄️",
+    "pl": "Wybierz, gdzie ma padać śnieg ❄️",
+    "tr": "Karın nerede yağacağını seçin ❄️",
+    "it": "Scegli dove far nevicare ❄️"
+  },
+  "message": {
+    "en": "\nGet 2.1.1 in Settings → Updates. Open Effects → App exceptions to pause snow while you play or present. It keeps falling on your other displays.",
+    "ru": "\nОбновитесь до 2.1.1 в разделе «Настройки» → «Обновления». В меню «Эффекты» → «Исключения для приложений» добавьте игру или программу для презентаций. Снег остановится только на её мониторе, пока она активна.",
+    "de": "\nHol dir 2.1.1 unter „Einstellungen“ → „Updates“. Unter „Effekte“ → „App-Ausnahmen“ kannst du Spiele oder Präsentationsprogramme hinzufügen. Der Schnee pausiert nur auf dem Bildschirm mit der aktiven App.",
+    "fr": "\nInstallez la version 2.1.1 dans « Paramètres » → « Mises à jour ». Ouvrez « Effets » → « Exceptions par application » pour suspendre la neige pendant un jeu ou une présentation. Elle continue de tomber sur vos autres écrans.",
+    "es": "\nInstala la versión 2.1.1 en «Ajustes» → «Actualizaciones». Abre «Efectos» → «Excepciones por aplicación» para pausar la nieve mientras juegas o haces una presentación. Seguirá nevando en las demás pantallas.",
+    "uk": "\nОновіться до 2.1.1 у розділі «Налаштування» → «Оновлення». У меню «Ефекти» → «Винятки для програм» додайте гру або програму для презентацій. Поки вона активна, сніг падатиме лише на інших моніторах.",
+    "zh": "\n在“设置”→“更新”中升级至 2.1.1。打开“效果”→“应用例外”，添加游戏或演示应用。使用这些应用时，所在屏幕会暂停飘雪，其他屏幕不受影响。",
+    "pt": "\nInstale a versão 2.1.1 em “Configurações” → “Atualizações”. Abra “Efeitos” → “Exceções por aplicativo” para pausar a neve durante jogos ou apresentações. A neve continua caindo nos outros monitores.",
+    "ja": "\n「設定」→「更新」で 2.1.1 に更新できます。「効果」→「アプリの例外設定」でゲームやプレゼン用のアプリを追加すると、そのアプリがアクティブな間は、その画面だけ雪が止まります。",
+    "pl": "\nZainstaluj wersję 2.1.1 w menu „Ustawienia” → „Aktualizacje”. Otwórz „Efekty” → „Wyjątki dla aplikacji”, aby wstrzymać opady podczas gry lub prezentacji. Na pozostałych monitorach śnieg będzie padał dalej.",
+    "tr": "\n“Ayarlar” → “Güncellemeler” bölümünden 2.1.1’e geçin. “Efektler” → “Uygulama istisnaları” bölümüne bir oyun veya sunum uygulaması ekleyin. Uygulama etkinken kar yağışı yalnızca o ekranda durur.",
+    "it": "\nInstalla la versione 2.1.1 in “Impostazioni” → “Aggiornamenti”. Apri “Effetti” → “Eccezioni per le app” per sospendere la neve mentre giochi o fai una presentazione. Sugli altri schermi continuerà a nevicare."
+  },
+  "url": "https://github.com/vg2222/DesktopTools/releases/tag/v2.1.1",
+  "buttons": [
+    {
+      "label": {
+        "en": "Release notes",
+        "ru": "Что нового",
+        "de": "Versionshinweise",
+        "fr": "Notes de version",
+        "es": "Notas de la versión",
+        "uk": "Що нового",
+        "zh": "发行说明",
+        "pt": "Notas da versão",
+        "ja": "リリースノート",
+        "pl": "Informacje o wydaniu",
+        "tr": "Sürüm notları",
+        "it": "Note di rilascio"
+      },
+      "url": "https://github.com/vg2222/DesktopTools/releases/tag/v2.1.1"
+    }
+  ]
+}

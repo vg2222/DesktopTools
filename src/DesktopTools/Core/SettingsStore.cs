@@ -26,21 +26,18 @@ public sealed class SettingsStore
     public AppSettings Load()
     {
         RecoveryMessage = null; _futureSchema = false; _preservationFailed = false;
-        IsNew = !File.Exists(_path);
-        if (IsNew) return new();
+        IsNew = false;
         try
         {
-            var json = File.ReadAllText(_path);
+            var json = ReadPreferences();
             using var document = JsonDocument.Parse(json);
-            if (HasFutureVersion(document.RootElement))
+            var settings = ReadDocument(document.RootElement);
+            if (settings == null)
             {
                 _futureSchema = true;
                 RecoveryMessage = L.T("Preferences were created by a newer DesktopTools version. Defaults are in use; the original file will not be changed.");
                 return new();
             }
-            var settings = JsonSerializer.Deserialize<AppSettings>(json, Options) ?? throw new JsonException(L.T("Empty settings document."));
-            if (settings.Version < 1) throw new JsonException(L.T("Unsupported settings version."));
-            Validate(settings);
             // Upgrades can be launched manually after installation. A clean install
             // may already have the installer's language-only settings file.
             if ((settings.SetupExperienceVersion > 0 || settings.Setup.Status != SetupStatus.NotStarted) &&
@@ -50,6 +47,11 @@ public sealed class SettingsStore
                 NewYear.QueueOffer(settings, DateTime.Now);
             }
             return settings;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            IsNew = true;
+            return new();
         }
         catch (JsonException)
         {
@@ -68,15 +70,39 @@ public sealed class SettingsStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // A later autosave must never replace preferences we did not get to read.
+            _preservationFailed = true;
             RecoveryMessage = L.T("Preferences could not be read: ") + ex.Message;
             return new();
+        }
+    }
+
+    // Future schemas are opaque. Preserve them without trying to interpret fields from a newer release.
+    internal static AppSettings? ReadDocument(JsonElement root)
+    {
+        if (HasFutureVersion(root)) return null;
+        var settings = root.Deserialize<AppSettings>(Options) ?? throw new JsonException(L.T("Empty settings document."));
+        if (settings.Version < 1) throw new JsonException(L.T("Unsupported settings version."));
+        Validate(settings);
+        return settings;
+    }
+
+    private string ReadPreferences()
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return File.ReadAllText(_path); }
+            catch (IOException ex) when (attempt < 3 && (ex.HResult & 0xFFFF) is 32 or 33)
+            {
+                System.Threading.Thread.Sleep(10 << attempt);
+            }
         }
     }
 
     public void Save(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        if (_preservationFailed) throw new InvalidOperationException(L.T("Cannot save until the damaged preferences have been safely recovered. Restart DesktopTools after releasing the file."));
+        if (_preservationFailed) throw new InvalidOperationException(L.T("Saving is disabled to protect your preferences. Close the file and restart DesktopTools."));
         if (_futureSchema || settings.Version > 1) throw new InvalidOperationException(L.T("Cannot overwrite preferences from a newer DesktopTools version."));
         Validate(settings);
         Directory.CreateDirectory(_directory);
@@ -121,6 +147,7 @@ public sealed class SettingsStore
     public static void Validate(AppSettings s)
     {
         s.DesktopSnowDensity = Math.Clamp(s.DesktopSnowDensity, 20, 200);
+        s.SnowExcludedApps = SnowAppNames.Normalize(s.SnowExcludedApps);
         s.DesktopSnowPlay &= s.DesktopSnow;
         if (!s.DesktopWinterCountdown) s.WinterCountdownMonitor = null;
         s.WinterEffectsPending &= s.NewYearTheme && !s.WinterEffectsIntroduced;

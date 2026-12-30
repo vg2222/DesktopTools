@@ -8,6 +8,9 @@ namespace DesktopTools.Native;
 internal sealed class SnowWindowSurvey(MonitorInfo monitor)
 {
     internal readonly record struct Frame(nint Handle, Rect Bounds, bool Collects = true, double Corner = 8);
+    internal static bool SupportsBank(Frame frame, double width, double height) =>
+        frame.Collects && frame.Bounds.Width >= 80 && frame.Bounds.Height >= 40 &&
+        frame.Bounds.Top >= 3 && frame.Bounds.Top < height && frame.Bounds.Right > 0 && frame.Bounds.Left < width;
     internal readonly record struct Edge(Frame Window, double Left, double Right)
     {
         internal nint Handle => Window.Handle;
@@ -19,8 +22,7 @@ internal sealed class SnowWindowSurvey(MonitorInfo monitor)
     private readonly List<Frame> frames = new(24);
     private readonly char[] name = new char[128];
     private nint foreground;
-    private nint outside;
-    private NativeMethods.Rect outsideRect;
+    private readonly Dictionary<nint, NativeMethods.Rect> outside = [];
     private nint anchoredWindow;
     private NativeMethods.Rect dragRaw, dragInsets;
     private static bool SameSize(NativeMethods.Rect a, NativeMethods.Rect b) =>
@@ -30,36 +32,39 @@ internal sealed class SnowWindowSurvey(MonitorInfo monitor)
     private readonly NativeMethods.Rect[] positions = new NativeMethods.Rect[FrameLimit];
     private readonly Dictionary<nint, int> indices = new(FrameLimit);
     private ulong pending;
-    private double nextRead;
-    private readonly Dictionary<nint, double> transitioning = [];
+    private double nextRead, nextReconcile;
+    private bool visibilityChanged;
+    private readonly HashSet<nint> minimized = [];
     private bool transitionChanged;
-    private double nextTransition = double.PositiveInfinity;
+    internal List<nint> Restored { get; } = [];
     internal List<Edge> Edges { get; private set; } = [];
     // Keep the entire front-to-back stack. A covered window can still support
     // a snowman whose head rises above the foreground window.
     internal Frame[] Windows { get; private set; } = [];
     internal bool Fullscreen => tracked >= 0 && CoversMonitor(frames[tracked].Bounds, width, height);
 
-    // The shell animates a compositor thumbnail while the real HWND already
-    // has its destination bounds. Detach the shelf, keeping its local profile
-    // and resting figures cached until the live frame is visible again.
-    internal void MinimizeChanged(nint hwnd, bool minimizing, double now, bool animate)
+    // Keep animation state separate from occlusion. A restored HWND must
+    // already mask rear snow on the very first survey, even during its fade.
+    internal bool MinimizeChanged(nint hwnd, bool minimizing)
     {
+        bool known = indices.ContainsKey(hwnd) || minimized.Contains(hwnd);
+        if (!known && (minimizing || !NativeMethods.GetWindowRect(hwnd, out var raw) || !OnDisplay(raw)))
+            return false;
         transitionChanged = true;
-        if (!animate)
-        {
-            transitioning.Remove(hwnd);
-            return;
-        }
-        double until = now + (minimizing ? .30 : .22);
-        transitioning[hwnd] = until;
-        nextTransition = Math.Min(nextTransition, until);
+        if (minimizing || !indices.ContainsKey(hwnd)) RememberMinimized(hwnd);
+        return true;
+    }
+
+    private void RememberMinimized(nint hwnd)
+    {
+        if (minimized.Count >= FrameLimit * 2) minimized.Clear();
+        minimized.Add(hwnd);
     }
 
     internal void BeginDrag(nint hwnd)
     {
         // A live drag wins if the user grabs a restoring title bar immediately.
-        if (transitioning.Remove(hwnd)) transitionChanged = true;
+        if (minimized.Remove(hwnd)) transitionChanged = true;
         anchoredWindow = 0;
         if (!indices.TryGetValue(hwnd, out int index)) return;
         var box = frames[index].Bounds;
@@ -82,20 +87,6 @@ internal sealed class SnowWindowSurvey(MonitorInfo monitor)
         if (!indices.TryGetValue(hwnd, out int index)) return false;
         raw = positions[index];
         return true;
-    }
-
-    private bool RefreshTransitions(double now)
-    {
-        bool refresh = transitionChanged;
-        transitionChanged = false;
-        if (now < nextTransition) return refresh;
-        nextTransition = double.PositiveInfinity;
-        foreach (var (hwnd, until) in transitioning)
-        {
-            if (until <= now) { transitioning.Remove(hwnd); refresh = true; }
-            else nextTransition = Math.Min(nextTransition, until);
-        }
-        return refresh;
     }
 
     internal bool TryBottomInset(nint overlay, out double inset)
@@ -148,11 +139,16 @@ internal sealed class SnowWindowSurvey(MonitorInfo monitor)
     {
         frame = default;
         raw = default;
-        if (transitioning.ContainsKey(hwnd) || !NativeMethods.IsWindowVisible(hwnd) || NativeMethods.IsIconic(hwnd)) return false;
+        if (!NativeMethods.IsWindowVisible(hwnd) || NativeMethods.IsIconic(hwnd)) return false;
         long extended = NativeMethods.GetWindowLongPtr(hwnd, -20).ToInt64();
         if ((extended & 0x20) != 0) return false;
-        if (NativeMethods.DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return false;
         if (!NativeMethods.GetWindowRect(hwnd, out raw)) return false;
+        if (!OnDisplay(raw))
+        {
+            RememberOutside(hwnd, raw);
+            return false;
+        }
+        if (NativeMethods.DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return false;
         if (DwmGetWindowAttribute(hwnd, 9, out var r, Marshal.SizeOf<NativeMethods.Rect>()) != 0) r = raw;
         // DWM may still be displaying an earlier drag sample. Never use its
         // absolute location as the baseline for subsequent Win32 deltas.
@@ -166,7 +162,7 @@ internal sealed class SnowWindowSurvey(MonitorInfo monitor)
         if (r.Right <= r.Left || r.Bottom <= r.Top) return false;
         if (!OnDisplay(r))
         {
-            if (hwnd == foreground) { outsideRect = raw; outside = hwnd; }
+            RememberOutside(hwnd, raw);
             return false;
         }
         int length = NativeMethods.GetClassName(hwnd, name, name.Length);
@@ -195,9 +191,16 @@ internal sealed class SnowWindowSurvey(MonitorInfo monitor)
     private bool OnDisplay(NativeMethods.Rect r) => r.Right > monitor.Bounds.Left && r.Left < monitor.Bounds.Right &&
         r.Bottom > monitor.Bounds.Top && r.Top < monitor.Bounds.Bottom;
 
+    // A non-activating move or restore can bring a background frame across
+    // the display seam without ever switching foreground.
+    private void RememberOutside(nint hwnd, NativeMethods.Rect raw)
+    {
+        if (outside.Count < FrameLimit * 2 || hwnd == foreground) outside[hwnd] = raw;
+    }
+
     // A maximized neighbour's invisible resize border can cross the monitor
     // seam even while the actual window is fully on the other display.
-    private bool Entering(nint hwnd) => outside != 0 && hwnd == outside &&
+    private bool Entering(nint hwnd) => outside.TryGetValue(hwnd, out var outsideRect) &&
         NativeMethods.GetWindowRect(hwnd, out var r) && OnDisplay(r) &&
         (r.Left != outsideRect.Left || r.Top != outsideRect.Top || r.Right != outsideRect.Right || r.Bottom != outsideRect.Bottom);
 
@@ -205,27 +208,59 @@ internal sealed class SnowWindowSurvey(MonitorInfo monitor)
     // Collapse them by index and read the newest rectangle when the UI is ready.
     internal bool MarkMoved(nint hwnd)
     {
-        if (hwnd == outside) return Entering(hwnd);
-        if (!indices.TryGetValue(hwnd, out int index)) return false;
+        if (!indices.TryGetValue(hwnd, out int index))
+        {
+            if (Entering(hwnd))
+            {
+                visibilityChanged = true;
+                return true;
+            }
+            // A restore signal can precede the first non-iconic bounds.
+            if (!minimized.Contains(hwnd) || NativeMethods.IsIconic(hwnd) ||
+                !NativeMethods.GetWindowRect(hwnd, out var raw) || !OnDisplay(raw)) return false;
+            transitionChanged = true;
+            return true;
+        }
         pending |= 1UL << index;
         return true;
     }
 
-    // Track all occluders, including inactive windows and popups. On the regular
-    // snowfall tick also reconcile windows which suppress location notifications.
+    internal bool MarkVisibility(nint hwnd, bool shown)
+    {
+        if (!shown && minimized.Contains(hwnd) && !NativeMethods.IsWindow(hwnd)) minimized.Remove(hwnd);
+        if (visibilityChanged) return false;
+        // Ignore child controls, click-through overlays (including our own
+        // native surfaces) and windows belonging entirely to another display.
+        if (!indices.ContainsKey(hwnd) && (!shown ||
+            (NativeMethods.GetWindowLongPtr(hwnd, -16).ToInt64() & 0x40000000) != 0 ||
+            (NativeMethods.GetWindowLongPtr(hwnd, -20).ToInt64() & 0x20) != 0 ||
+            !NativeMethods.GetWindowRect(hwnd, out var raw) || !OnDisplay(raw))) return false;
+        visibilityChanged = true;
+        return true;
+    }
+
+    // Sample the active HWND on each tick. With working notifications, only
+    // poll the entire stack periodically to catch missed background moves.
     internal nint Update(double now, nint active, nint overlay, nint play, bool force = false, bool notifiedOnly = false)
     {
+        Restored.Clear();
         bool switched = active != foreground;
         bool entering = Entering(active);
-        bool transition = RefreshTransitions(now);
+        bool transition = transitionChanged;
+        transitionChanged = false;
+        force |= visibilityChanged;
+        visibilityChanged = false;
         bool refresh = force || switched || entering || transition || now >= nextRead;
         bool geometryChanged = false;
         nint moving = 0;
         ulong dirty = pending;
         pending = 0;
-        for (int i = 0; i < frames.Count && !switched && !transition; i++)
+        bool pollAll = !notifiedOnly && (overlay == 0 || !SnowWindowFollower.TrackingLocations || now >= nextReconcile);
+        if (pollAll) nextReconcile = now + .12;
+        if (!notifiedOnly && tracked >= 0) dirty |= 1UL << tracked;
+        for (int i = 0; i < frames.Count && !switched && !transition && !force; i++)
         {
-            if (notifiedOnly && (dirty & (1UL << i)) == 0) continue;
+            if (!pollAll && (dirty & (1UL << i)) == 0) continue;
             var current = frames[i];
             if (NativeMethods.IsIconic(current.Handle) || !NativeMethods.GetWindowRect(current.Handle, out var next))
             {
@@ -266,7 +301,7 @@ internal sealed class SnowWindowSurvey(MonitorInfo monitor)
             // A second pass after the switcher's transition catches its final z-order.
             nextRead = now + (switched || transition ? .1 : .45);
             tracked = -1;
-            outside = 0;
+            outside.Clear();
             frames.Clear();
             indices.Clear();
             pending = 0;
@@ -278,11 +313,19 @@ internal sealed class SnowWindowSurvey(MonitorInfo monitor)
                 if (hwnd != overlay && hwnd != play && TryFrame(hwnd, aboveSnow, out var frame, out positions[frames.Count]))
                 {
                     if (hwnd == foreground) tracked = frames.Count;
+                    if (minimized.Remove(hwnd)) Restored.Add(hwnd);
                     indices.Add(hwnd, frames.Count);
                     frames.Add(frame);
                 }
                 return frames.Count < FrameLimit;
             }, 0);
+            // Foreground, position and minimize notifications arrive on
+            // different queues. Remember the actual disappearance even if
+            // this survey ran before MINIMIZESTART or MINIMIZEEND. Only
+            // query missing HWNDs, never the whole desktop on a drag tick.
+            foreach (var previous in Windows)
+                if (!indices.ContainsKey(previous.Handle) && NativeMethods.IsIconic(previous.Handle))
+                    RememberMinimized(previous.Handle);
         }
         if ((refresh || geometryChanged) && !frames.SequenceEqual(Windows))
         {
@@ -301,7 +344,7 @@ internal sealed class SnowWindowSurvey(MonitorInfo monitor)
         {
             var frame = frames[i];
             var box = frame.Bounds;
-            if (!frame.Collects || box.Width < 80 || box.Height < 40 || box.Top < 3 || box.Top >= height) continue;
+            if (!SupportsBank(frame, width, height)) continue;
             double left = Math.Max(0, box.Left), right = Math.Min(width, box.Right);
             while (right > left)
             {
@@ -309,7 +352,10 @@ internal sealed class SnowWindowSurvey(MonitorInfo monitor)
                 for (int j = 0; j < i; j++)
                 {
                     var above = frames[j].Bounds;
-                    if (above.Top > box.Top + 1 || above.Bottom < box.Top - 16 || above.Right <= left || above.Left >= end) continue;
+                    // This is the contact line for physics, not a 16-DIP
+                    // rectangular cut through every layer of the drawing.
+                    if (above.Bottom <= box.Top || above.Right <= left || above.Left >= end ||
+                        above.Top > box.Top) continue;
                     end = Math.Max(left, above.Left);
                     resume = above.Right;
                 }

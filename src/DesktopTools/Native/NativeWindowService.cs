@@ -210,25 +210,30 @@ public static class NativeWindowService
         return new WindowDescription(app, title);
     }
 
-    private static string DescribeProcess(uint processId, out string exeName)
+    internal static string ProcessImagePath(uint processId)
     {
-        exeName = "";
         IntPtr process = NativeMethods.OpenProcess(0x1000, false, processId); // PROCESS_QUERY_LIMITED_INFORMATION works for elevated processes too
         if (process == IntPtr.Zero) return "";
         try
         {
             var buffer = new char[1024]; uint size = (uint)buffer.Length;
             if (!NativeMethods.QueryFullProcessImageName(process, 0, buffer, ref size)) return "";
-            string path = new(buffer, 0, (int)size);
-            exeName = Path.GetFileNameWithoutExtension(path);
-            try
-            {
-                string? description = FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim();
-                if (!string.IsNullOrEmpty(description)) return description;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
-            return exeName;
+            return new string(buffer, 0, (int)size);
         }
         finally { NativeMethods.CloseHandle(process); }
+    }
+
+    private static string DescribeProcess(uint processId, out string exeName)
+    {
+        string path = ProcessImagePath(processId);
+        exeName = Path.GetFileNameWithoutExtension(path);
+        if (path.Length == 0) return "";
+        try
+        {
+            string? description = FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim();
+            if (!string.IsNullOrEmpty(description)) return description;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+        return exeName;
     }
 }

@@ -25,6 +25,19 @@ internal static class ScreenshotSaveChecks
         image.Freeze(); capture.SetValue(controller, image);
         var directory = Path.GetFullPath("save-notification-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
+        string previous = Path.Combine(directory, "previous.png");
+        File.WriteAllText(previous, "previous content");
+        var host = new Window { ShowInTaskbar = false };
+        try
+        {
+            bool? Replace(Microsoft.Win32.SaveFileDialog dialog, Window _) { dialog.FileName = previous; return true; }
+            if (controller.TrySaveImage(new BitmapImage(), host, Replace) || File.ReadAllText(previous) != "previous content")
+                throw new Exception("A failed PNG encode destroyed the previous file");
+            if (!controller.TrySaveImage(image, host, Replace) || File.ReadAllBytes(previous)[0] != 0x89 ||
+                Directory.GetFiles(directory).Length != 1)
+                throw new Exception("PNG replacement failed or left a temporary file");
+        }
+        finally { host.Close(); }
         foreach (bool save in new[] { false, true })
         {
             var notice = new NotificationWindow("Screenshot ready", NotificationKind.Info);

@@ -1,3 +1,4 @@
+using DesktopTools.Core;
 using DesktopTools.Localization;
 using System.Windows;
 using System.Windows.Automation;
@@ -422,10 +423,10 @@ public sealed class QrCodeWindow : ToolWorkspaceWindow
 
     private void SavePng()
     {
-        if (png is null) return;
+        if (png is not { } image) return;
         var dialog = new Microsoft.Win32.SaveFileDialog { Filter = L.T("PNG image (*.png)|*.png"), DefaultExt = ".png", AddExtension = true, FileName = ExportFileName() };
         if (dialog.ShowDialog(WorkspaceOwner) != true) return;
-        try { File.WriteAllBytes(dialog.FileName, png); status.Text = L.T("QR image saved."); Motion.Transition(status); }
+        try { FileExport.Write(dialog.FileName, stream => stream.Write(image), overwrite: true); status.Text = L.T("QR image saved."); Motion.Transition(status); }
         catch (Exception ex) { status.Text = L.F($"Could not save image: {ex.Message}"); report(status.Text); }
     }
 }

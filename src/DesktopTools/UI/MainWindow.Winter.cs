@@ -30,6 +30,7 @@ internal sealed partial class MainWindow
         winterOptions.Countdown = saved.DesktopWinterCountdown;
         winterOptions.CountdownMonitor = saved.WinterCountdownMonitor;
         winterOptions.InFullscreen = saved.SnowInFullscreen;
+        winterOptions.ExcludedApps = saved.SnowExcludedApps;
         if (winterOptions.Active) ShowDesktopEffects();
         Dispatcher.InvokeAsync(TryIntroduceWinterEffects, DispatcherPriority.ApplicationIdle);
     }

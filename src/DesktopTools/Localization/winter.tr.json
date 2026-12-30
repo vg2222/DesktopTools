@@ -1,4 +1,12 @@
 {
+  "App exceptions": "Uygulama istisnaları",
+  "Manage": "Yönet",
+  "While an excluded app is active, snow pauses on its display, even in fullscreen.": "Hariç tutulan bir uygulama etkinken tam ekran modunda bile bulunduğu ekranda kar yağışı duraklar.",
+  "Search or enter an .exe name": ".exe adı girin veya arayın",
+  "Add": "Ekle",
+  "Excluded apps": "Hariç tutulan uygulamalar",
+  "Running apps": "Çalışan uygulamalar",
+  "No apps excluded": "Hariç tutulan uygulama yok",
   "Turn on snowfall here. Your choices are saved for next time.": "Kar yağışını buradan açın. Seçimleriniz sonraki açılışta hatırlanır.",
   "Countdown to {0}": "{0} yılına kalan süre",
   "Brush snow aside with the pointer or shake a window to knock it off.": "Karı imleçle yana itin veya dökmek için pencereyi sallayın.",

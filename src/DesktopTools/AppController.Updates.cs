@@ -83,11 +83,17 @@ internal sealed partial class AppController
     internal void AcceptUpdate(GitHubRelease? release, bool manual)
     {
         if (release == null || !GitHubReleaseClient.IsNewer(release.Version, CurrentVersion))
-        { AvailableUpdate = null; UpdateStatus = L.T(release == null ? "No public release is available yet." : "DesktopTools is up to date."); }
+        {
+            AvailableUpdate = null;
+            notifiedUpdate = null;
+            if (!DownloadingUpdate && updateNotice?.Kind != NotificationKind.Error) DismissUpdateOffer();
+            UpdateStatus = L.T(release == null ? "No public release is available yet." : "DesktopTools is up to date.");
+        }
         else
         {
+            bool confirmingSameVersion = updatePromptOpen && AvailableUpdate?.Version == release.Version;
             AvailableUpdate = release; UpdateStatus = L.T(SafeSecurityReleaseAvailable ? "Security update available" : "Update available") + " · " + release.Version;
-            if (manual || notifiedUpdate != release.Version)
+            if (!confirmingSameVersion && (manual || notifiedUpdate != release.Version))
             {
                 notifiedUpdate = release.Version;
                 if (ActiveSecurityAlert == null || SafeSecurityReleaseAvailable) ShowUpdateNotice();
@@ -96,9 +102,17 @@ internal sealed partial class AppController
         NotifySecurityIfNeeded();
         UpdateChanged?.Invoke();
     }
+    private void DismissUpdateOffer()
+    {
+        // Closing may animate. A replacement must not inherit the previous confirmation state.
+        var old = updateNotice;
+        updateNotice = null;
+        updatePromptOpen = false;
+        old?.Close();
+    }
     private void ShowUpdateNotice()
     {
-        updateNotice?.Close();
+        DismissUpdateOffer();
         bool emergency = SafeSecurityReleaseAvailable && !IsSecuritySnoozed(ActiveSecurityAlert);
         var alert = ActiveSecurityAlert;
         string message = UpdateOfferMessage(emergency, alert?.LocalMessage);
@@ -198,7 +212,7 @@ internal sealed partial class AppController
             // Do not close a capture selection/dialog or interrupt a native recording during finalization.
             if (IsBusy) throw new InvalidOperationException(L.T("Finish the current capture or dialog, then try updating again."));
             using var documents = Extras.TextDocumentWindow.ReviewShutdown();
-            if (documents == null)
+            if (documents == null || !TrySaveNotes())
             {
                 UpdateStatus = L.T(SafeSecurityReleaseAvailable ? "Security update available" : "Update available") + " · " + release.Version;
                 UpdateDownloadProgress = 0;
@@ -222,6 +236,7 @@ internal sealed partial class AppController
                 if (process.HasExited || DateTime.UtcNow >= deadline) throw new InvalidOperationException(L.T("Setup could not prepare the update. DesktopTools is still running."));
                 await Task.Delay(100, updateLifetime.Token);
             }
+            if (!TrySaveNotes()) throw new InvalidOperationException(L.T("Could not save your changes"));
             documents.Shutdown();
         }
         catch (OperationCanceledException) when (disposed) { }

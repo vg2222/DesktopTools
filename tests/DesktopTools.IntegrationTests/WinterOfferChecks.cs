@@ -258,15 +258,23 @@ internal static class WinterOfferChecks
             throw new Exception("Falling snow must stay visible, click-through, topmost and non-activating");
         async Task MeasureSnow(string name, int ms)
         {
-            var times = overlays.Select(_ => new List<double>()).ToArray();
+            var times = overlays.Select(_ => new System.Collections.Concurrent.ConcurrentQueue<double>()).ToArray();
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            var cpu = process.TotalProcessorTime;
+            long allocated = GC.GetTotalAllocatedBytes();
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var handlers = times.Select(list => (Action)(() => list.Add(watch.Elapsed.TotalMilliseconds))).ToArray();
+            var handlers = times.Select(list => (Action)(() => list.Enqueue(watch.Elapsed.TotalMilliseconds))).ToArray();
             for (int i = 0; i < overlays.Length; i++) overlays[i].SnowPresented += handlers[i];
             try { await Task.Delay(ms); }
             finally { for (int i = 0; i < overlays.Length; i++) overlays[i].SnowPresented -= handlers[i]; }
+            double elapsed = watch.Elapsed.TotalSeconds;
+            double cpuPercent = (process.TotalProcessorTime - cpu).TotalSeconds * 100 / (Environment.ProcessorCount * elapsed);
+            Console.WriteLine($"{name} test process across {Environment.ProcessorCount} logical CPUs: {cpuPercent:F2}% CPU, " +
+                $"{(GC.GetTotalAllocatedBytes() - allocated) / elapsed / 1024:F0} KiB/s allocated");
             for (int i = 0; i < times.Length; i++)
             {
-                var gaps = times[i].Zip(times[i].Skip(1), (a, b) => b - a).Order().ToArray();
+                var samples = times[i].ToArray();
+                var gaps = samples.Zip(samples.Skip(1), (a, b) => b - a).Order().ToArray();
                 if (gaps.Length < ms / 110) throw new Exception($"Snow stopped presenting on display {i}");
                 Console.WriteLine($"{name} display {i}: {gaps.Length} intervals, median {gaps[gaps.Length/2]:F1} ms, p95 {gaps[(int)(gaps.Length*.95)]:F1} ms, max {gaps[^1]:F1} ms");
             }
@@ -276,7 +284,9 @@ internal static class WinterOfferChecks
         if (Walk(play).OfType<Button>().Any() || Walk(play).OfType<SnowToys>().Single().Count != 0)
             throw new Exception("Play should start with real banks and no toolbar or prebuilt figures");
         var playground = Walk(play).OfType<SnowPlayfield>().Single();
-        if (Motion.Enabled) await SnowMotionChecks.VerifyRestoreAsync(playground, overlay);
+        if (Motion.Enabled) await SnowMotionChecks.VerifyRestoreAsync(playground, overlay,
+            plays.ToDictionary(MonitorService.GetForWindow, w => Walk(w).OfType<SnowPlayfield>().Single()));
+        if (Motion.Enabled) await SnowRestoreChecks.CheckOverlapAsync(playground, overlay);
         var toys = Walk(play).OfType<SnowToys>().Single();
         var floor = toys.Floor;
         // The real desktop may be completely covered. Give this input test a

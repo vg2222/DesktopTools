@@ -67,6 +67,21 @@ internal static class LocalizationChecks
                             if (right.Length < 4 || right.Max() - right.Min() > 1)
                                 throw new Exception("Misaligned winter switches: " + language + "/" + theme);
                             Render(main, $"winter-{language}-{theme}");
+                            // Only synthetic process names may appear in the saved previews.
+                            var normal = menu.Child;
+                            menu.Height = 552;
+                            menu.Child = new SnowExceptionsView(["Game.exe", "Editor.exe"],
+                                [new("Browser.exe", 1), new("Music.exe", 1), new("Notes.exe", 1), new("Player.exe", 1)], _ => true, () => { });
+                            main.UpdateLayout();
+                            var entry = Descendants(menu).OfType<TextBox>().Single(b => Equals(b.Tag, "snow-app-name"));
+                            var hint = Descendants(menu).OfType<TextBlock>().Single(t => t.Text == L.T("Search or enter an .exe name"));
+                            if (hint.ActualHeight > entry.ActualHeight || entry.ActualWidth < 140 ||
+                                language != "en" && L.T("App exceptions") == "App exceptions")
+                                throw new Exception($"App exceptions do not fit in {language}/{theme}");
+                            Render(main, $"snow-apps-{language}-{theme}");
+                            menu.Child = normal;
+                            menu.Height = double.NaN;
+                            main.UpdateLayout();
                             if (language == "en" && theme == "Light")
                             {
                                 var weather = Descendants(main).OfType<CheckBox>().Single(c => c.Tag as string == "winter-snow");

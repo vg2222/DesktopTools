@@ -65,8 +65,8 @@ public partial class App : Application
         var document = DocumentActivation.Parse(e.Args);
         if (!smoke)
         {
-            mutex = new Mutex(true, "Local\\DesktopTools.App", out bool first);
-            if (!first)
+            mutex = ApplicationInstance.TryReserve();
+            if (mutex == null)
             {
                 if (document != null)
                 {

@@ -19,19 +19,20 @@ internal sealed class Snowfall : FrameworkElement
     // Windows timer rounding to every interval. Keep a periodic deadline and
     // coalesce missed ticks instead of replaying them after a busy frame.
     internal sealed class FrameClock(Dispatcher dispatcher, int intervalMs = 30,
-        DispatcherPriority priority = DispatcherPriority.Render)
+        DispatcherPriority priority = DispatcherPriority.Render, Func<Action, IDisposable?>? schedule = null)
     {
         private int pending;
         internal event Action? Tick;
         internal bool IsEnabled => periodic != null;
         internal bool HasSubscribers => Tick != null;
 
-        private System.Threading.Timer? periodic;
+        private IDisposable? periodic;
         internal void Start()
         {
             if (IsEnabled || dispatcher.HasShutdownStarted) return;
             dispatcher.ShutdownStarted += Shutdown;
-            periodic = new System.Threading.Timer(Queue, null, intervalMs, intervalMs);
+            periodic = schedule?.Invoke(() => Queue(null)) ??
+                new System.Threading.Timer(Queue, null, intervalMs, intervalMs);
         }
 
         private void Shutdown(object? sender, EventArgs e) => Stop();

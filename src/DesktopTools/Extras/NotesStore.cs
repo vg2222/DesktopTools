@@ -27,6 +27,7 @@ public sealed class NotesStore
     public const int MaximumNotes = 100;
     public const int MaximumTitleLength = 120;
     public const int MaximumBodyLength = 50000;
+    internal const int MaximumFileBytes = 32 * 1024 * 1024;
     private readonly string directory;
     private readonly string path;
     private bool writable;
@@ -45,22 +46,19 @@ public sealed class NotesStore
     {
         writable = false;
         RecoveryMessage = null;
-        if (!File.Exists(path)) { writable = true; return new(); }
         try
         {
-            if (new FileInfo(path).Length > 32 * 1024 * 1024) throw new JsonException(L.T("Notes file exceeds the supported size."));
+            if (new FileInfo(path).Length > MaximumFileBytes) throw new JsonException(L.T("Notes file exceeds the supported size."));
             var json = File.ReadAllText(path);
             using var parsed = JsonDocument.Parse(json);
-            if (parsed.RootElement.ValueKind == JsonValueKind.Object && parsed.RootElement.TryGetProperty("Version", out var version) && version.ValueKind == JsonValueKind.Number && version.TryGetInt64(out var number) && number > 1)
+            var notes = ReadDocument(parsed.RootElement);
+            if (notes == null)
             { RecoveryMessage = L.T("Notes were saved by a newer version. The original file is unchanged; saving is disabled."); return new(); }
-            if (parsed.RootElement.ValueKind != JsonValueKind.Object || !parsed.RootElement.TryGetProperty("Version", out _) || !parsed.RootElement.TryGetProperty("Notes", out _))
-                throw new JsonException(L.T("Missing notes document fields."));
-            var document = JsonSerializer.Deserialize<Document>(json) ?? throw new JsonException(L.T("Empty notes document."));
-            if (document.Version != 1 || document.Notes == null) throw new JsonException(L.T("Invalid notes document."));
-            try { Validate(document.Notes); } catch (ArgumentException ex) { throw new JsonException(ex.Message, ex); }
             writable = true;
-            return document.Notes;
+            return notes;
         }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        { writable = true; return new(); }
         catch (JsonException)
         {
             string backup = Path.Combine(directory, $"notes.damaged-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.json");
@@ -70,6 +68,21 @@ public sealed class NotesStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { RecoveryMessage = L.F($"Notes could not be read; saving is disabled. {ex.Message}"); return new(); }
+    }
+
+    // The archive reader can check a collection without opening, moving or repairing any local files.
+    internal static List<FloatingNote>? ReadDocument(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Version", out var version))
+            throw new JsonException(L.T("Missing notes document fields."));
+        if (version.ValueKind == JsonValueKind.Number && version.TryGetInt64(out var number) && number > 1) return null;
+        if (!root.TryGetProperty("Notes", out var entries) || entries.ValueKind != JsonValueKind.Array || entries.GetArrayLength() > MaximumNotes)
+            throw new JsonException(L.T("Invalid notes document."));
+        var document = root.Deserialize<Document>() ?? throw new JsonException(L.T("Empty notes document."));
+        if (document.Version != 1 || document.Notes == null) throw new JsonException(L.T("Invalid notes document."));
+        try { Validate(document.Notes); }
+        catch (ArgumentException ex) { throw new JsonException(ex.Message, ex); }
+        return document.Notes;
     }
     public void Save(IReadOnlyCollection<FloatingNote> notes)
     {

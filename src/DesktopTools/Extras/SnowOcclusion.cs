@@ -58,7 +58,7 @@ internal static class SnowOcclusion
             if (frame.Handle == support) break;
             Rect box = frame.Bounds;
             box.Offset(-origin.X, -origin.Y);
-            if (!box.IntersectsWith(exposed)) continue;
+            if (box.Left >= exposed.Right || box.Right <= exposed.Left || box.Bottom <= exposed.Top || box.Top >= exposed.Bottom) continue;
             double radius = Corner(frame, Rect.Offset(exposed, (Vector)origin));
             if (radius > 0)
             {

@@ -1,4 +1,12 @@
 {
+  "App exceptions": "Винятки для програм",
+  "Manage": "Налаштувати",
+  "While an excluded app is active, snow pauses on its display, even in fullscreen.": "Поки програма зі списку активна, сніг на її екрані призупиняється навіть у повноекранному режимі.",
+  "Search or enter an .exe name": "Пошук або назва .exe-файлу",
+  "Add": "Додати",
+  "Excluded apps": "Винятки",
+  "Running apps": "Запущені програми",
+  "No apps excluded": "Список винятків порожній",
   "Turn on snowfall here. Your choices are saved for next time.": "Увімкніть снігопад тут. Ваші налаштування збережуться до наступного запуску.",
   "Countdown to {0}": "До {0} року",
   "Brush snow aside with the pointer or shake a window to knock it off.": "Зсувайте сніг курсором або струсіть його з вікна різким рухом.",

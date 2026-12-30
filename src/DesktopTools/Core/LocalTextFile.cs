@@ -17,7 +17,7 @@ internal sealed class LocalTextFile
 
     internal static bool IsSupported(string path)
     {
-        if (!Path.IsPathFullyQualified(path) || !char.IsAsciiLetter(path[0]) || path[1] != ':' ||
+        if (path.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || !Path.IsPathFullyQualified(path) || !char.IsAsciiLetter(path[0]) || path[1] != ':' ||
             path.AsSpan(2).Contains(':') || Path.GetExtension(path).ToLowerInvariant() is not (".txt" or ".md" or ".log"))
             return false;
         if (new DriveInfo(path[..3]).DriveType is not (DriveType.Fixed or DriveType.Removable)) return false;
@@ -73,6 +73,7 @@ internal sealed class LocalTextFile
     internal static LocalTextFile Read(string path)
     {
         if (!IsSupported(path)) throw new InvalidDataException();
+        path = Path.GetFullPath(path);
         var file = new LocalTextFile { FileName = path, original = ReadBytes(path) };
         foreach (var encoding in new Encoding[] { new UTF8Encoding(true, true),
             new UnicodeEncoding(false, true, true), new UnicodeEncoding(true, true, true) })
@@ -95,11 +96,11 @@ internal sealed class LocalTextFile
     internal void Save(string path, string text)
     {
         if (!IsSupported(path) || text.Contains('\0') || text.Length > MaxBytes * 2) throw new InvalidDataException();
+        path = Path.GetFullPath(path);
         var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", newline);
         if (encoding.GetByteCount(normalized) + encoding.Preamble.Length > MaxBytes) throw new InvalidDataException();
         byte[] bytes = [.. encoding.Preamble, .. encoding.GetBytes(normalized)];
         bool sameFile = string.Equals(FileName, path, StringComparison.OrdinalIgnoreCase);
-        if (sameFile && !original.AsSpan().SequenceEqual(ReadBytes(path))) throw new IOException();
         string temp = Path.Combine(Path.GetDirectoryName(path)!, Path.GetRandomFileName());
         using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
         {
@@ -118,7 +119,9 @@ internal sealed class LocalTextFile
                 }
                 catch (FileNotFoundException) { }
             }
-            if (File.Exists(path)) File.Replace(temp, path, null);
+            // Check as late as possible, including edits made while we wrote the temporary copy.
+            if (sameFile && !original.AsSpan().SequenceEqual(ReadBytes(path))) throw new IOException();
+            if (sameFile || File.Exists(path)) File.Replace(temp, path, null);
             else File.Move(temp, path);
         }
         finally { File.Delete(temp); }

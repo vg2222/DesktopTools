@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
+using DesktopTools.Localization;
 
 namespace DesktopTools.Core;
 
@@ -23,10 +25,10 @@ public static class PortableData
         public bool HasLegacyData => HasAutomation || Profiles > 0;
     }
 
-    public static Summary Export(string dataRoot, string zipPath, string appVersion)
+    public static Summary Export(string dataRoot, string zipPath, string appVersion, bool overwrite = false)
     {
-        if (File.Exists(zipPath)) throw new IOException("An archive with this name already exists.");
-        string temporary = zipPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        if (!overwrite && File.Exists(zipPath)) throw new IOException("An archive with this name already exists.");
+        string temporary = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(zipPath))!, $".desktoptools-{Guid.NewGuid():N}.tmp");
         int notes = 0, profiles = 0; bool settings = false, automation = false;
         try
         {
@@ -43,9 +45,8 @@ public static class PortableData
                 {
                     string root = Path.Combine(dataRoot, folder);
                     if (!Directory.Exists(root)) continue;
-                    foreach (string path in Directory.EnumerateFiles(root, "*.json", SearchOption.TopDirectoryOnly))
+                    foreach (string path in ManagedFiles(root))
                     {
-                        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
                         zip.CreateEntryFromFile(path, folder + "/" + Path.GetFileName(path), CompressionLevel.Optimal);
                         if (folder == "notes") notes++; else profiles++;
                     }
@@ -55,43 +56,76 @@ public static class PortableData
                 writer.Write(JsonSerializer.Serialize(new { format = Format, version = FormatVersion, appVersion, createdUtc = DateTime.UtcNow, notes, profiles, settings, automation },
                     new JsonSerializerOptions { WriteIndented = true }));
             }
-            File.Move(temporary, zipPath, false);
+            // A failed export must never discard a previous, usable backup.
+            if (overwrite) Validate(temporary);
+            File.Move(temporary, zipPath, overwrite);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
         return new Summary(appVersion, DateTime.UtcNow, notes, profiles, settings, automation);
     }
 
     /// <summary>Checks an archive without changing anything. Throws <see cref="InvalidDataException"/> with a readable reason.</summary>
-    public static Summary Validate(string zipPath)
+    public static Summary Validate(string zipPath) => ReadArchive(zipPath, null);
+
+    private static Summary ReadArchive(string zipPath, string? staging)
     {
         try
         {
             using var zip = ZipFile.OpenRead(zipPath);
             if (zip.Entries.Count > MaximumEntries) throw new InvalidDataException("The archive has too many files.");
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             long total = 0; int notes = 0, profiles = 0; bool settings = false, automation = false, manifestFound = false;
             string appVersion = "unknown"; DateTime created = default;
             foreach (var entry in zip.Entries)
             {
+                if (entry.Length > MaximumTotalBytes - total) throw new InvalidDataException("The archive is larger than DesktopTools data can be.");
                 total += entry.Length;
-                if (total > MaximumTotalBytes) throw new InvalidDataException("The archive is larger than DesktopTools data can be.");
                 string name = entry.FullName;
                 if (name.EndsWith('/')) continue;
-                if (!IsAllowedName(name)) throw new InvalidDataException("The archive contains a file DesktopTools does not use: " + Shorten(name));
+                if (!IsAllowedName(name) || !names.Add(name)) throw new InvalidDataException("The archive contains a file DesktopTools does not use: " + Shorten(name));
                 using var stream = entry.Open();
                 using var document = JsonDocument.Parse(stream);
+                var root = document.RootElement;
                 if (name == "manifest.json")
                 {
-                    var root = document.RootElement;
-                    if (root.TryGetProperty("format", out var format) ? format.GetString() != Format : true) throw new InvalidDataException("This is not a DesktopTools data archive.");
-                    if (!root.TryGetProperty("version", out var version) || version.GetInt32() > FormatVersion) throw new InvalidDataException("This archive was made by a newer DesktopTools. Update the app and try again.");
+                    if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("format", out var format) ||
+                        format.ValueKind != JsonValueKind.String || format.GetString() != Format ||
+                        !root.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.Number ||
+                        !version.TryGetInt32(out int number) || number < 1)
+                        throw new InvalidDataException("This is not a DesktopTools data archive.");
+                    if (number > FormatVersion) throw new InvalidDataException("This archive was made by a newer DesktopTools. Update the app and try again.");
                     manifestFound = true;
-                    if (root.TryGetProperty("appVersion", out var app)) appVersion = app.GetString() ?? "unknown";
-                    if (root.TryGetProperty("createdUtc", out var date) && date.TryGetDateTime(out var parsed)) created = parsed.ToUniversalTime();
+                    if (root.TryGetProperty("appVersion", out var app))
+                        appVersion = app.ValueKind == JsonValueKind.String ? app.GetString()! : throw new JsonException();
+                    if (root.TryGetProperty("createdUtc", out var date))
+                        created = date.ValueKind == JsonValueKind.String && date.TryGetDateTime(out var parsed) ? parsed.ToUniversalTime() : throw new JsonException();
+                    continue;
                 }
-                else if (name == "settings.json") settings = true;
+                if (name == "settings.json")
+                {
+                    _ = SettingsStore.ReadDocument(root);
+                    settings = true;
+                }
                 else if (name == "automation.json") automation = true;
-                else if (name.StartsWith("notes/")) notes++;
+                else if (name.StartsWith("notes/", StringComparison.Ordinal))
+                {
+                    if (name.Equals("notes/notes.json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (entry.Length > Extras.NotesStore.MaximumFileBytes) throw new JsonException();
+                        _ = Extras.NotesStore.ReadDocument(root);
+                    }
+                    notes++;
+                }
                 else profiles++;
+
+                if (staging != null)
+                {
+                    // Extract from the very same open ZIP we validated, before touching live files.
+                    string target = Path.GetFullPath(Path.Combine(staging, name));
+                    if (!target.StartsWith(staging + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Unsafe path in archive.");
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    entry.ExtractToFile(target, false);
+                }
             }
             if (!manifestFound) throw new InvalidDataException("This is not a DesktopTools data archive.");
             if (!settings && !automation && notes == 0 && profiles == 0) throw new InvalidDataException("The archive contains no DesktopTools data.");
@@ -105,41 +139,99 @@ public static class PortableData
     /// <summary>Replaces the data in <paramref name="dataRoot"/>. Run while the app is not using the files. Returns the backup archive path.</summary>
     public static string Import(string zipPath, string dataRoot)
     {
-        Validate(zipPath);
-        Directory.CreateDirectory(dataRoot);
-        string backups = Path.Combine(dataRoot, "backups"); Directory.CreateDirectory(backups);
-        string backup = Path.Combine(backups, $"before-import-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
-        Export(dataRoot, backup, "backup");
-        foreach (var old in Directory.EnumerateFiles(backups, "before-import-*.zip").OrderByDescending(File.GetLastWriteTimeUtc).Skip(3)) { try { File.Delete(old); } catch (IOException) { } }
-
-        string staging = Path.Combine(dataRoot, "import-staging-" + Guid.NewGuid().ToString("N"));
+        dataRoot = Path.GetFullPath(dataRoot);
+        string transaction = Path.Combine(dataRoot, $"import-staging-{Guid.NewGuid():N}");
+        string staging = Path.Combine(transaction, "incoming");
+        string previous = Path.Combine(transaction, "previous");
+        bool keepRecovery = false;
         try
         {
-            Directory.CreateDirectory(staging);
-            using (var zip = ZipFile.OpenRead(zipPath))
-                foreach (var entry in zip.Entries.Where(e => !e.FullName.EndsWith('/') && e.FullName != "manifest.json"))
+            ReadArchive(zipPath, staging);
+            string backups = Directory.CreateDirectory(Path.Combine(dataRoot, "backups")).FullName;
+            if ((File.GetAttributes(backups) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException(L.T("DesktopTools cannot use a linked folder for this operation. Choose a local folder."));
+            string backup = Path.Combine(backups, $"before-import-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.zip");
+            Export(dataRoot, backup, "backup");
+
+            var moves = new Stack<(string Source, string Target)>();
+            void Move(string source, string target)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Move(source, target);
+                moves.Push((source, target));
+            }
+            try
+            {
+                // Move originals aside on the same volume. Leave unrelated files and recovery copies alone.
+                foreach (string name in Files)
                 {
-                    string target = Path.GetFullPath(Path.Combine(staging, entry.FullName.Replace('/', Path.DirectorySeparatorChar)));
-                    if (!target.StartsWith(staging + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Unsafe path in archive.");
-                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    entry.ExtractToFile(target, false);
+                    string current = Path.Combine(dataRoot, name);
+                    if (File.Exists(Path.Combine(staging, name)) && File.Exists(current))
+                        Move(current, Path.Combine(previous, name));
                 }
-            foreach (string name in Files)
-            {
-                string source = Path.Combine(staging, name);
-                if (File.Exists(source)) File.Move(source, Path.Combine(dataRoot, name), true);
+                foreach (string folder in Folders)
+                {
+                    string current = Path.Combine(dataRoot, folder);
+                    if (!Directory.Exists(Path.Combine(staging, folder)) || !Directory.Exists(current)) continue;
+                    foreach (string file in ManagedFiles(current).ToArray())
+                        Move(file, Path.Combine(previous, folder, Path.GetFileName(file)));
+                }
+                foreach (string file in Directory.GetFiles(staging, "*", SearchOption.AllDirectories))
+                    Move(file, Path.Combine(dataRoot, Path.GetRelativePath(staging, file)));
             }
-            foreach (string folder in Folders)
+            catch (Exception failure)
             {
-                string source = Path.Combine(staging, folder);
-                if (!Directory.Exists(source)) continue;
-                string target = Path.Combine(dataRoot, folder);
-                if (Directory.Exists(target)) Directory.Delete(target, true);
-                Directory.Move(source, target);
+                while (moves.TryPop(out var move))
+                {
+                    try { File.Move(move.Target, move.Source); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { keepRecovery = true; }
+                }
+                if (keepRecovery) throw new IOException(L.F($"Some files could not be restored. Recovery files are in {transaction}. The backup is at {backup}."), failure);
+                throw;
             }
+            PruneBackups(backups, Path.GetFullPath(zipPath), backup);
+            return backup;
         }
-        finally { try { Directory.Delete(staging, true); } catch (IOException) { } }
-        return backup;
+        finally
+        {
+            if (!keepRecovery && Directory.Exists(transaction))
+                try { Directory.Delete(transaction, true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static IEnumerable<string> ManagedFiles(string directory)
+    {
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException(L.T("DesktopTools cannot use a linked folder for this operation. Choose a local folder."));
+        return Directory.EnumerateFiles(directory, "*.json", SearchOption.TopDirectoryOnly)
+            .Where(file => !IsRecoveryFile(Path.GetFileName(file)) && (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0);
+    }
+
+    private static bool IsRecoveryFile(string name) => name.StartsWith("notes.damaged-", StringComparison.OrdinalIgnoreCase);
+
+    private static void PruneBackups(string directory, string input, string backup)
+    {
+        try
+        {
+            var files = Directory.EnumerateFiles(directory, "before-import-*.zip")
+                .Where(IsAutomaticBackup)
+                .OrderByDescending(path => path.Equals(input, StringComparison.OrdinalIgnoreCase) || path.Equals(backup, StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(File.GetLastWriteTimeUtc).Skip(3).ToArray();
+            foreach (var path in files) File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // Retention is best effort after commit.
+    }
+
+    private static bool IsAutomaticBackup(string path)
+    {
+        // The original names ended at the timestamp. New names include a unique suffix for rapid retries.
+        string stem = Path.GetFileNameWithoutExtension(path);
+        const string prefix = "before-import-";
+        if (!stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var suffix = stem.AsSpan(prefix.Length);
+        return (suffix.Length == 15 || (suffix.Length == 48 && suffix[15] == '-' && Guid.TryParseExact(suffix[16..], "N", out _))) &&
+            DateTime.TryParseExact(suffix[..15], "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
     }
 
     internal static bool IsAllowedName(string name)
@@ -149,7 +241,8 @@ public static class PortableData
         {
             if (!name.StartsWith(folder + "/", StringComparison.Ordinal)) continue;
             string leaf = name[(folder.Length + 1)..];
-            return leaf.Length > 0 && leaf.Length <= 120 && leaf.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && leaf.IndexOfAny(['/', '\\', ':', '\0']) < 0 && !leaf.Contains("..");
+            return leaf.Length > 0 && leaf.Length <= 120 && leaf.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
+                leaf.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !leaf.Contains("..") && !IsRecoveryFile(leaf);
         }
         return false;
     }

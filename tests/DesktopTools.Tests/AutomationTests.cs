@@ -113,6 +113,10 @@ internal static class AutomationTests
                 check(blocked && File.ReadAllText(file).Contains("999"),"Future data lost");
                 File.WriteAllText(file,"{broken"); store=new AutomationStore(path); store.Load();
                 check(Directory.GetFiles(path).Any(f=>File.ReadAllText(f)=="{broken"),"Damaged data lost");
+                const string invalidVersion = """{"Version":"broken","Scripts":[]}""";
+                File.WriteAllText(file, invalidVersion);
+                check(store.Load().Count == 0 && store.RecoveryMessage != null && Directory.GetFiles(path).Any(f => File.ReadAllText(f) == invalidVersion),
+                    "Malformed version did not follow normal recovery");
                 store.Save([new(){Name="Local",Steps=[new(){Kind=AutomationKind.Text,Text="Привет"}]}]);
                 check(new AutomationStore(path).Load().Single().Steps.Single().Text=="Привет","Unicode roundtrip failed");
                 check(!Directory.GetFiles(path,"*.tmp").Any(),"Temporary file leaked");

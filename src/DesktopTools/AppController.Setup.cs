@@ -86,7 +86,7 @@ internal sealed partial class AppController
         if (documents == null) return false;
         try { await PrepareForShutdownAsync(); }
         catch (Exception ex) { Report(ex.Message); return false; }
-        if (!UpdateSettings(settings => settings.Language = language)) return false;
+        if (!TrySaveNotes() || !UpdateSettings(settings => settings.Language = language)) return false;
         RestartForLanguage = true;
         if (!smoke) documents.Shutdown();
         return true;
@@ -142,7 +142,7 @@ internal sealed partial class AppController
                     if (!smoke)
                     {
                         using var documents = Extras.TextDocumentWindow.ReviewShutdown();
-                        if (documents == null) TryOpenFirstRunSetup(false);
+                        if (documents == null || !TrySaveNotes()) TryOpenFirstRunSetup(false);
                         else documents.Shutdown();
                     }
                     return;

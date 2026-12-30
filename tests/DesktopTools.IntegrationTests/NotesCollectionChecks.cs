@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -24,6 +25,7 @@ internal static class NotesCollectionChecks
     internal static async Task RunAsync()
     {
         using var controller = new AppController(true);
+        await CheckNoteHandoffAsync(controller);
         controller.UpdateSettings(s => { s.Theme = "Dark"; s.Animations = false; });
         DesktopTools.Localization.L.Use("en");
         using (var editing = new NoteEditorView())
@@ -139,5 +141,40 @@ internal static class NotesCollectionChecks
         var blocked = new NotesWindow(new List<FloatingNote>(), () => { }, _ => { }, _ => { }, () => canClose, false);
         blocked.Show(); blocked.Close(); Check(blocked.IsVisible, "Failed persistence allowed close");
         canClose = true; blocked.Close();
+    }
+
+    private static async Task CheckNoteHandoffAsync(AppController controller)
+    {
+        string root = Directory.CreateDirectory(Path.GetFullPath($"notes-handoff-{Guid.NewGuid():N}")).FullName;
+        string directory = Path.Combine(root, "notes");
+        var store = new NotesStore(directory);
+        store.Load();
+        store.Save([new FloatingNote { Body = "before" }]);
+        var field = typeof(AppController).GetField("floatingNotes", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        using var notes = new FloatingNotesService(directory, _ => { });
+        field.SetValue(controller, notes);
+        try
+        {
+            var note = Field<List<FloatingNote>>(notes, "notes").Single();
+            string archive = Path.Combine(root, "export.zip");
+            note.Body = "just typed";
+            Check(controller.TryExportSettings(archive, root), "Export of an unsaved edit failed");
+            using (var zip = ZipFile.OpenRead(archive))
+            using (var reader = new StreamReader(zip.GetEntry("notes/notes.json")!.Open()))
+                Check(reader.ReadToEnd().Contains("just typed"), "Export missed the most recent note edit");
+            byte[] original = File.ReadAllBytes(archive);
+            string language = controller.Settings.Language;
+            string next = language == "de" ? "en" : "de";
+            using (File.Open(Path.Combine(directory, "notes.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                note.Body = "pending edit";
+                Check(!controller.TryExportSettings(archive, root) && original.SequenceEqual(File.ReadAllBytes(archive)),
+                    "Export of a locked note replaced a good backup");
+                Check(!await controller.ChangeLanguageAsync(next), "Language restart discarded an unsaved note");
+                Check(!controller.RestartForLanguage && controller.Settings.Language == language, "Failed restart changed language");
+            }
+            Check(notes.TryFlush() && store.Load().Single().Body == note.Body, "Failed restart lost the draft");
+        }
+        finally { field.SetValue(controller, null); }
     }
 }
